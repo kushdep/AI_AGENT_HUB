@@ -1,0 +1,162 @@
+[project]
+name = "agent-hub"
+version = "0.1.0"
+description = "Multi-tenant AI Agent Hub (R0: runs, streaming, identity, tenancy, LiteLLM)"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "sse-starlette>=2.1",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncpg>=0.30",
+    "alembic>=1.14",
+    "psycopg[binary,pool]>=3.2",
+    "redis>=5.2",
+    "langgraph>=0.6",
+    "langgraph-checkpoint-postgres>=2.0",
+    "langchain-core>=0.3",
+    "langchain-openai>=0.3",
+    "httpx>=0.27",
+    "python-ulid>=3.0",
+    "cryptography>=43",
+    "pyjwt[crypto]>=2.9",
+    "pyyaml>=6.0",
+    "jinja2>=3.1",
+    "typer>=0.13",
+    "structlog>=24.4",
+    "prometheus-client>=0.21",
+    "opentelemetry-api>=1.28",
+    "opentelemetry-sdk>=1.28",
+    "opentelemetry-exporter-otlp-proto-grpc>=1.28",
+    "jsonschema>=4.23",
+    "trafilatura>=2.0",
+    "lxml>=5.3",
+    "markdownify>=0.14",
+    "mcp>=1.2",
+    "idna>=3.10",
+    "tld>=0.13",
+    "certifi>=2024.8",
+    "tiktoken>=0.8",
+]
+
+[project.optional-dependencies]
+langfuse = ["langfuse>=2.50"]
+
+[project.scripts]
+agent-hub = "agent_hub.cli:app"
+
+[project.entry-points."agent_hub.graphs"]
+chat = "agent_hub.graphs.templates.chat:ChatTemplate"
+react = "agent_hub.graphs.react.template:ReactTemplate"
+router = "agent_hub.graphs.templates.multi:RouterTemplate"
+workflow = "agent_hub.graphs.templates.multi:WorkflowTemplate"
+orchestrator = "agent_hub.graphs.templates.multi:OrchestratorTemplate"
+plan_execute = "agent_hub.graphs.templates.multi:PlanExecuteTemplate"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "fakeredis[lua]>=2.26",
+    "respx>=0.21",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "import-linter>=2.1",
+    "types-pyyaml>=6.0",
+    "types-jsonschema>=4.26.0.20261006",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agent_hub"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "RUF", "S", "SIM"]
+ignore = ["S101", "S105", "S106", "B008", "RUF012"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "B", "ASYNC109", "ASYNC110"]
+"alembic/**" = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+packages = ["agent_hub"]
+mypy_path = "src"
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = true
+
+[tool.importlinter]
+root_package = "agent_hub"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Only api imports FastAPI"
+type = "forbidden"
+source_modules = [
+    "agent_hub.common", "agent_hub.identity", "agent_hub.tenancy", "agent_hub.store",
+    "agent_hub.runs", "agent_hub.events", "agent_hub.worker", "agent_hub.graphs",
+    "agent_hub.llm", "agent_hub.observability",
+    "agent_hub.context", "agent_hub.registry", "agent_hub.knowledge",
+]
+forbidden_modules = ["fastapi", "starlette", "sse_starlette"]
+
+[[tool.importlinter.contracts]]
+name = "Nothing depends on api"
+type = "forbidden"
+source_modules = [
+    "agent_hub.common", "agent_hub.identity", "agent_hub.tenancy", "agent_hub.store",
+    "agent_hub.runs", "agent_hub.events", "agent_hub.worker", "agent_hub.graphs",
+    "agent_hub.llm", "agent_hub.observability",
+    "agent_hub.context", "agent_hub.registry", "agent_hub.knowledge",
+]
+forbidden_modules = ["agent_hub.api"]
+
+[[tool.importlinter.contracts]]
+name = "graphs never import api, worker or store directly"
+type = "forbidden"
+source_modules = ["agent_hub.graphs"]
+forbidden_modules = ["agent_hub.api", "agent_hub.worker", "agent_hub.store"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "common depends on nothing inside agent_hub"
+type = "forbidden"
+source_modules = ["agent_hub.common"]
+forbidden_modules = [
+    "agent_hub.identity", "agent_hub.tenancy", "agent_hub.store", "agent_hub.runs",
+    "agent_hub.events", "agent_hub.worker", "agent_hub.graphs", "agent_hub.llm",
+    "agent_hub.observability", "agent_hub.api",
+]
+
+[[tool.importlinter.contracts]]
+name = "Layered core"
+type = "layers"
+layers = [
+    "agent_hub.cli",
+    "agent_hub.api | agent_hub.worker",
+    "agent_hub.graphs | agent_hub.runs",
+    "agent_hub.llm | agent_hub.events | agent_hub.identity",
+    "agent_hub.tenancy",
+    "agent_hub.store",
+    "agent_hub.observability",
+    "agent_hub.common",
+]

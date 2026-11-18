@@ -1,0 +1,17 @@
+{
+  "landmark": {
+    "label": "CGST Audit, Mudit Square, Plot No. 24, Sector 32, Gurugram, Haryana, India",
+    "address": "Plot No. 24, Mudit Square, Sector 32, Gurugram, Haryana, India",
+    "lat": 28.4429,
+    "lon": 77.0403
+  },
+  "radius_km": 10,
+  "area": "Sector 32 and nearby Gurugram",
+  "city": "Gurugram",
+  "country": "India",
+  "max_results": 20,
+  "notes": [
+    "Coordinates are a working fixture for tests and dry runs; re-resolve with geo.geocode before live radius claims.",
+    "Source landmark references: CGST Audit Mudit Square notice and user-supplied place link."
+  ]
+}

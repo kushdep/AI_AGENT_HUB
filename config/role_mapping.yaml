@@ -1,0 +1,13 @@
+# AMS roles (X-Roles) -> Hub roles -> scopes (LLD 91 section 6.2).
+ams_roles:
+  "crm.user":          [hub.user]
+  "crm.sales_ops":     [hub.user, hub.tool_invoker]
+  "crm.manager":       [hub.user, hub.tool_invoker, hub.approver]
+  "tenant.admin":      [hub.user, hub.tool_invoker, hub.approver, hub.admin]
+  "platform.operator": [hub.platform_admin]
+role_scopes:
+  hub.user:           [runs:write, runs:read, tools:read, web:search, web:fetch, kb:read, kb:sql, geo:read]
+  hub.tool_invoker:   [tools:invoke]
+  hub.approver:       [approvals:decide]
+  hub.admin:          [tenant:admin, audit:read, webhooks:write, grants:write]
+  hub.platform_admin: [platform:admin]

@@ -1,0 +1,38 @@
+{{- if .Values.keda.enabled }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: hub-worker
+spec:
+  scaleTargetRef:
+    name: hub-worker
+  minReplicaCount: {{ .Values.worker.minReplicas }}
+  maxReplicaCount: {{ .Values.worker.maxReplicas }}
+  pollingInterval: {{ .Values.keda.pollingInterval }}
+  cooldownPeriod: {{ .Values.keda.cooldownPeriod }}
+  triggers:
+    - type: redis
+      metadata:
+        address: {{ .Values.keda.redisAddress | quote }}
+        listName: hub:runs
+        listLength: "50"
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: hub-tool-executor
+spec:
+  scaleTargetRef:
+    name: hub-tool-executor
+  minReplicaCount: {{ .Values.toolExecutor.minReplicas }}
+  maxReplicaCount: {{ .Values.toolExecutor.maxReplicas }}
+  pollingInterval: {{ .Values.keda.pollingInterval }}
+  cooldownPeriod: {{ .Values.keda.cooldownPeriod }}
+  triggers:
+    - type: redis
+      metadata:
+        address: {{ .Values.keda.redisAddress | quote }}
+        listName: hub:tools
+        listLength: "50"
+{{- end }}

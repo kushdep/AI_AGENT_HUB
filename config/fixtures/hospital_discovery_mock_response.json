@@ -1,0 +1,214 @@
+{
+  "mock": true,
+  "warning": "SYNTHETIC DEMO DATA \u2014 names are placeholders near Sector 32 for UI/demo only, not live verified listings.",
+  "run": {
+    "agent_id": "platform:hospital-discovery-workflow",
+    "status": "succeeded",
+    "mode": "async"
+  },
+  "brief": {
+    "landmark": {
+      "label": "CGST Audit, Mudit Square, Plot No. 24, Sector 32, Gurugram, Haryana, India",
+      "address": "Plot No. 24, Mudit Square, Sector 32, Gurugram, Haryana, India",
+      "lat": 28.4429,
+      "lon": 77.0403
+    },
+    "radius_km": 10,
+    "max_results": 20
+  },
+  "output": {
+    "message": "Mock hospital search within 10.0 km of Mudit Square, Sector 32, Gurugram.\nEligible: 6 | Review: 2 | Excluded: 1\n\nEligible shortlist:\n- **Medanta - The Medicity (Mock)** (Sector 38 Gurugram) \u2014 0.381 km \u2014 CH Baktawar Singh Rd, Sector 38, Gurugram, Haryana \u2014 [Open in Google Maps](https://www.google.com/maps/search/?api=1&query=28.4395,77.0408)\n- **Cloudnine Hospital (Mock)** (Sector 47) \u2014 2.276 km \u2014 Plot No. A2, MSJ House, Sector 47, Gurugram, Haryana \u2014 [Open in Google Maps](https://www.google.com/maps/search/?api=1&query=28.4245,77.0505)\n- **Fortis Memorial Research Institute (Mock)** (Sector 44) \u2014 3.246 km \u2014 Sector 44, Gurugram, Haryana \u2014 [Open in Google Maps](https://www.google.com/maps/search/?api=1&query=28.45,77.0725)\n- **Artemis Hospital (Mock)** (Sector 51) \u2014 3.328 km \u2014 Sector 51, Gurugram, Haryana \u2014 [Open in Google Maps](https://www.google.com/maps/search/?api=1&query=28.432,77.072)\n- **Max Hospital (Mock)** (Sushant Lok) \u2014 4.001 km \u2014 B Block, Sushant Lok Phase I, Gurugram, Haryana \u2014 [Open in Google Maps](https://www.google.com/maps/search/?api=1&query=28.4605,77.076)\n- **Paras Hospitals (Mock)** (Sector 43) \u2014 4.086 km \u2014 C-1, Sushant Lok Phase I, Sector 43, Gurugram, Haryana \u2014 [Open in Google Maps](https://www.google.com/maps/search/?api=1&query=28.4578,77.0785)\n\nReview:\n- **Unknown Clinic Gurugram (Mock)** \u2014 coordinates unresolved \u2014 [Open in Google Maps](https://www.google.com/maps/search/?api=1&query=Unknown+Clinic+Gurugram+%28Mock%29%2C+Near+Sector+32+market%2C+Gurugram%2C+Haryana)\n- **Incomplete Record Hospital** \u2014 coordinates unresolved \u2014 null\n\nExcluded:\n- **AIIMS Delhi (Mock)** \u2014 21.587 km \u2014 outside 10 km radius \u2014 [Open in Google Maps](https://www.google.com/maps/search/?api=1&query=28.5672,77.21)",
+    "structured": {
+      "eligible": [
+        {
+          "hospital_name": "Medanta - The Medicity (Mock)",
+          "branch_name": "Sector 38 Gurugram",
+          "address": "CH Baktawar Singh Rd, Sector 38, Gurugram, Haryana",
+          "city": "Gurugram",
+          "country": "India",
+          "lat": 28.4395,
+          "lon": 77.0408,
+          "distance_km": 0.381,
+          "google_maps_url": "https://www.google.com/maps/search/?api=1&query=28.4395,77.0408",
+          "phone": "+91-124-4141414",
+          "email": null,
+          "website": "https://example.invalid/medanta-mock",
+          "contact_page_url": null,
+          "source_urls": [
+            "https://example.invalid/medanta-mock"
+          ],
+          "inclusion_reason": "Within 10 km of landmark.",
+          "retrieved_at": "2026-11-17T12:00:00Z",
+          "review_reason": null
+        },
+        {
+          "hospital_name": "Cloudnine Hospital (Mock)",
+          "branch_name": "Sector 47",
+          "address": "Plot No. A2, MSJ House, Sector 47, Gurugram, Haryana",
+          "city": "Gurugram",
+          "country": "India",
+          "lat": 28.4245,
+          "lon": 77.0505,
+          "distance_km": 2.276,
+          "google_maps_url": "https://www.google.com/maps/search/?api=1&query=28.4245,77.0505",
+          "phone": "+91-124-4000000",
+          "email": null,
+          "website": "https://example.invalid/cloudnine-mock",
+          "contact_page_url": null,
+          "source_urls": [
+            "https://example.invalid/cloudnine-mock"
+          ],
+          "inclusion_reason": "Within 10 km of landmark.",
+          "retrieved_at": "2026-11-17T12:00:00Z",
+          "review_reason": null
+        },
+        {
+          "hospital_name": "Fortis Memorial Research Institute (Mock)",
+          "branch_name": "Sector 44",
+          "address": "Sector 44, Gurugram, Haryana",
+          "city": "Gurugram",
+          "country": "India",
+          "lat": 28.45,
+          "lon": 77.0725,
+          "distance_km": 3.246,
+          "google_maps_url": "https://www.google.com/maps/search/?api=1&query=28.45,77.0725",
+          "phone": "+91-124-4962200",
+          "email": null,
+          "website": "https://example.invalid/fortis-mock",
+          "contact_page_url": null,
+          "source_urls": [
+            "https://example.invalid/fortis-mock"
+          ],
+          "inclusion_reason": "Within 10 km of landmark.",
+          "retrieved_at": "2026-11-17T12:00:00Z",
+          "review_reason": null
+        },
+        {
+          "hospital_name": "Artemis Hospital (Mock)",
+          "branch_name": "Sector 51",
+          "address": "Sector 51, Gurugram, Haryana",
+          "city": "Gurugram",
+          "country": "India",
+          "lat": 28.432,
+          "lon": 77.072,
+          "distance_km": 3.328,
+          "google_maps_url": "https://www.google.com/maps/search/?api=1&query=28.432,77.072",
+          "phone": "+91-124-4511111",
+          "email": null,
+          "website": "https://example.invalid/artemis-mock",
+          "contact_page_url": null,
+          "source_urls": [
+            "https://example.invalid/artemis-mock"
+          ],
+          "inclusion_reason": "Within 10 km of landmark.",
+          "retrieved_at": "2026-11-17T12:00:00Z",
+          "review_reason": null
+        },
+        {
+          "hospital_name": "Max Hospital (Mock)",
+          "branch_name": "Sushant Lok",
+          "address": "B Block, Sushant Lok Phase I, Gurugram, Haryana",
+          "city": "Gurugram",
+          "country": "India",
+          "lat": 28.4605,
+          "lon": 77.076,
+          "distance_km": 4.001,
+          "google_maps_url": "https://www.google.com/maps/search/?api=1&query=28.4605,77.076",
+          "phone": "+91-124-4200000",
+          "email": null,
+          "website": "https://example.invalid/max-mock",
+          "contact_page_url": null,
+          "source_urls": [
+            "https://example.invalid/max-mock"
+          ],
+          "inclusion_reason": "Within 10 km of landmark.",
+          "retrieved_at": "2026-11-17T12:00:00Z",
+          "review_reason": null
+        },
+        {
+          "hospital_name": "Paras Hospitals (Mock)",
+          "branch_name": "Sector 43",
+          "address": "C-1, Sushant Lok Phase I, Sector 43, Gurugram, Haryana",
+          "city": "Gurugram",
+          "country": "India",
+          "lat": 28.4578,
+          "lon": 77.0785,
+          "distance_km": 4.086,
+          "google_maps_url": "https://www.google.com/maps/search/?api=1&query=28.4578,77.0785",
+          "phone": "+91-124-4585555",
+          "email": null,
+          "website": "https://example.invalid/paras-mock",
+          "contact_page_url": null,
+          "source_urls": [
+            "https://example.invalid/paras-mock"
+          ],
+          "inclusion_reason": "Within 10 km of landmark.",
+          "retrieved_at": "2026-11-17T12:00:00Z",
+          "review_reason": null
+        }
+      ],
+      "review": [
+        {
+          "hospital_name": "Unknown Clinic Gurugram (Mock)",
+          "branch_name": null,
+          "address": "Near Sector 32 market, Gurugram, Haryana",
+          "city": "Gurugram",
+          "country": "India",
+          "lat": null,
+          "lon": null,
+          "distance_km": null,
+          "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Unknown+Clinic+Gurugram+%28Mock%29%2C+Near+Sector+32+market%2C+Gurugram%2C+Haryana",
+          "phone": null,
+          "email": null,
+          "website": "https://example.invalid/unknown-clinic",
+          "contact_page_url": null,
+          "source_urls": [
+            "https://example.invalid/unknown-clinic"
+          ],
+          "inclusion_reason": null,
+          "retrieved_at": "2026-11-17T12:00:00Z",
+          "review_reason": "coordinates unresolved"
+        },
+        {
+          "hospital_name": "Incomplete Record Hospital",
+          "branch_name": null,
+          "address": null,
+          "city": null,
+          "country": null,
+          "lat": null,
+          "lon": null,
+          "distance_km": null,
+          "google_maps_url": null,
+          "phone": null,
+          "email": null,
+          "website": null,
+          "contact_page_url": null,
+          "source_urls": [],
+          "inclusion_reason": null,
+          "retrieved_at": "2026-11-17T12:00:00Z",
+          "review_reason": "coordinates unresolved"
+        }
+      ],
+      "excluded": [
+        {
+          "hospital_name": "AIIMS Delhi (Mock)",
+          "branch_name": "Ansari Nagar",
+          "distance_km": 21.587,
+          "google_maps_url": "https://www.google.com/maps/search/?api=1&query=28.5672,77.21",
+          "reason": "outside 10 km radius"
+        }
+      ],
+      "landmark": {
+        "label": "CGST Audit, Mudit Square, Plot No. 24, Sector 32, Gurugram, Haryana, India",
+        "address": "Plot No. 24, Mudit Square, Sector 32, Gurugram, Haryana, India",
+        "lat": 28.4429,
+        "lon": 77.0403
+      },
+      "radius_km": 10.0,
+      "coverage_notes": [
+        "2 candidate(s) held for review (coordinates unresolved).",
+        "1 candidate(s) excluded by radius filter."
+      ]
+    }
+  }
+}

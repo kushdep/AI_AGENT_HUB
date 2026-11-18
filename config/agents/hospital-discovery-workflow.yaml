@@ -1,0 +1,53 @@
+apiVersion: hub/v1
+kind: Agent
+metadata:
+  name: hospital-discovery-workflow
+  title: Hospital Discovery Workflow
+  description: Find hospital branches within a radius of a landmark.
+  tags: [hospital, workflow]
+spec:
+  graph: workflow
+  model: {alias: fast}
+  prompt:
+    system: >
+      Find hospitals near the requested landmark and preserve source URLs.
+      Report partial coverage when child steps fail or budgets expire. Do not contact hospitals.
+  autonomy: read_only
+  capabilities: [hospital-discovery]
+  workflow:
+    steps:
+      - id: discover
+        agent_id: platform:hospital-research-assistant
+        instruction: >
+          Validate the search brief in the user message (landmark, radius_km default 10).
+          Geocode the landmark with geo.geocode. Search for hospitals near the landmark
+          without specialty or service requirements. Return candidate branch names,
+          addresses, websites, and source URLs.
+        when: always
+      - id: evidence
+        agent_id: platform:hospital-research-assistant
+        instruction: >
+          Using the discover step results, inspect primary sources for each candidate branch.
+          Verify hospital names and branch addresses, preserve source URLs, and resolve
+          branch coordinates with geo.geocode. Return basic hospital records for geographic
+          filtering. Put unresolved locations in a review list with reasons.
+        depends_on: [discover]
+        when: all_succeeded
+      - id: consolidate
+        agent_id: platform:hospital-consolidator
+        instruction: >
+          Merge discover and evidence outputs into candidate JSON records. Call
+          hospital.filter_shortlist with the resolved landmark coordinates and radius.
+          Return eligible shortlist, review queue, excluded list, and coverage notes as
+          structured JSON plus a short readable table summary.
+        depends_on: [evidence]
+        when: all_succeeded
+      - id: discover_failed
+        agent_id: platform:general-assistant
+        instruction: >
+          Explain that hospital discovery could not complete, summarize any partial child
+          outputs, and list what the user should supply or retry (landmark, credentials, grants).
+        depends_on: [discover]
+        when: any_failed
+  bounds: {max_depth: 3, max_fanout: 2, max_tokens: 96000, max_cost_usd: 3}
+  limits: {max_steps: 64, timeout_s: 900}

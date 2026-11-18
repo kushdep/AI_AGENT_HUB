@@ -1,0 +1,82 @@
+{
+  "id": "router-engineering",
+  "revision": 2,
+  "min_score": 0.85,
+  "label_owner": "platform-engineering",
+  "cases": [
+    {
+      "id": "research-rule",
+      "input": {"message": "Research energy storage with citations"},
+      "expected": "report",
+      "expected_route": "platform:research-assistant",
+      "model_responses": [],
+      "child_results": [
+        {
+          "task_id": "route",
+          "agent_id": "platform:research-assistant",
+          "output": {"message": "report"}
+        }
+      ]
+    },
+    {
+      "id": "knowledge-rule",
+      "input": {"message": "Find the travel policy in our knowledge collection"},
+      "expected": "policy",
+      "expected_route": "platform:knowledge-assistant",
+      "model_responses": [],
+      "child_results": [
+        {
+          "task_id": "route",
+          "agent_id": "platform:knowledge-assistant",
+          "output": {"message": "policy"}
+        }
+      ]
+    },
+    {
+      "id": "crm-rule",
+      "input": {"message": "Show the pipeline for account Acme"},
+      "expected": "pipeline",
+      "expected_route": "platform:crm-assistant",
+      "model_responses": [],
+      "child_results": [
+        {
+          "task_id": "route",
+          "agent_id": "platform:crm-assistant",
+          "output": {"message": "pipeline"}
+        }
+      ]
+    },
+    {
+      "id": "general-classifier",
+      "input": {"message": "Say hello"},
+      "expected": "Hello!",
+      "expected_route": "platform:general-assistant",
+      "model_responses": [
+        {"alias": "fast", "structured": {"domain": "general", "mode": "react", "confidence": 0.99}}
+      ],
+      "child_results": [
+        {
+          "task_id": "route",
+          "agent_id": "platform:general-assistant",
+          "output": {"message": "Hello!"}
+        }
+      ]
+    },
+    {
+      "id": "low-confidence-fallback",
+      "input": {"message": "Uncategorized request"},
+      "expected": "help",
+      "expected_route": "platform:general-assistant",
+      "model_responses": [
+        {"alias": "fast", "structured": {"domain": "unknown", "mode": "react", "confidence": 0.2}}
+      ],
+      "child_results": [
+        {
+          "task_id": "route",
+          "agent_id": "platform:general-assistant",
+          "output": {"message": "help"}
+        }
+      ]
+    }
+  ]
+}

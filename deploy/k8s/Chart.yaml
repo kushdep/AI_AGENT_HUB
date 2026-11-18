@@ -1,0 +1,6 @@
+apiVersion: v2
+name: agent-hub
+description: Agent Hub modular monolith (API, workers, executors, R3 processes)
+type: application
+version: 0.4.0
+appVersion: "0.4.0"

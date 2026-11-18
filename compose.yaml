@@ -1,0 +1,182 @@
+# R0 topology (LLD 92). Start LiteLLM first, or run `make network` to create litellm_default.
+name: agent-hub
+
+x-hub-secrets: &hub-secrets
+  - hub_database_url
+  - hub_platform_database_url
+  - hub_lg_database_url
+  - hub_kek
+  - hub_cursor_signing_key
+  - hub_grant_signing_key
+  - hub_gateway_token_hashes
+  - hub_litellm_admin_key
+
+x-hub: &hub
+  image: ${HUB_IMAGE:-agent-hub:dev}
+  env_file: [.env]
+  restart: unless-stopped
+  depends_on:
+    hub-migrate: { condition: service_completed_successfully }
+  secrets: *hub-secrets
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9000/healthz')"]
+    interval: 10s
+    timeout: 3s
+    retries: 5
+    start_period: 20s
+  stop_grace_period: 40s
+  read_only: true
+  tmpfs: [/tmp]
+  user: "10001:10001"
+
+services:
+  hub-migrate:
+    image: ${HUB_IMAGE:-agent-hub:dev}
+    build: { context: ., args: { HUB_EXTRAS: "${HUB_EXTRAS:-}" } }
+    env_file: [.env]
+    environment:
+      HUB_MIGRATE_DATABASE_URL_FILE: /run/secrets/hub_migrate_database_url
+    command: ["agent-hub", "migrate"]
+    secrets:
+      - hub_migrate_database_url
+      - hub_database_url
+      - hub_platform_database_url
+      - hub_lg_database_url
+      - hub_kek
+      - hub_cursor_signing_key
+      - hub_grant_signing_key
+      - hub_gateway_token_hashes
+      - hub_litellm_admin_key
+    networks: [hub]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    restart: "no"
+    user: "10001:10001"
+
+  hub-api:
+    <<: *hub
+    command: ["agent-hub", "api"]
+    environment: { OTEL_SERVICE_NAME: agent-hub-api }
+    ports: ["${HUB_API_HOST_PORT:-8080}:8080"]
+    networks: [hub, edge, litellm_default]
+
+  hub-worker:
+    <<: *hub
+    command: ["agent-hub", "worker"]
+    environment: { OTEL_SERVICE_NAME: agent-hub-worker }
+    networks: [hub, litellm_default]
+    deploy: { replicas: "${HUB_WORKER_REPLICAS:-2}" }
+
+  hub-tool-executor:
+    <<: *hub
+    command: ["agent-hub", "tool-executor"]
+    environment:
+      OTEL_SERVICE_NAME: agent-hub-tool-executor
+      HUB_EXECUTOR_DATABASE_URL_FILE: /run/secrets/hub_executor_database_url
+    secrets: [hub_executor_database_url]
+    networks: [hub, egress, litellm_default]
+
+  hub-knowledge-worker:
+    <<: *hub
+    profiles: [knowledge]
+    command: ["agent-hub", "knowledge-worker"]
+    environment:
+      OTEL_SERVICE_NAME: agent-hub-knowledge-worker
+    networks: [hub, litellm_default]
+
+  hub-webhook-dispatcher:
+    <<: *hub
+    command: ["agent-hub", "webhook-dispatcher"]
+    environment: { OTEL_SERVICE_NAME: agent-hub-webhook-dispatcher }
+    networks: [hub, egress]
+
+  hub-event-ingestor:
+    <<: *hub
+    profiles: [r3]
+    command: ["agent-hub", "event-ingestor"]
+    environment: { OTEL_SERVICE_NAME: agent-hub-event-ingestor }
+    networks: [hub]
+
+  hub-scheduler:
+    <<: *hub
+    profiles: [r3]
+    command: ["agent-hub", "scheduler"]
+    environment: { OTEL_SERVICE_NAME: agent-hub-scheduler }
+    networks: [hub]
+
+  hub-protocol-gateway:
+    <<: *hub
+    profiles: [r3]
+    command: ["agent-hub", "protocol-gateway"]
+    environment: { OTEL_SERVICE_NAME: agent-hub-protocol-gateway }
+    ports: ["${HUB_PARTNER_HOST_PORT:-8081}:8081"]
+    networks: [hub, partner]
+
+  hub-sandbox-proxy:
+    <<: *hub
+    profiles: [sandbox]
+    command: ["agent-hub", "sandbox-proxy"]
+    environment: { OTEL_SERVICE_NAME: agent-hub-sandbox-proxy }
+    networks: [hub, sandbox]
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: agent_hub
+      POSTGRES_USER: hub_owner
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_owner_password
+    secrets: [pg_owner_password, pg_app_password, pg_platform_password, pg_lg_password, pg_executor_password]
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
+    command: ["postgres", "-c", "max_connections=400", "-c", "shared_buffers=256MB"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hub_owner -d agent_hub"]
+      interval: 2s
+      retries: 30
+    ports: ["127.0.0.1:5433:5432"]
+    networks: [hub]
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "/etc/redis/redis.conf"]
+    volumes:
+      - redis_data:/data
+      - ./deploy/redis/redis.conf:/etc/redis/redis.conf:ro
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 30
+    ports: ["127.0.0.1:6380:6379"]
+    networks: [hub]
+
+networks:
+  # Dev publishes 5433/6380 on the host, which Docker does not allow on internal networks.
+  # Prod-like overrides set `internal: true` and drop those ports.
+  hub: {}
+  edge: { name: "${HUB_EDGE_NETWORK:-agent_hub_edge}" }
+  litellm_default: { external: true }
+  egress: {}
+  partner: { name: "${HUB_PARTNER_NETWORK:-agent_hub_partner}" }
+  sandbox: { name: "${HUB_SANDBOX_NETWORK:-agent_hub_sandbox}" }
+
+volumes: { pg_data: {}, redis_data: {} }
+
+secrets:
+  pg_owner_password: { file: ./secrets/pg_owner_password }
+  pg_app_password: { file: ./secrets/pg_app_password }
+  pg_platform_password: { file: ./secrets/pg_platform_password }
+  pg_lg_password: { file: ./secrets/pg_lg_password }
+  pg_executor_password: { file: ./secrets/pg_executor_password }
+  hub_executor_database_url: { file: ./secrets/hub_executor_database_url }
+  hub_database_url: { file: ./secrets/hub_database_url }
+  hub_platform_database_url: { file: ./secrets/hub_platform_database_url }
+  hub_migrate_database_url: { file: ./secrets/hub_migrate_database_url }
+  hub_lg_database_url: { file: ./secrets/hub_lg_database_url }
+  hub_kek: { file: ./secrets/hub_kek }
+  hub_cursor_signing_key: { file: ./secrets/hub_cursor_signing_key }
+  hub_grant_signing_key: { file: ./secrets/hub_grant_signing_key }
+  hub_gateway_token_hashes: { file: ./secrets/hub_gateway_token_hashes }
+  hub_litellm_admin_key: { file: ./secrets/hub_litellm_admin_key }
+

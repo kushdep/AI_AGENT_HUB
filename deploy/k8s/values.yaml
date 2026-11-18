@@ -1,0 +1,63 @@
+image:
+  repository: agent-hub
+  tag: "0.4.0"
+  pullPolicy: IfNotPresent
+
+api:
+  replicas: 2
+  port: 8080
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: "1", memory: 1Gi }
+
+worker:
+  minReplicas: 2
+  maxReplicas: 20
+  concurrency: 20
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: "1", memory: 1Gi }
+
+toolExecutor:
+  minReplicas: 2
+  maxReplicas: 30
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: "1", memory: 1Gi }
+
+webhookDispatcher:
+  replicas: 2
+
+knowledgeWorker:
+  enabled: false
+  replicas: 1
+
+eventIngestor:
+  enabled: false
+  replicas: 1
+
+scheduler:
+  enabled: false
+  replicas: 2
+
+protocolGateway:
+  enabled: false
+  replicas: 2
+  partnerPort: 8081
+
+sandboxProxy:
+  enabled: false
+  replicas: 1
+
+keda:
+  enabled: true
+  pollingInterval: 15
+  cooldownPeriod: 60
+  # Redis list/stream lag triggers; operators must point at the Hub Redis.
+  redisAddress: redis.agent-hub.svc:6379
+
+pdb:
+  maxUnavailable: 1
+
+networkPolicy:
+  enabled: true

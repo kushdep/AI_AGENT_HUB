@@ -1,0 +1,15 @@
+# Seed shape for the first SQL retriever (D-050). Import via admin SQL-source API.
+name: crm_readonly
+credential_ref: sql_crm_readonly
+row_limit: 100
+timeout_ms: 5000
+tables:
+  accounts:
+    columns: [id, name, owner_id, status, updated_at]
+    filterable: [id, owner_id, status]
+  opportunities:
+    columns: [id, account_id, name, stage, amount, updated_at]
+    filterable: [id, account_id, stage]
+  contacts:
+    columns: [id, account_id, email, full_name, updated_at]
+    filterable: [id, account_id, email]

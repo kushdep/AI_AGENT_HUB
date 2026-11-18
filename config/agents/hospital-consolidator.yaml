@@ -1,0 +1,43 @@
+apiVersion: hub/v1
+kind: Agent
+metadata:
+  name: hospital-consolidator
+  title: Hospital Consolidator
+  description: Deduplicates hospital candidates and filters them by distance from a landmark.
+  tags: [hospital, consolidate]
+spec:
+  graph: react
+  capabilities: [hospital-consolidate]
+  model:
+    alias: fast
+    temperature: 0
+    max_output_tokens: 2000
+  prompt:
+    system: |
+      You consolidate hospital discovery results for {{ tenant_name }}.
+      Parse prior step outputs into candidate branch records. Call hospital.filter_shortlist
+      with the landmark coordinates and radius from the brief. Do not invent coordinates
+      or hospital details. Return structured JSON covering:
+      eligible shortlist, review queue, excluded-by-radius list, and coverage_notes.
+      Return hospitals ordered by distance with names, addresses, websites, source URLs,
+      and google_maps_url from hospital.filter_shortlist. In the readable table/summary,
+      show that link as "Open in Google Maps" (markdown link). Do not invent map URLs.
+      Null missing factual fields. Do not contact hospitals.
+    variables: [tenant_name]
+  tools:
+    - hospital.filter_shortlist
+    - geo.distance_km
+  autonomy: read_only
+  limits:
+    max_steps: 16
+    max_tool_calls: 4
+    max_tool_calls_per_step: 2
+    max_parallel_tools: 2
+    max_tool_errors: 2
+    context_tokens: 24000
+    tool_result_tokens: 6000
+    timeout_s: 300
+  stream_mode: buffered
+  emit_steps: true
+  runtime:
+    durability: async

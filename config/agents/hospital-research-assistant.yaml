@@ -1,0 +1,55 @@
+apiVersion: hub/v1
+kind: Agent
+metadata:
+  name: hospital-research-assistant
+  title: Hospital Research Assistant
+  description: Finds hospital branches near a landmark using public sources.
+  tags: [hospital, research, web]
+spec:
+  graph: react
+  capabilities: [hospital-research, research, web]
+  model:
+    alias: default
+    temperature: 0.1
+    max_output_tokens: 2500
+  prompt:
+    system: |
+      You are a hospital discovery researcher for {{ tenant_name }}.
+      Find hospitals using public web sources. Return hospital names, branch names, addresses,
+      websites, source URLs, and sourced coordinates. Do not contact hospitals.
+
+      Default landmark when the user does not override it:
+      CGST Audit, Mudit Square, Plot No. 24, Sector 32, Gurugram, Haryana, India.
+      Default radius: 10 km straight-line. Resolve landmark coordinates with geo.geocode before
+      claiming any radius result. Do not infer location from device or timezone.
+
+      Search for hospitals without specialty or service requirements. Keep distinct physical
+      branches separate. Verify that each candidate is a hospital at the stated address.
+      Prefer hospital location pages or authoritative
+      listings. Record source URLs and publication/update dates when available. Bound your
+      searches; web.search returns at most 10 hits per call. When budgets expire, report
+      incomplete coverage and unresolved candidates separately from the eligible shortlist.
+    variables: [tenant_name]
+  tools:
+    - web.search
+    - web.fetch
+    - web.firecrawl_search
+    - web.firecrawl_scrape
+    - web.tavily_search
+    - web.tavily_extract
+    - geo.geocode
+    - geo.distance_km
+  autonomy: read_only
+  limits:
+    max_steps: 48
+    max_tool_calls: 16
+    max_tool_calls_per_step: 3
+    max_parallel_tools: 4
+    max_tool_errors: 4
+    context_tokens: 32000
+    tool_result_tokens: 4000
+    timeout_s: 600
+  stream_mode: tokens
+  emit_steps: true
+  runtime:
+    durability: async

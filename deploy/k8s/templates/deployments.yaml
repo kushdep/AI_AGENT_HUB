@@ -1,0 +1,139 @@
+{{- $root := . -}}
+{{- range $name, $cfg := dict
+  "api" (dict "command" (list "agent-hub" "api") "replicas" .Values.api.replicas "port" .Values.api.port)
+  "worker" (dict "command" (list "agent-hub" "worker") "replicas" .Values.worker.minReplicas)
+  "tool-executor" (dict "command" (list "agent-hub" "tool-executor") "replicas" .Values.toolExecutor.minReplicas)
+  "webhook-dispatcher" (dict "command" (list "agent-hub" "webhook-dispatcher") "replicas" .Values.webhookDispatcher.replicas)
+}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hub-{{ $name }}
+  labels:
+    app.kubernetes.io/name: agent-hub
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  replicas: {{ $cfg.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-hub
+      app.kubernetes.io/component: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-hub
+        app.kubernetes.io/component: {{ $name }}
+    spec:
+      serviceAccountName: agent-hub
+      terminationGracePeriodSeconds: 40
+      containers:
+        - name: hub
+          image: "{{ $root.Values.image.repository }}:{{ $root.Values.image.tag }}"
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          command: {{ toJson $cfg.command }}
+          envFrom:
+            - secretRef: { name: agent-hub-env }
+          ports:
+            - name: probes
+              containerPort: 9000
+            {{- if $cfg.port }}
+            - name: http
+              containerPort: {{ $cfg.port }}
+            {{- end }}
+          readinessProbe:
+            httpGet: { path: /readyz, port: probes }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: probes }
+            periodSeconds: 20
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}
+{{- if .Values.protocolGateway.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hub-protocol-gateway
+  labels:
+    app.kubernetes.io/name: agent-hub
+    app.kubernetes.io/component: protocol-gateway
+spec:
+  replicas: {{ .Values.protocolGateway.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-hub
+      app.kubernetes.io/component: protocol-gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-hub
+        app.kubernetes.io/component: protocol-gateway
+    spec:
+      serviceAccountName: agent-hub
+      containers:
+        - name: hub
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          command: ["agent-hub", "protocol-gateway"]
+          envFrom:
+            - secretRef: { name: agent-hub-env }
+          ports:
+            - name: partner
+              containerPort: {{ .Values.protocolGateway.partnerPort }}
+            - name: probes
+              containerPort: 9000
+{{- end }}
+{{- if .Values.eventIngestor.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hub-event-ingestor
+spec:
+  replicas: {{ .Values.eventIngestor.replicas }}
+  selector:
+    matchLabels: { app.kubernetes.io/component: event-ingestor }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/component: event-ingestor }
+    spec:
+      serviceAccountName: agent-hub
+      containers:
+        - name: hub
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          command: ["agent-hub", "event-ingestor"]
+          envFrom:
+            - secretRef: { name: agent-hub-env }
+{{- end }}
+{{- if .Values.scheduler.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hub-scheduler
+spec:
+  replicas: {{ .Values.scheduler.replicas }}
+  selector:
+    matchLabels: { app.kubernetes.io/component: scheduler }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/component: scheduler }
+    spec:
+      serviceAccountName: agent-hub
+      containers:
+        - name: hub
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          command: ["agent-hub", "scheduler"]
+          envFrom:
+            - secretRef: { name: agent-hub-env }
+{{- end }}

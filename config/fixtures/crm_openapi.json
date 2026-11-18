@@ -1,0 +1,76 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "CRM fixture API",
+    "version": "0.1.0",
+    "description": "Fixture OpenAPI for the first CRM domain (D-050). Replace with the real CRM document when available."
+  },
+  "servers": [{ "url": "https://crm.example.invalid/api/v1" }],
+  "paths": {
+    "/accounts/{account_id}": {
+      "get": {
+        "operationId": "get_account",
+        "summary": "Get account by id",
+        "tags": ["crm"],
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string" },
+                    "name": { "type": "string" },
+                    "status": { "type": "string" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/opportunities/{opportunity_id}": {
+      "get": {
+        "operationId": "get_opportunity",
+        "summary": "Get opportunity by id",
+        "tags": ["crm"],
+        "parameters": [
+          {
+            "name": "opportunity_id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Opportunity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string" },
+                    "account_id": { "type": "string" },
+                    "stage": { "type": "string" },
+                    "amount": { "type": "number" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,40 @@
+apiVersion: hub/v1
+kind: Agent
+metadata:
+  name: research-assistant
+  title: Research Assistant
+  description: Read-only agent offering web retrieval tools (R1).
+  tags: [research, web]
+spec:
+  graph: react
+  capabilities: [research, web]
+  model:
+    alias: default
+    temperature: 0.2
+    max_output_tokens: 1500
+  prompt:
+    system: |
+      You are a research assistant for {{ tenant_name }}.
+      Use web tools to find facts and cite what you used.
+    variables: [tenant_name]
+  tools:
+    - web.search
+    - web.fetch
+    - web.firecrawl_search
+    - web.firecrawl_scrape
+    - web.tavily_search
+    - web.tavily_extract
+  autonomy: read_only
+  limits:
+    max_steps: 32
+    max_tool_calls: 8
+    max_tool_calls_per_step: 3
+    max_parallel_tools: 4
+    max_tool_errors: 3
+    context_tokens: 24000
+    tool_result_tokens: 4000
+    timeout_s: 300
+  stream_mode: tokens
+  emit_steps: true
+  runtime:
+    durability: sync

@@ -1,0 +1,19 @@
+apiVersion: hub/v1
+kind: Agent
+metadata:
+  name: research-planner
+  title: Research Planner
+  description: Plans bounded research and knowledge tasks, evaluates results and replans failures.
+spec:
+  graph: plan_execute
+  model: {alias: fast}
+  prompt: {system: "Plan evidence-gathering tasks. Evaluate completeness, retain citations, and identify uncertainty."}
+  autonomy: read_only
+  capabilities: [research-planning]
+  planner:
+    agent_ids: [platform:research-assistant, platform:knowledge-assistant]
+    max_steps: 6
+    max_replans: 2
+  evaluators: {max_iterations: 2, max_tokens: 4096, after_step: false}
+  bounds: {max_depth: 3, max_fanout: 4, max_tokens: 64000, max_cost_usd: 1}
+  limits: {max_steps: 64, timeout_s: 300}

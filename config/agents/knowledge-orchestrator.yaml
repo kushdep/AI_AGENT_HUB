@@ -1,0 +1,15 @@
+apiVersion: hub/v1
+kind: Agent
+metadata:
+  name: knowledge-orchestrator
+  title: Knowledge Orchestrator
+  description: Aggregates internal knowledge and external research from enabled specialists.
+spec:
+  graph: orchestrator
+  model: {alias: fast}
+  prompt: {system: "Combine specialist evidence, preserve citations, and report missing or conflicting results."}
+  autonomy: read_only
+  capabilities: [knowledge-coordination]
+  orchestrator: {capabilities: [knowledge, research], max_specialists: 2}
+  bounds: {max_depth: 3, max_fanout: 2, max_tokens: 64000, max_cost_usd: 1}
+  limits: {max_steps: 16, timeout_s: 300}

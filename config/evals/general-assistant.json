@@ -1,0 +1,7 @@
+{
+  "id": "general-smoke", "revision": 1,
+  "cases": [
+    {"id":"greeting", "input":{"message":"Say hello"}, "expected":"Hello!", "model_responses":[{"alias":"default","message":"Hello!"}]},
+    {"id":"arithmetic", "input":{"message":"What is 2 + 2?"}, "expected":"4", "model_responses":[{"alias":"default","message":"4"}]}
+  ]
+}

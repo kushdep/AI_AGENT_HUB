@@ -1,0 +1,30 @@
+# Owner-approved engineering targets (D-048–D-053). Not a customer SLA.
+# Product may tighten these; lowering them requires a new decision-log entry.
+
+router:
+  min_score: 0.85
+  label_owner: platform-engineering
+  dataset: config/evals/router.json
+
+capacity:
+  max_concurrent_runs_default: 20
+  driver_concurrency: 100
+  min_success_rate: 0.99
+  max_p95_ttft_s: 5.0
+
+domains:
+  first: [knowledge, crm]
+  sql_source_name: crm_readonly
+  sql_fixture: config/fixtures/sql_crm_readonly.yaml
+  crm_openapi_fixture: config/fixtures/crm_openapi.json
+
+sandbox:
+  default_runtime: runsc
+  optional_runtime: kata-runtime
+
+tenancy:
+  dedicated_database_tier: none
+
+recovery:
+  rpo_minutes: 15
+  rto_hours: 2

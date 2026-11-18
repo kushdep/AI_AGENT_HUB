@@ -1,0 +1,29 @@
+apiVersion: hub/v1
+kind: Agent
+metadata:
+  name: crm-assistant
+  title: CRM Assistant
+  description: Read-only CRM specialist. Offer OpenAPI CRM tools after importing config/fixtures/crm_openapi.json.
+  tags: [crm]
+spec:
+  graph: react
+  model: {alias: default, temperature: 0.2, max_output_tokens: 1500}
+  prompt:
+    system: |
+      You are a CRM assistant for {{ tenant_name }}.
+      Use only the offered CRM and SQL tools. Cite account and opportunity ids you used.
+      If a tool is unavailable, say so instead of inventing CRM data.
+    variables: [tenant_name]
+  capabilities: [crm]
+  autonomy: read_only
+  # Concrete OpenAPI tool names appear after fixture import (crm.get_account, crm.get_opportunity).
+  # kb.sql_query remains available for the crm_readonly source when configured.
+  tools:
+    - kb.sql_query
+  knowledge: {require_citations: true}
+  stream_mode: tokens
+  emit_steps: true
+  limits:
+    max_steps: 24
+    max_tool_calls: 8
+    timeout_s: 300

@@ -1,0 +1,36 @@
+apiVersion: hub/v1
+kind: Agent
+metadata:
+  name: hub-router
+  title: Hub Router
+  description: Routes requests to explicitly enabled platform agents (first domains knowledge + crm).
+spec:
+  graph: router
+  model: {alias: fast}
+  prompt: {system: "Route the request to the enabled agent best suited to answer it."}
+  autonomy: read_only
+  capabilities: [routing]
+  router:
+    fallback_agent_id: platform:general-assistant
+    min_confidence: 0.7
+    routes:
+      - domain: hospital
+        mode: react
+        agent_id: platform:hospital-discovery-workflow
+        contains: [hospital]
+      - domain: research
+        mode: react
+        agent_id: platform:research-assistant
+        contains: [research, investigate, sources, citations]
+      - domain: knowledge
+        mode: react
+        agent_id: platform:knowledge-assistant
+        contains: [knowledge, document, collection, wiki, policy]
+      - domain: crm
+        mode: react
+        agent_id: platform:crm-assistant
+        contains: [crm, account, opportunity, pipeline, contact, lead]
+      - domain: general
+        mode: react
+        agent_id: platform:general-assistant
+  limits: {max_steps: 16, timeout_s: 300}

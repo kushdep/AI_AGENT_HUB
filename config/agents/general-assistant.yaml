@@ -1,0 +1,25 @@
+apiVersion: hub/v1
+kind: Agent
+metadata:
+  name: general-assistant
+  title: General Assistant
+  description: Multi-turn chat assistant without tools.
+  tags: [chat]
+spec:
+  graph: chat
+  model:
+    alias: default
+    temperature: 0.3
+  prompt:
+    system: |
+      You are a helpful assistant for {{ tenant_name }}.
+      Answer concisely and say when you do not know something.
+      Current time: {{ now }}.
+    variables: [tenant_name, now]
+  limits:
+    max_steps: 8
+    context_tokens: 24000
+    timeout_s: 300
+  stream_mode: tokens
+  runtime:
+    durability: sync

@@ -1,0 +1,15 @@
+apiVersion: hub/v1
+kind: Agent
+metadata:
+  name: crm-orchestrator
+  title: CRM Orchestrator
+  description: Fans out to CRM and knowledge specialists for account and pipeline questions.
+spec:
+  graph: orchestrator
+  model: {alias: fast}
+  prompt: {system: "Combine CRM records and knowledge evidence. Preserve ids and citations."}
+  autonomy: read_only
+  capabilities: [crm-coordination]
+  orchestrator: {capabilities: [crm, knowledge], max_specialists: 2}
+  bounds: {max_depth: 3, max_fanout: 2, max_tokens: 64000, max_cost_usd: 1}
+  limits: {max_steps: 16, timeout_s: 300}

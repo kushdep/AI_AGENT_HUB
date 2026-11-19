@@ -13,7 +13,7 @@ from agent_hub.audit.chain import chain_hash
 from agent_hub.audit.models import FORBIDDEN_DETAIL_KEYS, MAX_DETAILS_BYTES, PLATFORM_SCOPE, AuditEvent
 from agent_hub.common.ids import new_id
 from agent_hub.common.jsonutil import canonical_json, sha256_hex
-from agent_hub.common.time import utcnow
+from agent_hub.common.time import utcnow_ms
 from agent_hub.observability import metrics
 from agent_hub.observability.logging import get_logger
 from agent_hub.store import txops
@@ -75,7 +75,7 @@ class AuditWriter:
             "id": new_id("aud"),
             "tenant_id": tenant,
             "seq": seq + 1,
-            "occurred_at": utcnow(),
+            "occurred_at": utcnow_ms(),
             "action": event.action,
             "actor": json.loads(event.actor.model_dump_json()),
             "target_type": event.target_type,
@@ -94,10 +94,16 @@ class AuditWriter:
         return str(values["id"])
 
     async def emit(self, tenant_id: str | None, event: AuditEvent) -> None:
+        # A database that can retry whole transactions (MongoDB: write conflicts on the chain head are
+        # the expected way concurrent appenders are serialised) gets the work as a retryable callback.
+        run_tx = getattr(getattr(self._session, "__self__", None), "run_tx", None)
         for attempt in range(1, WRITE_ATTEMPTS + 1):
             try:
-                async with self._session(scope(tenant_id)) as conn:
-                    await self.record(conn, tenant_id, event)
+                if run_tx is not None:
+                    await run_tx(scope(tenant_id), lambda conn: self.record(conn, tenant_id, event))
+                else:
+                    async with self._session(scope(tenant_id)) as conn:
+                        await self.record(conn, tenant_id, event)
                 return
             except Exception as exc:
                 if attempt == WRITE_ATTEMPTS:

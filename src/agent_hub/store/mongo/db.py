@@ -103,19 +103,31 @@ class ScopedCollection:
             raise TenantViolation(f"{collection.name} requires a tenant transaction")
 
     # ------------------------------------------------------------------------------- filters
+    @staticmethod
+    def _already_scoped(base: Mapping[str, Any], allowed: list[str | None]) -> bool:
+        """An equality on an allowed tenant is already the scope; repeating the path breaks upserts."""
+        value = base.get("tenant_id", ...)
+        return not isinstance(value, dict) and value in allowed
+
     def _read(self, filter_: Mapping[str, Any] | None) -> dict[str, Any]:
         base = dict(filter_ or {})
         if self.bypass:
             return base
+        allowed: list[str | None] = [self.tenant_id]
         if self.spec.isolation == "platform_visible":
-            scope: dict[str, Any] = {"tenant_id": {"$in": [self.tenant_id, None]}}
-        else:
-            scope = {"tenant_id": self.tenant_id}
+            allowed.append(None)
+        if self._already_scoped(base, allowed):
+            return base
+        scope: dict[str, Any] = (
+            {"tenant_id": {"$in": allowed}} if len(allowed) > 1 else {"tenant_id": self.tenant_id}
+        )
         return {"$and": [base, scope]} if base else scope
 
     def _write(self, filter_: Mapping[str, Any] | None) -> dict[str, Any]:
         base = dict(filter_ or {})
         if self.bypass:
+            return base
+        if self._already_scoped(base, [self.tenant_id]):
             return base
         scope = {"tenant_id": self.tenant_id}
         return {"$and": [base, scope]} if base else scope

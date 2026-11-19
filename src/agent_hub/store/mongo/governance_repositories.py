@@ -27,6 +27,16 @@ from agent_hub.store.records import (
 )
 
 TxHook = Callable[[MongoTx, Any], Awaitable[None]]
+
+
+def exact_time(record: dict[str, Any]) -> dict[str, Any]:
+    """Rows copied from Postgres keep their microsecond timestamp (hashed) in ``occurred_at_us``."""
+    exact = record.pop("occurred_at_us", None)
+    if exact:
+        record["occurred_at"] = datetime.fromisoformat(exact)
+    return record
+
+
 GENESIS = b"\x00" * 32
 
 
@@ -221,7 +231,7 @@ class AuditStore:
         docs = (
             await self._db.tenant(tenant_id).coll("audit_log").find(query, sort=[("seq", order)], limit=limit)
         )
-        return [AuditRecord.from_row(r) for r in rows(docs)]
+        return [AuditRecord.from_row(exact_time(r)) for r in rows(docs)]
 
     async def head(self, tenant_id: str) -> tuple[int, bytes] | None:
         doc = await self._db.tenant(tenant_id).coll("audit_heads").find_one({"tenant_id": tenant_id})

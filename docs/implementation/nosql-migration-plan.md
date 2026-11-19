@@ -157,6 +157,14 @@ What exists on `feat/mongo-migration` (Postgres stays the default; `HUB_STORE_BA
 
 Checks: `make check` passes on the Postgres backend; `tests/unit/store/test_mongo_scoping.py` covers tenant scoping, append-only guards, defaults and method parity without a server; `tests/integration/test_mongo_backend.py` (`make test-mongo`) runs every risky path against a live replica set — isolation, partial unique indexes, run tree under concurrent spawns, audit chain under 40 concurrent writers, approval + run wake-up in one transaction, references, vector search, checkpoints.
 
+Live results (2026-11-19, `mongodb/mongodb-atlas-local:8.0`, single-node replica set):
+- `make test-mongo`: 9/9 passed, stable over 4 consecutive runs. Phase 0 gate items 1–4 are met: transactions with retry, `$vectorSearch` with tenant/collection filters, the Mongo checkpointer across reconnects, and a gap-free verified audit chain under 40 concurrent writers.
+- Full stack with `make up-mongo`: migrate created the schema and synced 21 native tools and 11 platform agents. Over HTTP on MongoDB: tool catalog, grant creation, direct `hub.time_now` invocation through the executor, idempotent replay, sessions, run lifecycle (queued → running → failed with `LLM_KEY_INVALID`, because no LiteLLM runs locally), run events, per-user session scoping, and the audit log all worked.
+- `agent-hub migrate-to-mongo` from the dev Postgres into a fresh database: per-tenant counts matched for every collection, the audit chain verified, and a second run was a no-op.
+- Not covered locally: gate items 5 (load against `config/targets.yaml`) and 6 (backup/restore within RPO/RTO), a real LLM run, and authenticated MongoDB users and roles. The dev overlay runs MongoDB without auth.
+
+Bugs the live runs found and fixed: the scope wrapper repeated `tenant_id` in filters that already had it, which breaks upserts; audit timestamps lost microseconds in MongoDB, breaking hashes, so new rows are written at millisecond precision and copied rows keep their exact time in `occurred_at_us`; a vector index that is still building now returns no matches instead of an error.
+
 Deviations from §4 and known gaps:
 - `FOR UPDATE` is replaced by writing a lock counter on the row being serialised (`tree_lock`, `publish_lock`, `decide_lock`, `ingest_lock`, audit `locks`) inside the transaction; concurrent writers get a write conflict and `run_tx` retries them. Counters are stripped from returned rows.
 - Vector indexes need a fixed dimension, so chunks store vectors under `vec_<dimensions>` with one index per size; stale chunks are hidden with a `ready` flag instead of a join.

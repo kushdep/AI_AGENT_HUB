@@ -14,6 +14,8 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any
 
+from pymongo.errors import OperationFailure
+
 from agent_hub.common.errors import DependencyUnavailable, NotFound
 from agent_hub.common.ids import new_id
 from agent_hub.common.time import utcnow
@@ -200,22 +202,29 @@ class KnowledgeStore:
         collection = await tx.coll("kb_collections").find_one({"id": collection_id})
         if collection is None:
             return []
-        hits = await tx.coll("kb_chunks").vector_search(
-            index=vector_index(collection["dimensions"]),
-            path=vector_field(collection["dimensions"]),
-            vector=vector,
-            limit=limit,
-            filter_={"collection_id": collection_id, "ready": True},
-            project={
-                "_id": 0,
-                "chunk_id": "$id",
-                "document_id": 1,
-                "content": 1,
-                "source": 1,
-                "generation": 1,
-                "score": {"$meta": "vectorSearchScore"},
-            },
-        )
+        try:
+            hits = await tx.coll("kb_chunks").vector_search(
+                index=vector_index(collection["dimensions"]),
+                path=vector_field(collection["dimensions"]),
+                vector=vector,
+                limit=limit,
+                filter_={"collection_id": collection_id, "ready": True},
+                project={
+                    "_id": 0,
+                    "chunk_id": "$id",
+                    "document_id": 1,
+                    "content": 1,
+                    "source": 1,
+                    "generation": 1,
+                    "score": {"$meta": "vectorSearchScore"},
+                },
+            )
+        except OperationFailure as exc:
+            # A vector index for a new dimension size builds asynchronously; until it is queryable
+            # nothing has been indexed for it, which is the same answer as "no matches".
+            if "not initialized" in str(exc) or "INITIAL_SYNC" in str(exc):
+                return []
+            raise
         if not hits:
             return []
         documents = {

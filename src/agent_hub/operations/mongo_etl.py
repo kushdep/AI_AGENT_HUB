@@ -40,6 +40,9 @@ def tables() -> dict[str, Any]:
 
 def to_document(name: str, values: dict[str, Any]) -> dict[str, Any]:
     doc = clean(values)
+    if name == "audit_log" and doc.get("occurred_at") is not None:
+        # The chain hash covers microseconds; MongoDB dates keep milliseconds. Keep the exact value.
+        doc["occurred_at_us"] = doc["occurred_at"].isoformat(timespec="microseconds")
     if name == "runs" and doc.get("session_id") and doc.get("status") in ACTIVE_SESSION_STATUSES:
         doc["active_session"] = doc["session_id"]
     doc["_id"] = make_id(SPECS[name], doc)

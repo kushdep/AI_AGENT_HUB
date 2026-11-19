@@ -159,3 +159,34 @@ def test_both_backends_expose_the_same_repositories() -> None:
         pg_methods = {m for m in dir(pg_cls) if not m.startswith("_")}
         mongo_methods = {m for m in dir(mongo_cls) if not m.startswith("_")}
         assert pg_methods <= mongo_methods, (name, pg_methods - mongo_methods)
+
+
+async def test_filters_that_already_name_the_tenant_are_not_scoped_twice() -> None:
+    """A repeated tenant_id path breaks upserts ("path 'tenant_id' is matched twice")."""
+    heads, raw = scoped("audit_heads")
+    await heads.update_one({"_id": "ten_a", "tenant_id": "ten_a"}, {"$inc": {"locks": 1}})
+    assert raw.calls[-1][1] == {"_id": "ten_a", "tenant_id": "ten_a"}
+    await heads.update_one({"_id": "ten_b", "tenant_id": "ten_b"}, {"$inc": {"locks": 1}})
+    assert raw.calls[-1][1] == {"$and": [{"_id": "ten_b", "tenant_id": "ten_b"}, {"tenant_id": "ten_a"}]}
+    agents, raw = scoped("agents")
+    await agents.find_one({"tenant_id": None, "name": "x"})
+    assert raw.calls[-1][1] == {"tenant_id": None, "name": "x"}
+
+
+def test_copied_audit_rows_keep_their_hashed_microseconds() -> None:
+    from datetime import UTC, datetime
+
+    from agent_hub.operations.mongo_etl import to_document
+    from agent_hub.store.mongo.governance_repositories import exact_time
+
+    stamp = datetime(2026, 11, 19, 10, 0, 0, 123456, tzinfo=UTC)
+    doc = to_document("audit_log", {"id": "aud_1", "tenant_id": "ten_a", "seq": 1, "occurred_at": stamp})
+    assert doc["_id"] and doc["occurred_at_us"] == "2026-11-19T10:00:00.123456+00:00"
+    stored = {k: v for k, v in doc.items() if k != "_id"} | {"occurred_at": stamp.replace(microsecond=123000)}
+    assert exact_time(stored)["occurred_at"] == stamp
+
+
+def test_audit_writer_uses_millisecond_timestamps() -> None:
+    from agent_hub.common.time import utcnow_ms
+
+    assert utcnow_ms().microsecond % 1000 == 0

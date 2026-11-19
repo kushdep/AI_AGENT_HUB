@@ -10,6 +10,13 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+def utcnow_ms() -> datetime:
+    """UTC now truncated to milliseconds: the precision every supported database stores exactly
+    (MongoDB dates are milliseconds), for values that are hashed before they are written."""
+    now = datetime.now(UTC)
+    return now.replace(microsecond=now.microsecond // 1000 * 1000)
+
+
 def now_ms() -> int:
     return int(time.time() * 1000)
 

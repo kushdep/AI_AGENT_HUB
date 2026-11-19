@@ -65,15 +65,15 @@ async def consume(service: KnowledgeService, stop: asyncio.Event) -> None:
 
 async def run_knowledge_worker(settings: Settings) -> None:
     from agent_hub.knowledge.factory import build_knowledge
-    from agent_hub.store.db import Database
-    from agent_hub.store.repositories import SettingsStore
+    from agent_hub.store.backend import open_database, store_classes
     from agent_hub.tenancy.settings import TenantSettingsService
 
     settings.require("knowledge-worker")
-    assert settings.database_url and settings.redis_url and settings.kek
-    db = Database(settings.database_url, pool_size=settings.db_pool_size)
+    assert settings.redis_url and settings.kek
+    db = open_database(settings, "app")
+    S = store_classes(db)
     redis = connect_redis(settings.redis_url)
-    tenant_settings = TenantSettingsService(SettingsStore(db), redis)
+    tenant_settings = TenantSettingsService(S.SettingsStore(db), redis)
     service = build_knowledge(settings, db, redis, tenant_settings)
     stop = asyncio.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):

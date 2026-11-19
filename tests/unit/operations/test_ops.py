@@ -27,9 +27,7 @@ def test_rewrap_row_rewrites_under_new_active_key() -> None:
     old = KeyRing.parse(KeyRing.generate_spec("v1"))
     new_material = KeyRing.parse(KeyRing.generate_spec("v2"))
     ring = KeyRing(keys={**old._keys, **new_material._keys}, active_id="v2")
-    aad = associated_data(
-        "tool_credentials", {"tenant_id": "ten_1", "name": "web_xai", "id": "crd_1"}
-    )
+    aad = associated_data("tool_credentials", {"tenant_id": "ten_1", "name": "web_xai", "id": "crd_1"})
     sealed = old.encrypt(b"secret", aad)
     row = {
         "id": "crd_1",

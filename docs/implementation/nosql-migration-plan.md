@@ -1,6 +1,6 @@
 # Postgres → MongoDB migration plan
 
-Status: **proposal, not approved.** Prepared 2026-11-19 from the local source (migration head `0005_r4`). This would supersede decisions D-022 (shared Postgres + RLS) and D-044 (pgvector) in the [decision log](../hld/decision-log.md), so it needs a new decision entry (D-054) before any work starts.
+Status: **implemented behind a flag on branch `feat/mongo-migration`; Postgres remains the default.** Prepared 2026-11-19 from the local source (migration head `0005_r4`). Making MongoDB the default would supersede decisions D-022 (shared Postgres + RLS) and D-044 (pgvector) in the [decision log](../hld/decision-log.md) and needs a decision entry (D-054) based on the live results in §11.
 
 ## 1. Context
 
@@ -142,6 +142,30 @@ Remove Alembic, `asyncpg`, `langgraph-checkpoint-postgres`, Postgres roles/secre
 ## 10. Alternative to consider at the Phase 0 gate
 Keep Postgres as the system of record and add MongoDB only where document storage helps, for example raw tool outputs or analytics. That keeps RLS and transactions and costs a fraction of the effort. Phase 1 (the storage seam) is worthwhile in either case.
 
+## 11. Implementation status
+
+What exists on `feat/mongo-migration` (Postgres stays the default; `HUB_STORE_BACKEND=mongo` switches):
+
+| Phase | Done | Where |
+|---|---|---|
+| 1 Storage seam | Factories get repositories from `store_classes(db)` and handles from `open_database(settings, role)`; in-transaction helpers (audit chain, outbox, approval wake-up, platform agent sync) dispatch on the `conn` type | `store/backend.py`, `store/txops.py` |
+| 2 Foundation | `MongoDatabase` (transactions with retry), `ScopedCollection` (tenant filter, stamping, append-only guard), collection catalogue with defaults, validators, unique/partial indexes, roles and users, optional TTL | `store/mongo/db.py`, `schema.py`, `migrate.py` |
+| 3 Repositories | All 22 repository classes with the same methods and records | `store/mongo/*.py` |
+| 4 Checkpoints | `MongoDBSaver` (`langgraph-checkpoint-mongodb`) in `HUB_MONGO_LG_DATABASE` | `store/backend.py` |
+| 5 Migration | `agent-hub migrate-to-mongo` (idempotent copy, per-tenant count check, audit chain verification), `make up-mongo`, `make migrate-to-mongo` | `operations/mongo_etl.py`, `compose.mongo.yaml` |
+| 6 Remove Postgres | **Not done by design** — only after a stable period and an explicit decision | — |
+
+Checks: `make check` passes on the Postgres backend; `tests/unit/store/test_mongo_scoping.py` covers tenant scoping, append-only guards, defaults and method parity without a server; `tests/integration/test_mongo_backend.py` (`make test-mongo`) runs every risky path against a live replica set — isolation, partial unique indexes, run tree under concurrent spawns, audit chain under 40 concurrent writers, approval + run wake-up in one transaction, references, vector search, checkpoints.
+
+Deviations from §4 and known gaps:
+- `FOR UPDATE` is replaced by writing a lock counter on the row being serialised (`tree_lock`, `publish_lock`, `decide_lock`, `ingest_lock`, audit `locks`) inside the transaction; concurrent writers get a write conflict and `run_tx` retries them. Counters are stripped from returned rows.
+- Vector indexes need a fixed dimension, so chunks store vectors under `vec_<dimensions>` with one index per size; stale chunks are hidden with a `ready` flag instead of a join.
+- `runs_one_active_per_session` uses a helper field `active_session` that is set only while a run is active.
+- MongoDB cannot restrict single fields, so the Postgres column grant that hides `tool_credentials.secret_ciphertext` from the API role has no database equivalent; repositories never return it to callers that do not ask for it.
+- Foreign keys are checked in code only for the R3 catalog references; core references (e.g. `runs.session_id`) rely on the services that create them, as they already do.
+- The Mongo checkpointer's async API runs a sync client in a thread pool.
+- `agent_hub.approvals` and `agent_hub.webhooks` are namespace packages that import-linter cannot scan, so the "only the storage layer talks to MongoDB" contract does not cover them.
+
 ## Appendix A — Target data model (MongoDB)
 
 Conventions for every diagram:
@@ -149,7 +173,7 @@ Conventions for every diagram:
 - Every collection except `tenants` carries `tenant_id`, and repositories reach it only through `TenantCollection` (the RLS replacement). Uniqueness that is per-tenant today becomes a compound unique index that starts with `tenant_id`.
 - `tenant_id = null` on `agents`, `agent_versions` and `tool_specs` means a platform-owned record, as today.
 - `FK` marks a reference checked in code inside the same transaction. MongoDB doesn't enforce references.
-- The only change to the model's shape: `tenant_settings` (1:1) is embedded in `tenants.settings`. Everything else stays one collection per table. Immutable or append-only data (`agent_versions`, `audit_log`, eval records) needs its own collection so database roles can deny updates, and unbounded children (`run_events`, `kb_chunks`, `tool_calls`) mustn't be embedded.
+- One collection per table, including `tenant_settings`. (An earlier draft embedded it in `tenants`; it stays separate because `tenants` is a global collection and settings are tenant-scoped, which the RLS replacement keeps simple.) Immutable or append-only data (`agent_versions`, `audit_log`, eval records) needs its own collection so database roles can deny updates, and unbounded children (`run_events`, `kb_chunks`, `tool_calls`) mustn't be embedded.
 - LangGraph checkpoints live in a separate `hub_lg` database managed by the Mongo checkpointer (`checkpoints`, `checkpoint_writes`).
 
 ### A.0 Whole model in one diagram
@@ -161,7 +185,12 @@ erDiagram
     tenants {
         string id PK
         string external_ref UK
-        object settings "embedded"
+        string status
+    }
+    tenant_settings {
+        string id PK "tenant_id"
+        object settings
+        int version
     }
     agents {
         string id PK
@@ -365,6 +394,7 @@ erDiagram
         string report_id FK
     }
 
+    tenants ||--|| tenant_settings : configures
     tenants ||--o{ agents : owns
     agents ||--|{ agent_versions : versions
     tenants ||--o{ tenant_agents : enables
@@ -424,8 +454,12 @@ erDiagram
         string name
         string status
         string litellm_team_id
-        object settings "embedded, was tenant_settings"
-        int settings_version
+        string litellm_team_id
+    }
+    tenant_settings {
+        string id PK "tenant_id"
+        object settings
+        int version
     }
     agents {
         string id PK
@@ -511,6 +545,7 @@ erDiagram
         string proposal_id FK
     }
 
+    tenants ||--|| tenant_settings : configures
     tenants ||--o{ agents : owns
     agents ||--|{ agent_versions : "has versions"
     tenants ||--o{ tenant_agents : enables

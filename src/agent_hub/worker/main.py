@@ -30,19 +30,7 @@ from agent_hub.runs.approval_resume import ApprovalRunResumer
 from agent_hub.runs.maintenance import RunMaintenance
 from agent_hub.runs.manager import RunManager
 from agent_hub.runs.queue import RunQueue
-from agent_hub.store.db import Database, with_driver
-from agent_hub.store.extensions import ExtensionStore
-from agent_hub.store.governance_repositories import ApprovalStore
-from agent_hub.store.repositories import (
-    AgentStore,
-    EventStore,
-    LlmKeyStore,
-    RunStore,
-    SessionStore,
-    SettingsStore,
-    TenantStore,
-)
-from agent_hub.store.run_tree import RunTreeStore
+from agent_hub.store.backend import open_checkpointer, open_database, store_classes
 from agent_hub.tenancy.llm_keys import LlmKeyService
 from agent_hub.tenancy.settings import TenantSettingsService
 from agent_hub.tools.factory import build_tool_stack
@@ -63,34 +51,20 @@ class _Durations:
 
 async def run_worker(settings: Settings) -> None:
     settings.require("worker")
-    assert settings.redis_url and settings.database_url and settings.lg_database_url and settings.kek
+    assert settings.redis_url and settings.kek
     configure_logging("worker", settings.log_level, settings.version)
     setup_tracing(settings.otel_service_name or "agent-hub-worker", settings.otel_exporter_otlp_endpoint)
     worker_id = f"{socket.gethostname()}-{os.getpid()}-{secrets.token_hex(3)}"
 
-    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-    from psycopg.rows import dict_row
-    from psycopg_pool import AsyncConnectionPool
-
     redis = connect_redis(settings.redis_url)
-    db = Database(settings.database_url, pool_size=settings.db_pool_size)
-    lg_pool = AsyncConnectionPool(
-        with_driver(settings.lg_database_url, None),
-        max_size=settings.lg_pool_size,
-        kwargs={
-            "autocommit": True,
-            "prepare_threshold": 0,
-            "row_factory": dict_row,
-            "options": "-c search_path=lg",
-        },
-        open=False,
-    )
-    await lg_pool.open()
+    db = open_database(settings, "app")
+    S = store_classes(db)
+    checkpointer = await open_checkpointer(settings)
 
     tenant_settings = TenantSettingsService(
-        SettingsStore(db), redis, ttl_s=settings.tenant_settings_cache_ttl_s
+        S.SettingsStore(db), redis, ttl_s=settings.tenant_settings_cache_ttl_s
     )
-    archiver = EventArchiver(EventStore(db))
+    archiver = EventArchiver(S.EventStore(db))
     publisher = RedisEventPublisher(
         redis,
         archiver,
@@ -108,7 +82,7 @@ async def run_worker(settings: Settings) -> None:
     from agent_hub.webhooks.outbox import WebhookOutbox, WebhookQueue
 
     webhook_outbox = WebhookOutbox(WebhookQueue(redis))
-    runs, sessions, agents, tenants = RunStore(db), SessionStore(db), AgentStore(db), TenantStore(db)
+    runs, sessions, agents, tenants = S.RunStore(db), S.SessionStore(db), S.AgentStore(db), S.TenantStore(db)
     manager = RunManager(
         runs,
         sessions,
@@ -118,10 +92,10 @@ async def run_worker(settings: Settings) -> None:
         publisher,
         max_attempts=settings.run_max_attempts,
         webhook_outbox=webhook_outbox,
-        tree=RunTreeStore(db),
+        tree=S.RunTreeStore(db),
     )
     keys = LlmKeyService(
-        LlmKeyStore(db), tenants, KeyRing.parse(settings.kek), cache_ttl_s=settings.llm_key_cache_ttl_s
+        S.LlmKeyStore(db), tenants, KeyRing.parse(settings.kek), cache_ttl_s=settings.llm_key_cache_ttl_s
     )
     models = LiteLLMModelClient(
         base_url=settings.litellm_base_url,
@@ -131,13 +105,13 @@ async def run_worker(settings: Settings) -> None:
         read_timeout_s=settings.llm_read_timeout_s,
         stream_idle_timeout_s=settings.llm_stream_idle_timeout_s,
     )
-    registry = GraphRegistry(AsyncPostgresSaver(lg_pool), cache_size=settings.graph_cache_size)  # type: ignore[arg-type]
+    registry = GraphRegistry(checkpointer.saver, cache_size=settings.graph_cache_size)
     registry.load_plugins()
     audit = AuditWriter(db.tenant_session)
     tool_stack = build_tool_stack(settings, db, redis, tenant_settings, audit)
     await tool_stack.queue.ensure_group()
     approvals = tool_stack.approvals(
-        ApprovalStore(db), tenant_settings, audit, resumer=ApprovalRunResumer(queue)
+        S.ApprovalStore(db), tenant_settings, audit, resumer=ApprovalRunResumer(queue)
     )
     executor = RunExecutor(
         manager=manager,
@@ -160,7 +134,7 @@ async def run_worker(settings: Settings) -> None:
         policy=tool_stack.policy,
         tools=tool_stack.gateway,
         approvals=approvals,
-        memory=memory_service(settings, ExtensionStore(db)),
+        memory=memory_service(settings, S.ExtensionStore(db)),
     )
     consumer = Consumer(
         queue=queue,
@@ -222,7 +196,7 @@ async def run_worker(settings: Settings) -> None:
     await health.stop()
     await probe.aclose()
     await models.aclose()
-    await lg_pool.close()
+    await checkpointer.close()
     await db.close()
     await redis.aclose()
     log.info("worker_stopped")

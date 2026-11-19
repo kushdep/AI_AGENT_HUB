@@ -16,9 +16,7 @@ from agent_hub.common.settings import Settings
 from agent_hub.observability.health_server import HealthServer
 from agent_hub.observability.logging import configure_logging, get_logger
 from agent_hub.observability.tracing import setup_tracing
-from agent_hub.store.db import Database
-from agent_hub.store.governance_repositories import WebhookStore
-from agent_hub.store.repositories import SettingsStore
+from agent_hub.store.backend import open_database, store_classes
 from agent_hub.tenancy.settings import TenantSettingsService
 from agent_hub.webhooks.dispatcher.consumer import WebhookConsumer
 from agent_hub.webhooks.dispatcher.sender import WebhookSender
@@ -30,7 +28,7 @@ log = get_logger(__name__)
 
 async def run_webhook_dispatcher(settings: Settings) -> None:
     settings.require("webhook-dispatcher")
-    assert settings.database_url and settings.redis_url and settings.kek
+    assert settings.redis_url and settings.kek
     configure_logging("webhook-dispatcher", settings.log_level, settings.version)
     setup_tracing(
         settings.otel_service_name or "agent-hub-webhook-dispatcher", settings.otel_exporter_otlp_endpoint
@@ -38,13 +36,14 @@ async def run_webhook_dispatcher(settings: Settings) -> None:
     dispatcher_id = f"{socket.gethostname()}-{os.getpid()}-{secrets.token_hex(3)}"
 
     redis = connect_redis(settings.redis_url)
-    db = Database(settings.database_url, pool_size=settings.db_pool_size)
+    db = open_database(settings, "app")
+    S = store_classes(db)
     keyring = KeyRing.parse(settings.kek)
     queue = WebhookQueue(redis)
     await queue.ensure_group()
-    store = WebhookStore(db)
+    store = S.WebhookStore(db)
     tenant_settings = TenantSettingsService(
-        SettingsStore(db), redis, ttl_s=settings.tenant_settings_cache_ttl_s
+        S.SettingsStore(db), redis, ttl_s=settings.tenant_settings_cache_ttl_s
     )
     policy = EgressPolicy.from_settings(
         settings.egress_allow_private, max_redirects=settings.egress_max_redirects, env=settings.env

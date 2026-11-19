@@ -8,6 +8,7 @@ from typing import Any, Protocol
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import Command
+from pymongo.errors import ConnectionFailure
 from redis.exceptions import RedisError
 from sqlalchemy.exc import DBAPIError, OperationalError
 
@@ -40,6 +41,7 @@ DEPENDENCY_ERRORS: tuple[type[BaseException], ...] = (
     OperationalError,
     DBAPIError,
     PsycopgOperationalError,
+    ConnectionFailure,  # MongoDB: AutoReconnect, NetworkTimeout, ServerSelectionTimeoutError
     ConnectionError,
 )
 

@@ -13,16 +13,14 @@ from agent_hub.plugins import memory_service
 from agent_hub.prompts.service import PromptService
 from agent_hub.protocols.auth import PartnerAuth
 from agent_hub.sandbox.runtime import SandboxService
-from agent_hub.store.agent_registry import AgentRegistryStore
-from agent_hub.store.extensions import ExtensionStore
-from agent_hub.store.repositories import AgentStore, SettingsStore
+from agent_hub.store.backend import store_classes
 from agent_hub.tenancy.settings import TenantSettingsService
 from agent_hub.triggers.service import TriggerService
 
 
 @dataclass
 class ExtensionServices:
-    store: ExtensionStore
+    store: Any  # ExtensionStore of the configured storage backend
     catalog: CatalogService
     sql: SqlRetriever
     memory: Any
@@ -36,10 +34,11 @@ class ExtensionServices:
 def build_extensions(
     settings: Any, db: Any, redis: Any, manager: Any, credentials: Any, audit: Any
 ) -> ExtensionServices:
-    store = ExtensionStore(db)
+    S = store_classes(db)
+    store = S.ExtensionStore(db)
     triggers = TriggerService(store, manager, redis)
-    gates = EvalService(store, TenantSettingsService(SettingsStore(db), redis))
-    prompts = PromptService(store, AgentStore(db), AgentRegistryStore(db), audit, gates)
+    gates = EvalService(store, TenantSettingsService(S.SettingsStore(db), redis))
+    prompts = PromptService(store, S.AgentStore(db), S.AgentRegistryStore(db), audit, gates)
     return ExtensionServices(
         store,
         CatalogService(store, manager),

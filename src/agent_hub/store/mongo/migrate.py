@@ -1,0 +1,124 @@
+"""Idempotent MongoDB schema setup: collections, validators, indexes, roles (the Alembic equivalent).
+
+``agent-hub migrate`` runs this when ``HUB_STORE_BACKEND=mongo``. Re-running is safe: collections get
+their validator re-applied with ``collMod`` and indexes are created only when missing.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pymongo.errors import OperationFailure
+
+from agent_hub.common.time import utcnow
+from agent_hub.store.mongo.db import MongoDatabase
+from agent_hub.store.mongo.schema import SPECS, validator
+
+SCHEMA_VERSION = "m001_initial"
+MIGRATIONS = "_migrations"
+EVENT_TTL_COLLECTIONS = {"run_events": "ts", "webhook_deliveries": "created_at"}
+
+# Database roles (Postgres GRANTs + the append-only/immutable triggers). Append-only collections get
+# find+insert only, so even a bug that bypasses ScopedCollection cannot rewrite the audit chain.
+READ_WRITE = ["find", "insert", "update", "remove"]
+APPEND_ONLY = ["find", "insert"]
+
+
+def role_privileges(database: str) -> list[dict[str, Any]]:
+    privileges = []
+    for name, collection in SPECS.items():
+        actions = list(APPEND_ONLY if collection.append_only else READ_WRITE)
+        if name == "kb_chunks":  # KnowledgeStore creates a vector index per new dimension size
+            actions += ["createSearchIndexes", "listSearchIndexes"]
+        privileges.append({"resource": {"db": database, "collection": name}, "actions": actions})
+    return privileges
+
+
+async def ensure_collections(db: MongoDatabase) -> list[str]:
+    changes: list[str] = []
+    database = db.platform_db
+    existing = set(await database.list_collection_names())
+    for name, collection in SPECS.items():
+        rules = validator(collection)
+        options: dict[str, Any] = {"validationLevel": "strict", "validationAction": "error"} if rules else {}
+        if name not in existing:
+            await database.create_collection(
+                name, validator=rules, **options
+            ) if rules else await database.create_collection(name)
+            changes.append(f"collection {name}")
+        elif rules:
+            await database.command("collMod", name, validator=rules, **options)
+        indexes = {i["name"] for i in await (await database[name].list_indexes()).to_list()}
+        for index in collection.indexes:
+            if index.name in indexes:
+                continue
+            kwargs: dict[str, Any] = {"name": index.name, "unique": index.unique}
+            if index.partial:
+                kwargs["partialFilterExpression"] = index.partial
+            await database[name].create_index(index.keys, **kwargs)
+            changes.append(f"index {name}.{index.name}")
+    return changes
+
+
+async def ensure_ttl(db: MongoDatabase, days: int | None) -> list[str]:
+    """Optional retention for high-volume collections (replaces dropping monthly partitions)."""
+    if not days:
+        return []
+    changes = []
+    for name, field in EVENT_TTL_COLLECTIONS.items():
+        index = f"{name}_ttl"
+        current = {i["name"]: i for i in await (await db.platform_db[name].list_indexes()).to_list()}
+        seconds = int(days) * 86400
+        if index in current:
+            if current[index].get("expireAfterSeconds") != seconds:
+                await db.platform_db.command(
+                    "collMod", name, index={"name": index, "expireAfterSeconds": seconds}
+                )
+                changes.append(f"ttl {name} -> {days}d")
+            continue
+        await db.platform_db[name].create_index([(field, 1)], name=index, expireAfterSeconds=seconds)
+        changes.append(f"ttl {name} {days}d")
+    return changes
+
+
+async def ensure_roles(db: MongoDatabase, users: dict[str, str] | None = None) -> list[str]:
+    """Create/refresh ``hub_app`` and ``hub_platform`` roles; create users when passwords are given.
+
+    Needs a user with ``userAdmin`` on the database (the migrate URL). Skipped when not permitted.
+    """
+    changes: list[str] = []
+    database = db.platform_db
+    privileges = role_privileges(db.name)
+    try:
+        for role in ("hub_app", "hub_platform"):
+            info = await database.command("rolesInfo", role)
+            if info.get("roles"):
+                await database.command("updateRole", role, privileges=privileges, roles=[])
+            else:
+                await database.command("createRole", role, privileges=privileges, roles=[])
+                changes.append(f"role {role}")
+        for user, password in (users or {}).items():
+            role = "hub_platform" if user == "hub_platform" else "hub_app"
+            info = await database.command("usersInfo", user)
+            if info.get("users"):
+                await database.command("updateUser", user, pwd=password, roles=[role])
+            else:
+                await database.command("createUser", user, pwd=password, roles=[role])
+                changes.append(f"user {user}")
+    except OperationFailure as exc:
+        if exc.code in (13, 18):  # Unauthorized / AuthenticationFailed: not an admin connection
+            return [f"roles skipped (code {exc.code})"]
+        raise
+    return changes
+
+
+async def migrate(
+    db: MongoDatabase, *, event_ttl_days: int | None = None, users: dict[str, str] | None = None
+) -> list[str]:
+    changes = await ensure_collections(db)
+    changes += await ensure_ttl(db, event_ttl_days)
+    changes += await ensure_roles(db, users)
+    await db.platform_db[MIGRATIONS].update_one(
+        {"_id": SCHEMA_VERSION}, {"$setOnInsert": {"applied_at": utcnow()}}, upsert=True
+    )
+    return changes

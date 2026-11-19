@@ -43,6 +43,8 @@ def rewrap_row(table: str, row: dict[str, Any], keys: KeyRing) -> dict[str, Any]
 
 
 async def rotate(db: Any, keys: KeyRing, *, apply: bool = False) -> dict[str, int]:
+    if getattr(db, "backend", "postgres") == "mongo":
+        return await rotate_mongo(db, keys, apply=apply)
     counts = dict.fromkeys(FIELDS, 0)
     audit = AuditWriter(db.tenant_session)
     for table in FIELDS:
@@ -90,4 +92,48 @@ async def rotate(db: Any, keys: KeyRing, *, apply: bool = False) -> dict[str, in
             if len(rows) < 100:
                 break
             cursor = rows[-1]["id"]
+    return counts
+
+
+async def rotate_mongo(db: Any, keys: KeyRing, *, apply: bool = False) -> dict[str, int]:
+    """MongoDB: rewrap each document in a platform transaction together with its audit row."""
+    counts = dict.fromkeys(FIELDS, 0)
+    audit = AuditWriter(db.tenant_session)
+    for table in FIELDS:
+        cursor = ""
+        while True:
+            batch = await db.platform().coll(table).find({"id": {"$gt": cursor}}, sort=[("id", 1)], limit=100)
+            for doc in batch:
+                changes = rewrap_row(table, doc, keys)
+                if not changes:
+                    continue
+                counts[table] += 1
+                if apply:
+
+                    async def work(
+                        tx: Any,
+                        doc: dict[str, Any] = doc,
+                        changes: dict[str, Any] = changes,
+                        table: str = table,
+                    ) -> None:
+                        await tx.coll(table).update_one(
+                            {"_id": doc["_id"], "tenant_id": doc["tenant_id"]}, {"$set": changes}
+                        )
+                        await audit.record(
+                            tx,
+                            doc["tenant_id"],
+                            AuditEvent(
+                                action="key.rewrapped",
+                                actor=system_actor("kek-rotation"),
+                                target_type=table,
+                                target_id=doc["id"],
+                                outcome="success",
+                                details={"active_kek_id": keys.active_id},
+                            ),
+                        )
+
+                    await db.run_tx(doc["tenant_id"], work, platform=True)
+            if len(batch) < 100:
+                break
+            cursor = batch[-1]["id"]
     return counts

@@ -60,6 +60,17 @@ class Settings(BaseSettings):
     lg_database_url: str | None = None
     lg_pool_size: int = 20
     redis_url: str | None = None
+    # Storage backend. "mongo" swaps every repository for agent_hub.store.mongo (LLD: nosql-migration-plan).
+    store_backend: Literal["postgres", "mongo"] = "postgres"
+    mongo_url: str | None = None
+    mongo_platform_url: str | None = None
+    mongo_executor_url: str | None = None
+    mongo_migrate_url: str | None = None
+    mongo_database: str = "hub"
+    mongo_lg_database: str = "hub_lg"
+    mongo_event_ttl_days: int | None = None
+    mongo_app_password: str | None = None
+    mongo_platform_password: str | None = None
     partner_port: int = 8081
     api_port: int = 8080
     internal_port: int = 9000
@@ -209,7 +220,17 @@ class Settings(BaseSettings):
             "tool-executor": ["executor_database_url", "redis_url", "kek", "grant_signing_key"],
             "webhook-dispatcher": ["database_url", "redis_url", "kek"],
         }
-        missing = [f"HUB_{name.upper()}" for name in required[process] if not getattr(self, name)]
+        names = required[process]
+        if self.store_backend == "mongo":
+            swap = {
+                "database_url": "mongo_url",
+                "platform_database_url": "mongo_platform_url",
+                "executor_database_url": "mongo_executor_url",
+                "migrate_database_url": "mongo_migrate_url",
+                "lg_database_url": "mongo_url",
+            }
+            names = list(dict.fromkeys(swap.get(name, name) for name in names))
+        missing = [f"HUB_{name.upper()}" for name in names if not getattr(self, name)]
         if self.artifacts_enabled and process in ("api", "tool-executor"):
             missing += [
                 f"HUB_{name.upper()}"

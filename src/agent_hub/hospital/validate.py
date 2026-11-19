@@ -113,9 +113,7 @@ def filter_shortlist(
             )
             continue
         distance = haversine_km(landmark.lat, landmark.lon, candidate.lat, candidate.lon)
-        with_distance = _with_maps_url(
-            candidate.model_copy(update={"distance_km": round(distance, 3)})
-        )
+        with_distance = _with_maps_url(candidate.model_copy(update={"distance_km": round(distance, 3)}))
         if distance > radius_km:
             excluded.append(
                 {

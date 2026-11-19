@@ -29,16 +29,7 @@ from agent_hub.policy.engine import classifier_from, classify_effect
 from agent_hub.policy.grant_token import GrantSigner
 from agent_hub.runs.manager import RunManager
 from agent_hub.runs.queue import RunQueue
-from agent_hub.store.db import Database
-from agent_hub.store.repositories import AgentStore, EventStore, RunStore, SessionStore, SettingsStore
-from agent_hub.store.run_tree import RunTreeStore
-from agent_hub.store.tool_repositories import (
-    ArtifactRepo,
-    McpServerStore,
-    ToolCallStore,
-    ToolCredentialRepo,
-    ToolSpecStore,
-)
+from agent_hub.store.backend import open_database, store_classes
 from agent_hub.tenancy.settings import TenantSettingsService
 from agent_hub.tools.executor.adapters.mcp import McpAdapter
 from agent_hub.tools.executor.adapters.native import NativeAdapter
@@ -79,9 +70,7 @@ async def run_tool_executor(
     terminal_hook: TerminalHook | None = None,
 ) -> None:
     settings.require("tool-executor")
-    assert (
-        settings.executor_database_url and settings.redis_url and settings.kek and settings.grant_signing_key
-    )
+    assert settings.redis_url and settings.kek and settings.grant_signing_key
     configure_logging("tool-executor", settings.log_level, settings.version)
     setup_tracing(
         settings.otel_service_name or "agent-hub-tool-executor", settings.otel_exporter_otlp_endpoint
@@ -89,17 +78,18 @@ async def run_tool_executor(
     executor_id = f"{socket.gethostname()}-{os.getpid()}-{secrets.token_hex(3)}"
 
     redis = connect_redis(settings.redis_url)
-    db = Database(settings.executor_database_url, pool_size=settings.db_pool_size)
+    db = open_database(settings, "executor")
+    S = store_classes(db)
     keyring = KeyRing.parse(settings.kek)
     queue = ToolQueue(redis, stream_maxlen=settings.tools_stream_maxlen, keyring=keyring)
     await queue.ensure_group()
     tenant_settings = TenantSettingsService(
-        SettingsStore(db), redis, ttl_s=settings.tenant_settings_cache_ttl_s
+        S.SettingsStore(db), redis, ttl_s=settings.tenant_settings_cache_ttl_s
     )
-    specs = ToolSpecStore(db)
+    specs = S.ToolSpecStore(db)
     registry = ToolRegistry(specs, redis=redis)
-    credentials = ToolCredentialRepo(db)
-    servers = McpServerStore(db)
+    credentials = S.ToolCredentialRepo(db)
+    servers = S.McpServerStore(db)
     connector = SdkMcpConnector()
     breaker = CircuitBreaker(redis)
     cancels = CancelRegistry(queue)
@@ -120,30 +110,30 @@ async def run_tool_executor(
             timeout_s=settings.doc_service_timeout_s,
         )
         artifact_factory = artifact_store_factory(
-            ArtifactRepo(db),
+            S.ArtifactRepo(db),
             doc_client,
             max_bytes=settings.artifact_max_bytes,
             retention_days=settings.artifact_retention_days,
         )
     knowledge_service = build_knowledge(settings, db, redis, tenant_settings)
     extension_audit = audit or AuditWriter(db.tenant_session)
-    extension_archiver = EventArchiver(EventStore(db))
+    extension_archiver = EventArchiver(S.EventStore(db))
     extension_archiver.start()
     extension_manager = RunManager(
-        RunStore(db),
-        SessionStore(db),
-        AgentStore(db),
+        S.RunStore(db),
+        S.SessionStore(db),
+        S.AgentStore(db),
         tenant_settings,
         RunQueue(redis),
         RedisEventPublisher(redis, extension_archiver),
-        tree=RunTreeStore(db),
+        tree=S.RunTreeStore(db),
     )
     extension_services = build_extensions(
         settings, db, redis, extension_manager, credentials, extension_audit
     )
     runner = ToolRunner(
         RunnerDeps(
-            calls=ToolCallStore(db),
+            calls=S.ToolCallStore(db),
             specs=specs,
             settings=tenant_settings,
             credentials=credentials,
@@ -232,7 +222,7 @@ async def run_tool_executor(
         asyncio.create_task(tenant_settings.listen_for_invalidations(), name="settings-invalidation"),
     ]
     if doc_client is not None:
-        sweeper = ArtifactSweeper(queue, ArtifactRepo(db), doc_client, executor_id=executor_id)
+        sweeper = ArtifactSweeper(queue, S.ArtifactRepo(db), doc_client, executor_id=executor_id)
         background.append(asyncio.create_task(sweeper.run(stop), name="artifact-sweeper"))
     log.info(
         "tool_executor_started",

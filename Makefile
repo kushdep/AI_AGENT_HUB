@@ -1,4 +1,4 @@
-.PHONY: install secrets env network build up up-artifacts up-knowledge down logs ps migrate fmt lint typecheck imports test check
+.PHONY: install secrets env network build up up-artifacts up-knowledge up-mongo migrate-to-mongo test-mongo down logs ps migrate fmt lint typecheck imports test check
 
 install:
 	uv sync
@@ -23,6 +23,18 @@ up-artifacts: secrets env network
 
 up-knowledge: secrets env network
 	docker compose -f compose.yaml -f compose.artifacts.yaml --profile knowledge up -d --build
+
+up-mongo: secrets env network
+	docker compose -f compose.yaml -f compose.mongo.yaml up -d --build
+
+# Copy Postgres into MongoDB, then verify counts and audit chains (stop writers first; see the runbook).
+migrate-to-mongo:
+	docker compose -f compose.yaml -f compose.mongo.yaml run --rm hub-migrate agent-hub migrate-to-mongo
+
+# Live MongoDB backend tests against the dev replica set started by `make up-mongo`.
+MONGO_TEST_URL ?= mongodb://127.0.0.1:27018/?directConnection=true
+test-mongo:
+	HUB_TEST_MONGO_URL="$(MONGO_TEST_URL)" uv run pytest tests/integration/test_mongo_backend.py -v
 
 down:
 	docker compose down

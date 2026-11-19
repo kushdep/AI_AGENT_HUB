@@ -16,10 +16,7 @@ from agent_hub.observability.health_server import HealthServer
 from agent_hub.observability.logging import configure_logging
 from agent_hub.runs.manager import RunManager
 from agent_hub.runs.queue import RunQueue
-from agent_hub.store.db import Database
-from agent_hub.store.extensions import ExtensionStore
-from agent_hub.store.repositories import AgentStore, EventStore, RunStore, SessionStore, SettingsStore
-from agent_hub.store.run_tree import RunTreeStore
+from agent_hub.store.backend import open_database, store_classes
 from agent_hub.tenancy.settings import TenantSettingsService
 from agent_hub.triggers.service import TriggerService
 from agent_hub.triggers.worker import run_events, run_schedules
@@ -29,23 +26,24 @@ from agent_hub.webhooks.outbox import WebhookOutbox, WebhookQueue
 async def run_process(settings: Settings, kind: Any) -> None:
     settings.require(kind)
     configure_logging(kind, settings.log_level, settings.version)
-    assert settings.database_url and settings.redis_url
-    db = Database(settings.database_url, pool_size=settings.db_pool_size)
+    assert settings.redis_url
+    db = open_database(settings, "app")
+    S = store_classes(db)
     redis = connect_redis(settings.redis_url)
-    archiver = EventArchiver(EventStore(db))
+    archiver = EventArchiver(S.EventStore(db))
     queue = RunQueue(redis, stream_maxlen=settings.runs_stream_maxlen)
     publisher = RedisEventPublisher(redis, archiver)
-    store = ExtensionStore(db)
+    store = S.ExtensionStore(db)
     service = TriggerService(
         store,
         RunManager(
-            RunStore(db),
-            SessionStore(db),
-            AgentStore(db),
-            TenantSettingsService(SettingsStore(db), redis),
+            S.RunStore(db),
+            S.SessionStore(db),
+            S.AgentStore(db),
+            TenantSettingsService(S.SettingsStore(db), redis),
             queue,
             publisher,
-            tree=RunTreeStore(db),
+            tree=S.RunTreeStore(db),
             webhook_outbox=WebhookOutbox(WebhookQueue(redis)),
         ),
         redis,

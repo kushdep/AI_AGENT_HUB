@@ -11,12 +11,11 @@ from typing import Any
 
 from redis.asyncio import Redis
 from redis.exceptions import ResponseError
-from sqlalchemy.ext.asyncio import AsyncConnection
 
 from agent_hub.common.ids import new_id
 from agent_hub.common.jsonutil import canonical_json
 from agent_hub.common.time import to_rfc3339, utcnow
-from agent_hub.store.governance_repositories import WebhookStore
+from agent_hub.store import txops
 from agent_hub.store.records import RunRecord, WebhookSubscriptionRecord
 from agent_hub.webhooks.models import (
     JITTER,
@@ -159,14 +158,12 @@ class WebhookOutbox:
     def _context(run: RunRecord) -> dict[str, Any]:
         return {"agent_id": run.agent_id, "mode": run.mode, "labels": run.labels or {}, "tool": None}
 
-    async def enqueue_run(
-        self, conn: AsyncConnection, tenant_id: str, run: RunRecord, event: str
-    ) -> list[str]:
+    async def enqueue_run(self, conn: Any, tenant_id: str, run: RunRecord, event: str) -> list[str]:
         return await self._enqueue(conn, tenant_id, event, run_event_data(run), self._context(run))
 
     async def enqueue_event(
         self,
-        conn: AsyncConnection,
+        conn: Any,
         tenant_id: str,
         event: str,
         data: dict[str, Any],
@@ -176,7 +173,7 @@ class WebhookOutbox:
 
     @staticmethod
     async def enqueue_subscription(
-        conn: AsyncConnection, sub: WebhookSubscriptionRecord, event: str, data: dict[str, Any]
+        conn: Any, sub: WebhookSubscriptionRecord, event: str, data: dict[str, Any]
     ) -> str:
         now = utcnow()
         delivery_id = new_id("whd")
@@ -205,27 +202,25 @@ class WebhookOutbox:
         return delivery_id
 
     @staticmethod
-    async def _subs_for_event(
-        conn: AsyncConnection, tenant_id: str, event: str
-    ) -> list[WebhookSubscriptionRecord]:
+    async def _subs_for_event(conn: Any, tenant_id: str, event: str) -> list[WebhookSubscriptionRecord]:
         if hasattr(conn, "subs"):
             return [
                 s for s in conn.subs.values() if s.tenant_id == tenant_id and s.enabled and event in s.events
             ]
-        rows = await WebhookStore.enabled_for_event(conn, event)
+        rows = await txops.webhooks_for_event(conn, event)
         return [s for s in rows if s.tenant_id == tenant_id]
 
     @staticmethod
-    async def _persist_deliveries(conn: AsyncConnection, rows: list[dict[str, Any]]) -> None:
+    async def _persist_deliveries(conn: Any, rows: list[dict[str, Any]]) -> None:
         inserter = getattr(conn, "insert_deliveries_rows", None)
         if inserter is not None:
             await inserter(rows)
             return
-        await WebhookStore.insert_deliveries(conn, rows)
+        await txops.insert_webhook_deliveries(conn, rows)
 
     @staticmethod
     async def _enqueue(
-        conn: AsyncConnection, tenant_id: str, event: str, data: dict[str, Any], context: dict[str, Any]
+        conn: Any, tenant_id: str, event: str, data: dict[str, Any], context: dict[str, Any]
     ) -> list[str]:
         subs = await WebhookOutbox._subs_for_event(conn, tenant_id, event)
         matched = [sub for sub in subs if matches(sub.filters or {}, context)]
@@ -269,7 +264,7 @@ class RunTerminalHook:
         self._event = event
         self._pending = pending
 
-    async def __call__(self, conn: AsyncConnection, run: RunRecord) -> None:
+    async def __call__(self, conn: Any, run: RunRecord) -> None:
         self._pending.extend(await self._outbox.enqueue_run(conn, run.tenant_id, run, self._event))
 
 

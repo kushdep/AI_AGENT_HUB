@@ -1,0 +1,54 @@
+# Optional override: run Agent Hub on the MongoDB backend (docs/implementation/nosql-migration-plan.md).
+# Usage: make up-mongo   (docker compose -f compose.yaml -f compose.mongo.yaml up -d --build)
+#
+# Dev only: the mongo service runs without authentication on the internal hub network and publishes
+# 127.0.0.1:27018 for local tools. Production uses authenticated users (hub_app / hub_platform roles
+# created by `agent-hub migrate` from HUB_MONGO_*_PASSWORD) and passes URLs through *_FILE secrets.
+# Postgres keeps running so `agent-hub migrate-to-mongo` can copy from it and rollback stays possible.
+
+x-mongo-env: &mongo-env
+  HUB_STORE_BACKEND: mongo
+  HUB_MONGO_URL: mongodb://mongo:27017/?directConnection=true
+  HUB_MONGO_PLATFORM_URL: mongodb://mongo:27017/?directConnection=true
+  HUB_MONGO_EXECUTOR_URL: mongodb://mongo:27017/?directConnection=true
+  HUB_MONGO_MIGRATE_URL: mongodb://mongo:27017/?directConnection=true
+
+services:
+  mongo:
+    # MongoDB 8 single-node replica set with mongot, so transactions and $vectorSearch both work.
+    image: mongodb/mongodb-atlas-local:8.0
+    volumes:
+      - mongo_data:/data/db
+      - mongo_config:/data/configdb
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 3s
+      retries: 40
+      start_period: 20s
+    ports: ["127.0.0.1:27018:27017"]
+    networks: [hub]
+
+  hub-migrate:
+    environment: *mongo-env
+    depends_on:
+      mongo: { condition: service_healthy }
+  hub-api:
+    environment: *mongo-env
+  hub-worker:
+    environment: *mongo-env
+  hub-tool-executor:
+    environment: *mongo-env
+  hub-webhook-dispatcher:
+    environment: *mongo-env
+  hub-knowledge-worker:
+    environment: *mongo-env
+  hub-event-ingestor:
+    environment: *mongo-env
+  hub-scheduler:
+    environment: *mongo-env
+  hub-protocol-gateway:
+    environment: *mongo-env
+
+volumes:
+  mongo_data: {}
+  mongo_config: {}

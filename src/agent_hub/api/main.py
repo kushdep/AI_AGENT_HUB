@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from typing import Any
 
 import httpx
 import uvicorn
@@ -34,20 +35,7 @@ from agent_hub.observability.tracing import setup_tracing
 from agent_hub.runs.approval_resume import ApprovalRunResumer
 from agent_hub.runs.manager import RunManager
 from agent_hub.runs.queue import RunQueue
-from agent_hub.store.agent_registry import AgentRegistryStore
-from agent_hub.store.db import Database
-from agent_hub.store.governance_repositories import ApprovalStore, AuditExportStore, AuditStore, WebhookStore
-from agent_hub.store.repositories import (
-    AgentStore,
-    EventStore,
-    LlmKeyStore,
-    RunStore,
-    SessionStore,
-    SettingsStore,
-    TenantStore,
-)
-from agent_hub.store.run_tree import RunTreeStore
-from agent_hub.store.tool_repositories import ArtifactRepo
+from agent_hub.store.backend import open_database, store_classes
 from agent_hub.tenancy.litellm_admin import LiteLLMAdmin
 from agent_hub.tenancy.llm_keys import LlmKeyService
 from agent_hub.tenancy.resolver import CachedTenantResolver
@@ -62,11 +50,10 @@ BIND_ALL = "0.0.0.0"  # noqa: S104  containers publish ports explicitly
 
 
 def build_services(settings: Settings, *, partner_only: bool = False) -> Services:
-    assert settings.redis_url and settings.database_url and settings.kek
+    assert settings.redis_url and settings.kek
     redis = connect_redis(settings.redis_url)
-    db = Database(
-        settings.database_url, platform_url=settings.platform_database_url, pool_size=settings.db_pool_size
-    )
+    db = open_database(settings, "app", with_platform=True)
+    S = store_classes(db)
     http = httpx.AsyncClient(timeout=httpx.Timeout(10, connect=2))
 
     verifier: ServiceTokenVerifier
@@ -84,12 +71,12 @@ def build_services(settings: Settings, *, partner_only: bool = False) -> Service
             [] if partner_only else settings.token_hashes, gateway_id=settings.gateway_id
         )
 
-    tenants = TenantStore(db)
+    tenants = S.TenantStore(db)
     resolver = CachedTenantResolver(tenants, ttl_s=settings.tenant_cache_ttl_s)
     tenant_settings = TenantSettingsService(
-        SettingsStore(db), redis, ttl_s=settings.tenant_settings_cache_ttl_s
+        S.SettingsStore(db), redis, ttl_s=settings.tenant_settings_cache_ttl_s
     )
-    archiver = EventArchiver(EventStore(db))
+    archiver = EventArchiver(S.EventStore(db))
     publisher = RedisEventPublisher(
         redis,
         archiver,
@@ -97,21 +84,21 @@ def build_services(settings: Settings, *, partner_only: bool = False) -> Service
         ttl_s=settings.events_ttl_s,
         delta_flush_ms=settings.events_delta_flush_ms,
     )
-    reader = EventReader(redis, EventStore(db))
+    reader = EventReader(redis, S.EventStore(db))
     fanout = EventFanout(
         redis, reader, readers=settings.fanout_readers, buffer=settings.fanout_subscriber_buffer
     )
     queue = RunQueue(redis, stream_maxlen=settings.runs_stream_maxlen, lease_ttl_s=settings.run_lease_ttl_s)
     webhook_queue = WebhookQueue(redis)
     webhook_outbox = WebhookOutbox(webhook_queue)
-    run_store, sessions, agents = RunStore(db), SessionStore(db), AgentStore(db)
+    run_store, sessions, agents = S.RunStore(db), S.SessionStore(db), S.AgentStore(db)
     admin = (
         LiteLLMAdmin(settings.litellm_base_url, settings.litellm_admin_key, http=http)
         if settings.litellm_admin_key and not partner_only
         else None
     )
     llm_keys = LlmKeyService(
-        LlmKeyStore(db),
+        S.LlmKeyStore(db),
         tenants,
         KeyRing.parse(settings.kek),
         admin=admin,
@@ -120,10 +107,10 @@ def build_services(settings: Settings, *, partner_only: bool = False) -> Service
     audit = AuditWriter(db.tenant_session)
     tool_stack = build_tool_stack(settings, db, redis, tenant_settings, audit)
     approvals = tool_stack.approvals(
-        ApprovalStore(db), tenant_settings, audit, resumer=ApprovalRunResumer(queue)
+        S.ApprovalStore(db), tenant_settings, audit, resumer=ApprovalRunResumer(queue)
     )
     doc_client: DocServiceClient | None = None
-    artifact_repo: ArtifactRepo | None = None
+    artifact_repo: Any = None
     if settings.artifacts_enabled:
         assert settings.doc_service_url and settings.doc_service_api_key
         doc_client = DocServiceClient(
@@ -131,7 +118,7 @@ def build_services(settings: Settings, *, partner_only: bool = False) -> Service
             settings.doc_service_api_key,
             timeout_s=settings.doc_service_timeout_s,
         )
-        artifact_repo = ArtifactRepo(db)
+        artifact_repo = S.ArtifactRepo(db)
     knowledge_service = build_knowledge(settings, db, redis, tenant_settings)
     background: list[asyncio.Task[None]] = []
     stopping = asyncio.Event()
@@ -192,7 +179,7 @@ def build_services(settings: Settings, *, partner_only: bool = False) -> Service
         publisher,
         max_attempts=settings.run_max_attempts,
         webhook_outbox=webhook_outbox,
-        tree=RunTreeStore(db),
+        tree=S.RunTreeStore(db),
     )
     extensions = build_extensions(settings, db, redis, run_manager, tool_stack.credentials, audit)
     graph_registry = GraphRegistry(None)
@@ -223,7 +210,7 @@ def build_services(settings: Settings, *, partner_only: bool = False) -> Service
         idempotency=IdempotencyStore(redis),
         readiness=readiness,
         knowledge=knowledge_service,
-        agent_registry=AgentRegistryStore(db),
+        agent_registry=S.AgentRegistryStore(db),
         graph_registry=graph_registry,
         registry_tools=tool_stack.registry,
         tools=tool_stack.direct(approvals, tenant_settings),
@@ -236,7 +223,7 @@ def build_services(settings: Settings, *, partner_only: bool = False) -> Service
         ),
         approvals=approvals,
         webhooks=WebhookService(
-            WebhookStore(db),
+            S.WebhookStore(db),
             db,
             tenant_settings,
             KeyRing.parse(settings.kek),
@@ -246,8 +233,8 @@ def build_services(settings: Settings, *, partner_only: bool = False) -> Service
             webhook_outbox,
             audit=audit,
         ),
-        audit_reader=AuditReader(AuditStore(db)),
-        audit_exports=AuditExportStore(db),
+        audit_reader=AuditReader(S.AuditStore(db)),
+        audit_exports=S.AuditExportStore(db),
         artifact_repo=artifact_repo,
         doc_service=doc_client,
         startup=[start],

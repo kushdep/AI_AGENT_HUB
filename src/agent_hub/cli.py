@@ -9,6 +9,7 @@ import typer
 import yaml
 
 from agent_hub.common.settings import get_settings
+from agent_hub.store.backend import open_database, store_classes
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -91,14 +92,11 @@ def audit_verify(
 
 async def _audit_verify(tenant: str) -> None:
     from agent_hub.audit.verify import verify_tenant
-    from agent_hub.store.db import Database
-    from agent_hub.store.governance_repositories import AuditStore
 
     settings = get_settings()
-    assert settings.database_url
-    db = Database(settings.database_url, pool_size=1)
+    db = open_database(settings, "app", pool_size=1)
     try:
-        check = await verify_tenant(AuditStore(db), tenant)
+        check = await verify_tenant(store_classes(db).AuditStore(db), tenant)
     finally:
         await db.close()
     typer.echo(f"checked {check.checked} rows, head seq {check.last_seq}, hash {check.last_hash.hex()}")
@@ -124,22 +122,75 @@ def kek_rotate(apply: bool = False) -> None:
 
     from agent_hub.common.crypto import KeyRing
     from agent_hub.operations.rotation import rotate
-    from agent_hub.store.db import Database
 
     settings = get_settings()
-    platform_url = settings.platform_database_url
     kek = settings.kek
-    if not platform_url or not kek:
-        raise typer.BadParameter("HUB_PLATFORM_DATABASE_URL and HUB_KEK are required")
+    if not kek:
+        raise typer.BadParameter("HUB_KEK is required")
 
     async def work() -> dict:
-        db = Database(platform_url, platform_url=platform_url, pool_size=1)
+        db = open_database(settings, "platform", pool_size=1)
         try:
             return await rotate(db, KeyRing.parse(kek), apply=apply)
         finally:
             await db.close()
 
     typer.echo(json.dumps({"applied": apply, "rows": asyncio.run(work())}))
+
+
+@app.command("migrate-to-mongo")
+def migrate_to_mongo(
+    verify_only: bool = typer.Option(False, help="Only compare per-tenant counts; copy nothing."),
+    table: list[str] = typer.Option(None, help="Copy only these collections (repeatable)."),
+) -> None:
+    """Copy every Postgres table into MongoDB (idempotent upserts), then compare per-tenant counts and
+    verify each tenant's audit chain. Run with writes stopped; see the cutover runbook."""
+    import json
+
+    from agent_hub.audit.verify import verify_tenant
+    from agent_hub.operations.mongo_etl import compare_counts, copy_all
+    from agent_hub.store.db import Database
+    from agent_hub.store.mongo.db import MongoDatabase
+    from agent_hub.store.mongo.governance_repositories import AuditStore as MongoAuditStore
+    from agent_hub.store.mongo.migrate import migrate as apply_schema
+
+    settings = get_settings()
+    pg_url = settings.platform_database_url
+    mongo_url = settings.mongo_migrate_url or settings.mongo_platform_url or settings.mongo_url
+    if not pg_url or not mongo_url:
+        raise typer.BadParameter(
+            "HUB_PLATFORM_DATABASE_URL and HUB_MONGO_MIGRATE_URL (or HUB_MONGO_URL) are required"
+        )
+
+    async def work() -> int:
+        pg = Database(pg_url, platform_url=pg_url, pool_size=2)
+        mongo = MongoDatabase(
+            mongo_url, database=settings.mongo_database, platform_url=mongo_url, pool_size=4
+        )
+        try:
+            if not verify_only:
+                await apply_schema(mongo, event_ttl_days=settings.mongo_event_ttl_days)
+                written = await copy_all(pg, mongo, only=set(table) if table else None)
+                typer.echo(json.dumps({"copied": written}))
+            mismatches = await compare_counts(pg, mongo)
+            typer.echo(json.dumps({"count_mismatches": mismatches}, default=str))
+            broken = 0
+            tenants = await mongo.platform_db["audit_heads"].distinct("tenant_id")
+            for tenant in tenants:
+                check = await verify_tenant(MongoAuditStore(mongo), tenant)
+                if not check.ok:
+                    broken += 1
+                    typer.echo(
+                        f"audit chain broken for {tenant}: {[b.reason for b in check.breaks][:3]}", err=True
+                    )
+            typer.echo(json.dumps({"audit_tenants_checked": len(tenants), "audit_chains_broken": broken}))
+            return 1 if mismatches or broken else 0
+        finally:
+            await mongo.close()
+            await pg.close()
+
+    if asyncio.run(work()):
+        raise typer.Exit(1)
 
 
 @app.command("backup")
@@ -221,12 +272,36 @@ def migrate(
 
     settings = get_settings()
     settings.require("migrate")
-    root = Path.cwd()
-    config = Config(str(root / "alembic.ini"))
-    config.set_main_option("script_location", str(root / "alembic"))
-    command.upgrade(config, "head")
-    typer.echo("alembic: upgraded to head")
+    if settings.store_backend == "mongo":
+        asyncio.run(_mongo_migrate())
+    else:
+        root = Path.cwd()
+        config = Config(str(root / "alembic.ini"))
+        config.set_main_option("script_location", str(root / "alembic"))
+        command.upgrade(config, "head")
+        typer.echo("alembic: upgraded to head")
     asyncio.run(_post_migrate(skip_agents))
+
+
+async def _mongo_migrate() -> None:
+    from agent_hub.store.mongo.migrate import migrate as apply_schema
+
+    settings = get_settings()
+    db = open_database(settings, "migrate", pool_size=2)
+    users = {
+        name: password
+        for name, password in (
+            ("hub_app", settings.mongo_app_password),
+            ("hub_platform", settings.mongo_platform_password),
+        )
+        if password
+    }
+    try:
+        for change in await apply_schema(db, event_ttl_days=settings.mongo_event_ttl_days, users=users):
+            typer.echo(f"mongo: {change}")
+    finally:
+        await db.close()
+    typer.echo("mongo: schema ready")
 
 
 async def _post_migrate(skip_agents: bool) -> None:
@@ -237,16 +312,15 @@ async def _post_migrate(skip_agents: bool) -> None:
     from agent_hub.common.redis_client import connect_redis
     from agent_hub.common.specs import AgentSpec
     from agent_hub.runs.queue import RunQueue
-    from agent_hub.store.db import Database, with_driver
-    from agent_hub.store.repositories import sync_platform_agent
-    from agent_hub.store.tool_repositories import ToolSpecStore
+    from agent_hub.store import txops
+    from agent_hub.store.db import with_driver
     from agent_hub.tools.native.loader import sync_native_tools
     from agent_hub.tools.queue import ToolQueue
     from agent_hub.tools.registry import ToolRegistry
     from agent_hub.webhooks.outbox import WebhookQueue
 
     settings = get_settings()
-    if settings.lg_database_url:
+    if settings.store_backend == "postgres" and settings.lg_database_url:
         conn = await AsyncConnection.connect(
             with_driver(settings.lg_database_url, None),
             autocommit=True,
@@ -268,22 +342,23 @@ async def _post_migrate(skip_agents: bool) -> None:
             await redis.aclose()
         typer.echo("redis: consumer group ready")
 
-    if not settings.platform_database_url:
+    if settings.store_backend == "postgres" and not settings.platform_database_url:
         return
-    db = Database(settings.platform_database_url, platform_url=settings.platform_database_url, pool_size=2)
+    db = open_database(settings, "platform", pool_size=2)
     try:
-        for tool in await sync_native_tools(ToolSpecStore(db)):
+        S = store_classes(db)
+        for tool in await sync_native_tools(S.ToolSpecStore(db)):
             typer.echo(
                 f"tool {tool.name}: v{tool.version} ({'new version' if tool.changed else 'unchanged'})"
             )
         if skip_agents:
             return
-        tool_registry = ToolRegistry(ToolSpecStore(db))
+        tool_registry = ToolRegistry(S.ToolSpecStore(db))
         for path in sorted(settings.agents_dir.glob("*.yaml")):
             spec = AgentSpec.parse(yaml.safe_load(path.read_text()))
             tools = await tool_registry.resolve_offered("_platform", spec.spec.tools)
             async with db.platform_session() as session:
-                agent_id, version, changed = await sync_platform_agent(
+                agent_id, version, changed = await txops.sync_platform_agent(
                     session,
                     spec.document(),
                     spec.spec_hash(),

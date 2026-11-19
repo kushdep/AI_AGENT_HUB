@@ -91,8 +91,7 @@ def test_filter_keeps_hospitals_inside_radius_without_specialty_requirements() -
     assert [row.hospital_name for row in result.eligible] == ["General Hospital", "Near Care"]
     assert result.eligible[0].distance_km is not None
     assert result.eligible[0].google_maps_url == (
-        f"https://www.google.com/maps/search/?api=1&query={result.eligible[0].lat},"
-        f"{result.eligible[0].lon}"
+        f"https://www.google.com/maps/search/?api=1&query={result.eligible[0].lat},{result.eligible[0].lon}"
     )
     assert result.eligible[1].google_maps_url and "28.45" in result.eligible[1].google_maps_url
     assert any(row["reason"].startswith("outside") for row in result.excluded)

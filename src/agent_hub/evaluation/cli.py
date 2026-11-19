@@ -27,7 +27,6 @@ def gate(candidate: dict[str, Any], baseline: dict[str, Any]) -> bool:
             baseline["score"],
             baseline.get("min_score", 0.85),
             baseline.get("max_drop", 0),
-
         )
     )
 

@@ -10,16 +10,15 @@ from agent_hub.knowledge.service import KnowledgeService
 from agent_hub.llm.aliases import AliasResolver
 from agent_hub.llm.client import LiteLLMModelClient
 from agent_hub.llm.keys import KeyCache
-from agent_hub.store.db import Database
-from agent_hub.store.knowledge import KnowledgeStore
-from agent_hub.store.repositories import AgentStore, LlmKeyStore, RunStore, TenantStore
+from agent_hub.store.backend import store_classes
 from agent_hub.tenancy.llm_keys import LlmKeyService
 from agent_hub.tools.executor.artifacts import DocServiceClient
 
 
-def build_knowledge(settings: Settings, db: Database, redis: Any, tenant_settings: Any) -> KnowledgeService:
+def build_knowledge(settings: Settings, db: Any, redis: Any, tenant_settings: Any) -> KnowledgeService:
     assert settings.kek
-    keys = LlmKeyService(LlmKeyStore(db), TenantStore(db), KeyRing.parse(settings.kek))
+    S = store_classes(db)
+    keys = LlmKeyService(S.LlmKeyStore(db), S.TenantStore(db), KeyRing.parse(settings.kek))
     models = LiteLLMModelClient(
         base_url=settings.litellm_base_url,
         aliases=AliasResolver.load(settings.model_aliases_path),
@@ -31,4 +30,4 @@ def build_knowledge(settings: Settings, db: Database, redis: Any, tenant_setting
         if settings.doc_service_url and settings.doc_service_api_key
         else None
     )
-    return KnowledgeService(KnowledgeStore(db), AgentStore(db), models, redis, documents, RunStore(db))
+    return KnowledgeService(S.KnowledgeStore(db), S.AgentStore(db), models, redis, documents, S.RunStore(db))

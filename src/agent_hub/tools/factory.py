@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from redis.asyncio import Redis
 
@@ -14,15 +15,7 @@ from agent_hub.common.settings import Settings
 from agent_hub.policy.engine import PolicyEngine, SettingsSource, classifier_from
 from agent_hub.policy.grant_token import GrantSigner
 from agent_hub.policy.quotas import ToolQuota
-from agent_hub.store.db import Database
-from agent_hub.store.tool_repositories import (
-    McpServerStore,
-    OpenApiImportStore,
-    ToolCallStore,
-    ToolCredentialRepo,
-    ToolGrantStore,
-    ToolSpecStore,
-)
+from agent_hub.store.backend import store_classes
 from agent_hub.tools.admin import ToolAdminService
 from agent_hub.tools.approval_bridge import GatewayToolBridge
 from agent_hub.tools.credentials import ToolCredentialStore
@@ -39,11 +32,12 @@ class ToolStack:
     policy: PolicyEngine
     gateway: ToolGateway
     queue: ToolQueue
-    calls: ToolCallStore
-    grants: ToolGrantStore
+    # Repository instances of the configured storage backend (agent_hub.store.backend).
+    calls: Any
+    grants: Any
     credentials: ToolCredentialStore
-    mcp_servers: McpServerStore
-    openapi_imports: OpenApiImportStore
+    mcp_servers: Any
+    openapi_imports: Any
     audit: AuditEmitter
 
     def direct(
@@ -92,14 +86,15 @@ class ToolStack:
 
 
 def build_tool_stack(
-    settings: Settings, db: Database, redis: Redis, tenant_settings: SettingsSource, audit: AuditEmitter
+    settings: Settings, db: Any, redis: Redis, tenant_settings: SettingsSource, audit: AuditEmitter
 ) -> ToolStack:
     assert settings.kek and settings.grant_signing_key
+    S = store_classes(db)
     keyring = KeyRing.parse(settings.kek)
     natives = load_native_tools()
     queue = ToolQueue(redis, stream_maxlen=settings.tools_stream_maxlen, keyring=keyring)
-    calls = ToolCallStore(db)
-    grants = ToolGrantStore(db)
+    calls = S.ToolCallStore(db)
+    grants = S.ToolGrantStore(db)
     policy = PolicyEngine(
         grants=grants,
         settings=tenant_settings,
@@ -111,14 +106,14 @@ def build_tool_stack(
         audit=audit,
     )
     return ToolStack(
-        registry=ToolRegistry(ToolSpecStore(db), redis=redis),
+        registry=ToolRegistry(S.ToolSpecStore(db), redis=redis),
         policy=policy,
         gateway=ToolGateway(calls, queue, audit=audit),
         queue=queue,
         calls=calls,
         grants=grants,
-        credentials=ToolCredentialStore(ToolCredentialRepo(db), keyring),
-        mcp_servers=McpServerStore(db),
-        openapi_imports=OpenApiImportStore(db),
+        credentials=ToolCredentialStore(S.ToolCredentialRepo(db), keyring),
+        mcp_servers=S.McpServerStore(db),
+        openapi_imports=S.OpenApiImportStore(db),
         audit=audit,
     )

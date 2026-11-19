@@ -16,7 +16,7 @@ from agent_hub.common.jsonutil import canonical_json, sha256_hex
 from agent_hub.common.time import utcnow
 from agent_hub.observability import metrics
 from agent_hub.observability.logging import get_logger
-from agent_hub.store.governance_repositories import AuditStore
+from agent_hub.store import txops
 
 log = get_logger(__name__)
 
@@ -53,9 +53,11 @@ def scope(tenant_id: str | None) -> str:
     return tenant_id or PLATFORM_SCOPE
 
 
-class _PostgresChain:
-    lock_head = staticmethod(AuditStore.lock_head)
-    append = staticmethod(AuditStore.append)
+class _BackendChain:
+    """Chain store for whichever backend owns ``conn`` (Postgres row lock or MongoDB write conflict)."""
+
+    lock_head = staticmethod(txops.lock_audit_head)
+    append = staticmethod(txops.append_audit)
 
 
 class AuditWriter:
@@ -63,7 +65,7 @@ class AuditWriter:
 
     def __init__(self, session: SessionFactory, store: ChainStore | None = None) -> None:
         self._session = session
-        self._store: ChainStore = store or _PostgresChain()
+        self._store: ChainStore = store or _BackendChain()
 
     async def record(self, conn: Any, tenant_id: str | None, event: AuditEvent) -> str:
         started = time.monotonic()

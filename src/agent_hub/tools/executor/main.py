@@ -10,12 +10,11 @@ import signal
 import socket
 from typing import Any
 
-from redis.asyncio import Redis
-
 from agent_hub.audit.models import AuditEmitter
 from agent_hub.audit.writer import AuditWriter
 from agent_hub.common.crypto import KeyRing
 from agent_hub.common.egress import EgressPolicy
+from agent_hub.common.redis_client import connect_redis
 from agent_hub.common.settings import Settings
 from agent_hub.common.tool_specs import SideEffect, ToolSource, ToolSpec
 from agent_hub.events.archiver import EventArchiver
@@ -89,7 +88,7 @@ async def run_tool_executor(
     )
     executor_id = f"{socket.gethostname()}-{os.getpid()}-{secrets.token_hex(3)}"
 
-    redis = Redis.from_url(settings.redis_url)
+    redis = connect_redis(settings.redis_url)
     db = Database(settings.executor_database_url, pool_size=settings.db_pool_size)
     keyring = KeyRing.parse(settings.kek)
     queue = ToolQueue(redis, stream_maxlen=settings.tools_stream_maxlen, keyring=keyring)

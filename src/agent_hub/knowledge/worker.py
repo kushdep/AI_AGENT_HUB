@@ -9,9 +9,9 @@ import signal
 import socket
 import time
 
-from redis.asyncio import Redis
 from redis.exceptions import ResponseError
 
+from agent_hub.common.redis_client import connect_redis
 from agent_hub.common.settings import Settings
 from agent_hub.knowledge.service import INGEST_STREAM, KnowledgeService
 from agent_hub.observability.logging import get_logger
@@ -72,7 +72,7 @@ async def run_knowledge_worker(settings: Settings) -> None:
     settings.require("knowledge-worker")
     assert settings.database_url and settings.redis_url and settings.kek
     db = Database(settings.database_url, pool_size=settings.db_pool_size)
-    redis = Redis.from_url(settings.redis_url)
+    redis = connect_redis(settings.redis_url)
     tenant_settings = TenantSettingsService(SettingsStore(db), redis)
     service = build_knowledge(settings, db, redis, tenant_settings)
     stop = asyncio.Event()

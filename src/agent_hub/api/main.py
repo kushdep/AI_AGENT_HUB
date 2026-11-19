@@ -7,7 +7,6 @@ import contextlib
 
 import httpx
 import uvicorn
-from redis.asyncio import Redis
 
 from agent_hub.api.app import create_app, create_internal_app
 from agent_hub.api.idempotency import IdempotencyStore
@@ -17,6 +16,7 @@ from agent_hub.audit.writer import AuditWriter
 from agent_hub.common.crypto import KeyRing
 from agent_hub.common.egress import EgressPolicy
 from agent_hub.common.pagination import CursorCodec
+from agent_hub.common.redis_client import connect_redis
 from agent_hub.common.settings import Settings
 from agent_hub.events.archiver import EventArchiver
 from agent_hub.events.fanout import EventFanout
@@ -63,7 +63,7 @@ BIND_ALL = "0.0.0.0"  # noqa: S104  containers publish ports explicitly
 
 def build_services(settings: Settings, *, partner_only: bool = False) -> Services:
     assert settings.redis_url and settings.database_url and settings.kek
-    redis = Redis.from_url(settings.redis_url)
+    redis = connect_redis(settings.redis_url)
     db = Database(
         settings.database_url, platform_url=settings.platform_database_url, pool_size=settings.db_pool_size
     )

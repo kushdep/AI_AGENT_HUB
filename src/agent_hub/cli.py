@@ -233,8 +233,8 @@ async def _post_migrate(skip_agents: bool) -> None:
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
     from psycopg import AsyncConnection
     from psycopg.rows import dict_row
-    from redis.asyncio import Redis
 
+    from agent_hub.common.redis_client import connect_redis
     from agent_hub.common.specs import AgentSpec
     from agent_hub.runs.queue import RunQueue
     from agent_hub.store.db import Database, with_driver
@@ -259,7 +259,7 @@ async def _post_migrate(skip_agents: bool) -> None:
         typer.echo("checkpointer: tables ready in schema lg")
 
     if settings.redis_url:
-        redis = Redis.from_url(settings.redis_url)
+        redis = connect_redis(settings.redis_url)
         try:
             await RunQueue(redis).ensure_group()
             await ToolQueue(redis).ensure_group()

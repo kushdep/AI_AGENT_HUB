@@ -7,8 +7,7 @@ import contextlib
 import signal
 from typing import Any
 
-from redis.asyncio import Redis
-
+from agent_hub.common.redis_client import connect_redis
 from agent_hub.common.settings import Settings
 from agent_hub.events.archiver import EventArchiver
 from agent_hub.events.publisher import RedisEventPublisher
@@ -32,7 +31,7 @@ async def run_process(settings: Settings, kind: Any) -> None:
     configure_logging(kind, settings.log_level, settings.version)
     assert settings.database_url and settings.redis_url
     db = Database(settings.database_url, pool_size=settings.db_pool_size)
-    redis = Redis.from_url(settings.redis_url)
+    redis = connect_redis(settings.redis_url)
     archiver = EventArchiver(EventStore(db))
     queue = RunQueue(redis, stream_maxlen=settings.runs_stream_maxlen)
     publisher = RedisEventPublisher(redis, archiver)

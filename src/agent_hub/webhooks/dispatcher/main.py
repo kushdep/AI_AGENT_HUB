@@ -9,10 +9,9 @@ import secrets
 import signal
 import socket
 
-from redis.asyncio import Redis
-
 from agent_hub.common.crypto import KeyRing
 from agent_hub.common.egress import EgressPolicy, GuardedHttp
+from agent_hub.common.redis_client import connect_redis
 from agent_hub.common.settings import Settings
 from agent_hub.observability.health_server import HealthServer
 from agent_hub.observability.logging import configure_logging, get_logger
@@ -38,7 +37,7 @@ async def run_webhook_dispatcher(settings: Settings) -> None:
     )
     dispatcher_id = f"{socket.gethostname()}-{os.getpid()}-{secrets.token_hex(3)}"
 
-    redis = Redis.from_url(settings.redis_url)
+    redis = connect_redis(settings.redis_url)
     db = Database(settings.database_url, pool_size=settings.db_pool_size)
     keyring = KeyRing.parse(settings.kek)
     queue = WebhookQueue(redis)

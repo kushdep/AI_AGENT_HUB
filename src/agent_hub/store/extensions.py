@@ -1,18 +1,15 @@
-"""R3 tenant catalogs. SQL identifiers come only from this server-owned schema map."""
+"""R3/R4 tenant catalogs (skills, memory, prompts, triggers, partners, sandbox, evaluation)."""
 
 from __future__ import annotations
 
 import builtins
 from typing import Any
 
-from sqlalchemy import Column, MetaData, Table, Text, delete, select, text, update
-from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.types import NullType
+from pymongo.errors import DuplicateKeyError
 
 from agent_hub.common.errors import Conflict, NotFound
-from agent_hub.store.db import Database
+from agent_hub.common.time import utcnow
+from agent_hub.store.db import MongoDatabase, MongoTx, row
 
 COLUMNS = {
     "skills": {"id", "name", "version", "description", "content"},
@@ -94,7 +91,11 @@ COLUMNS = {
     },
     "a2a_tasks": {"id", "partner_id", "run_id", "request_hash", "created_at"},
 }
+
+
 COLUMNS["sandbox_servers"] = {"id", "name", "command"}
+
+
 COLUMNS.update(
     {
         "eval_datasets": {"id", "name", "revision", "cases", "created_by", "created_at"},
@@ -122,28 +123,6 @@ COLUMNS.update(
         },
     }
 )
-JSON_COLUMNS = {
-    "command",
-    "cases",
-    "tables",
-    "spec",
-    "resolved_tools",
-    "roles",
-    "scopes",
-    "conditions",
-    "input_mapping",
-    "input",
-}
-METADATA = MetaData(schema="hub")
-TABLES = {
-    name: Table(
-        name,
-        METADATA,
-        Column("tenant_id", Text),
-        *(Column(column, JSONB if column in JSON_COLUMNS else NullType) for column in sorted(names)),
-    )
-    for name, names in COLUMNS.items()
-}
 
 
 def columns(table: str, values: dict[str, Any]) -> None:
@@ -151,56 +130,81 @@ def columns(table: str, values: dict[str, Any]) -> None:
         raise ValueError("Unknown repository table or column")
 
 
+HELPER_FIELDS = ("decide_lock",)
+# FOREIGN KEY(tenant_id, field) REFERENCES target(tenant_id, id) in the R3 DDL
+REFERENCES: dict[str, dict[str, str]] = {
+    "partners": {"principal_id": "service_principals"},
+    "triggers": {"principal_id": "service_principals"},
+    "schedules": {"principal_id": "service_principals"},
+    "trigger_receipts": {"principal_id": "service_principals"},
+    "a2a_tasks": {"run_id": "runs"},
+}
+
+
+async def check_references(tx: MongoTx, table: str, values: dict[str, Any]) -> None:
+    for field_name, target in REFERENCES.get(table, {}).items():
+        value = values.get(field_name)
+        if value is not None and not await tx.coll(target).count({"id": value}):
+            raise Conflict("Catalog record conflicts with an existing record or reference.")
+
+
+def _public(doc: dict[str, Any] | None) -> dict[str, Any] | None:
+    result = row(doc)
+    if result is None:
+        return None
+    for name in HELPER_FIELDS:
+        result.pop(name, None)
+    return result
+
+
+def _order(table: str) -> list[tuple[str, int]]:
+    if table == "skills":
+        return [("version", -1)]
+    if "created_at" in COLUMNS[table]:
+        return [("created_at", -1)]
+    if table == "prompt_versions":
+        return [("agent_version", -1)]
+    return [("id", 1)]
+
+
 class ExtensionStore:
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: MongoDatabase) -> None:
         self.db = db
 
     async def insert(
         self, table: str, tenant: str, values: dict[str, Any], *, dedupe: bool = False
     ) -> dict[str, Any] | None:
         columns(table, values)
-        target = TABLES[table]
-        statement = pg_insert(target).values(tenant_id=tenant, **values)
-        if dedupe:
-            statement = statement.on_conflict_do_nothing()
+
+        async def work(tx: MongoTx) -> dict[str, Any]:
+            await check_references(tx, table, values)
+            return await tx.coll(table).insert_one({"tenant_id": tenant, **values})
+
         try:
-            async with self.db.tenant_session(tenant) as conn:
-                row = (await conn.execute(statement.returning(target))).mappings().first()
-        except IntegrityError as exc:
+            doc = await self.db.run_tx(tenant, work)
+        except DuplicateKeyError as exc:
+            if dedupe:
+                return None
             raise Conflict("Catalog record conflicts with an existing record or reference.") from exc
-        return dict(row) if row else None
+        return _public(doc)
 
     async def get(self, table: str, tenant: str, id_: str) -> dict[str, Any]:
-        rows = await self.list(table, tenant, {"id": id_}, limit=1)
-        if not rows:
+        found = await self.list(table, tenant, {"id": id_}, limit=1)
+        if not found:
             raise NotFound(table, id_)
-        return rows[0]
+        return found[0]
 
     async def list(
         self, table: str, tenant: str, filters: dict[str, Any] | None = None, *, limit: int = 100
     ) -> list[dict[str, Any]]:
         filters = filters or {}
         columns(table, filters)
-        target = TABLES[table]
-        statement = select(target).where(target.c.tenant_id == tenant)
-        for key, value in filters.items():
-            statement = statement.where(target.c[key] == value)
-        order = (
-            target.c.version.desc()
-            if table == "skills"
-            else target.c.created_at.desc()
-            if "created_at" in COLUMNS[table]
-            else target.c.agent_version.desc()
-            if table == "prompt_versions"
-            else target.c.id
+        docs = (
+            await self.db.tenant(tenant)
+            .coll(table)
+            .find(dict(filters), sort=_order(table), limit=min(max(limit, 1), 500))
         )
-        async with self.db.tenant_session(tenant) as conn:
-            rows = (
-                (await conn.execute(statement.order_by(order).limit(min(max(limit, 1), 500))))
-                .mappings()
-                .all()
-            )
-        return [dict(r) for r in rows]
+        return [r for r in (_public(d) for d in docs) if r is not None]
 
     async def update(
         self,
@@ -215,43 +219,48 @@ class ExtensionStore:
         columns(table, expected or {})
         if not values or "id" in values:
             raise ValueError("Invalid update")
-        target = TABLES[table]
-        statement = update(target).where(target.c.tenant_id == tenant, target.c.id == id_).values(**values)
-        for key, value in (expected or {}).items():
-            statement = statement.where(target.c[key] == value)
-        async with self.db.tenant_session(tenant) as conn:
-            row = (await conn.execute(statement.returning(target))).mappings().first()
-        if row is None:
+
+        async def work(tx: MongoTx) -> dict[str, Any] | None:
+            await check_references(tx, table, values)
+            return await tx.coll(table).find_one_and_update({"id": id_, **(expected or {})}, {"$set": values})
+
+        doc = await self.db.run_tx(tenant, work)
+        if doc is None:
             await self.get(table, tenant, id_)
             raise Conflict("Resource changed concurrently.")
-        return dict(row)
+        result = _public(doc)
+        assert result is not None
+        return result
 
     async def delete(
         self, table: str, tenant: str, id_: str, *, filters: dict[str, Any] | None = None
     ) -> bool:
         columns(table, filters or {})
-        target = TABLES[table]
-        statement = delete(target).where(target.c.tenant_id == tenant, target.c.id == id_)
-        for key, value in (filters or {}).items():
-            statement = statement.where(target.c[key] == value)
-        async with self.db.tenant_session(tenant) as conn:
-            row = (await conn.execute(statement.returning(target.c.id))).first()
-        return row is not None
+        return bool(await self.db.tenant(tenant).coll(table).delete_one({"id": id_, **(filters or {})}))
 
     async def pending(self, kind: str) -> builtins.list[tuple[str, str]]:
+        """Cross-tenant work lists (``hub_r3_pending``)."""
         if kind not in {"receipts", "schedules", "expired_memory"}:
             raise ValueError("Unknown pending kind")
-        async with self.db.app_session() as conn:
-            rows = (await conn.execute(text("SELECT * FROM hub.hub_r3_pending(:kind)"), {"kind": kind})).all()
-        return [(r.tenant_id, r.id) for r in rows]
+        system = self.db.system()
+        if kind == "receipts":
+            docs = await system.coll("trigger_receipts").find(
+                {"run_id": None}, projection={"tenant_id": 1, "id": 1}
+            )
+        elif kind == "schedules":
+            docs = await system.coll("schedules").find(
+                {"enabled": True}, projection={"tenant_id": 1, "id": 1}
+            )
+        else:
+            docs = await system.coll("memory_records").find(
+                {"expires_at": {"$lte": utcnow()}}, projection={"tenant_id": 1, "id": 1}
+            )
+        return [(d["tenant_id"], d["id"]) for d in docs]
 
     async def partner_identity(self, id_: str) -> dict[str, Any]:
-        async with self.db.app_session() as conn:
-            row = (
-                (await conn.execute(text("SELECT * FROM hub.hub_partner_identity(:id)"), {"id": id_}))
-                .mappings()
-                .first()
-            )
-        if row is None:
+        doc = await self.db.system().coll("partners").find_one({"id": id_, "enabled": True})
+        if doc is None:
             raise NotFound("partner")
-        return dict(row)
+        result = _public(doc)
+        assert result is not None
+        return result

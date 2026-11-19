@@ -1,6 +1,6 @@
 """Collection catalogue: keys, defaults, isolation mode, indexes and validators.
 
-One collection per Postgres table. ``key`` lists the fields that formed the primary key; ``_id`` is the
+One collection per entity. ``key`` lists the fields of the natural key; ``_id`` is the
 plain ``id`` when the key is ``["id"]`` and a joined string otherwise, so primary-key uniqueness is kept.
 """
 
@@ -28,7 +28,7 @@ class Index:
 class CollectionSpec:
     name: str
     key: tuple[str, ...] = ("id",)
-    # "tenant": rows carry tenant_id and are visible only to that tenant (Postgres RLS tenant_isolation).
+    # "tenant": rows carry tenant_id and are visible only to that tenant (enforced by ScopedCollection).
     # "platform_visible": tenants also read rows with tenant_id = null (read_own_and_platform policy).
     # "global": no tenant column (tenants).
     isolation: str = "tenant"
@@ -114,7 +114,16 @@ _SPECS: list[CollectionSpec] = [
         defaults={"status": "active", "created_at": NOW, "rotated_at": None},
         indexes=(_u("llm_keys_agent_uq", "tenant_id", "agent_id"),),
         enums={"status": ("active", "revoked")},
-        required=("id", "tenant_id", "agent_id", "key_ciphertext", "kek_id", "status"),
+        required=(
+            "id",
+            "tenant_id",
+            "agent_id",
+            "litellm_team_id",
+            "key_alias",
+            "key_ciphertext",
+            "kek_id",
+            "status",
+        ),
     ),
     CollectionSpec(
         "sessions",
@@ -184,7 +193,17 @@ _SPECS: list[CollectionSpec] = [
             "mode": ("stream", "async", "event", "scheduled"),
             "priority": ("normal", "low"),
         },
-        required=("id", "tenant_id", "agent_id", "agent_version", "user_id", "mode", "status", "input"),
+        required=(
+            "id",
+            "tenant_id",
+            "agent_id",
+            "agent_version",
+            "user_id",
+            "principal",
+            "mode",
+            "status",
+            "input",
+        ),
     ),
     CollectionSpec(
         "run_events",
@@ -269,7 +288,7 @@ _SPECS: list[CollectionSpec] = [
         defaults={"revision": 1, "created_at": NOW, "rotated_at": None},
         indexes=(_u("tool_credentials_name_uq", "tenant_id", "name"),),
         enums={"kind": ("api_key", "bearer", "basic", "oauth2_client_credentials", "postgresql")},
-        required=("id", "tenant_id", "name", "kind", "secret_ciphertext", "kek_id"),
+        required=("id", "tenant_id", "name", "kind", "secret_ciphertext", "kek_id", "created_by"),
     ),
     CollectionSpec(
         "tool_grants",
@@ -334,6 +353,9 @@ _SPECS: list[CollectionSpec] = [
             "tool_version",
             "args",
             "idempotency_key",
+            "args_hash",
+            "effect_class",
+            "exec_context_hash",
         ),
     ),
     CollectionSpec(
@@ -387,7 +409,20 @@ _SPECS: list[CollectionSpec] = [
             "status": ("pending", "approved", "rejected", "expired", "cancelled"),
             "kind": ("agent_tool_call", "direct_tool_call"),
         },
-        required=("id", "tenant_id", "kind", "status", "tool_call_id", "tool_name", "args", "expires_at"),
+        required=(
+            "id",
+            "tenant_id",
+            "kind",
+            "status",
+            "tool_call_id",
+            "tool_name",
+            "args",
+            "expires_at",
+            "args_hash",
+            "reason_code",
+            "requested_by",
+            "tool_version",
+        ),
     ),
     CollectionSpec("audit_heads", key=("tenant_id",), required=("tenant_id", "seq", "hash")),
     CollectionSpec(
@@ -616,7 +651,7 @@ def apply_defaults(
 
 
 def validator(collection: CollectionSpec) -> dict[str, Any] | None:
-    """``$jsonSchema`` for NOT NULL columns and CHECK (... IN ...) enums of the Postgres DDL."""
+    """``$jsonSchema`` with the required fields and enum values of a collection."""
     required = list(collection.required)
     if collection.isolation == "tenant" and "tenant_id" not in required:
         required.append("tenant_id")

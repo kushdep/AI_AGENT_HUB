@@ -53,10 +53,10 @@ async def run_process(settings: Settings, kind: Any) -> None:
         asyncio.get_running_loop().add_signal_handler(sig, stop.set)
 
     async def ready() -> dict[str, bool]:
-        checks = {"postgres": False, "redis": False}
+        checks = {"mongo": False, "redis": False}
         with contextlib.suppress(Exception):
             await asyncio.wait_for(db.ping(), 1)
-            checks["postgres"] = True
+            checks["mongo"] = True
         with contextlib.suppress(Exception):
             checks["redis"] = bool(await asyncio.wait_for(redis.ping(), 1))
         return checks

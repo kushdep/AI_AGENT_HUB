@@ -10,7 +10,6 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from agent_hub.common.errors import HubError
 from agent_hub.common.jsonutil import canonical_json, sha256_hex
-from agent_hub.store.db import with_driver
 from agent_hub.store.extensions import ExtensionStore
 
 IDENTIFIER = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,62}$")
@@ -51,6 +50,14 @@ def build_select(
     if where:
         sql += " WHERE " + " AND ".join(where)
     return sql + " LIMIT :row_limit", bindings
+
+
+def with_driver(url: str, driver: str | None) -> str:
+    """Rewrite a tenant source's ``postgresql://`` URL to the SQLAlchemy driver."""
+    scheme, sep, rest = url.partition("://")
+    if not sep or not scheme.startswith("postgres"):
+        raise ValueError("expected a postgresql:// URL")
+    return f"postgresql+{driver}://{rest}" if driver else f"postgresql://{rest}"
 
 
 class SqlRetriever:

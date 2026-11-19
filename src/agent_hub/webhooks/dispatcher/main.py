@@ -66,10 +66,10 @@ async def run_webhook_dispatcher(settings: Settings) -> None:
     )
 
     async def readiness() -> dict[str, bool]:
-        checks = {"postgres": False, "redis": False, "consumer": consumer.running}
+        checks = {"mongo": False, "redis": False, "consumer": consumer.running}
         with contextlib.suppress(Exception):
             await asyncio.wait_for(db.ping(), 1)
-            checks["postgres"] = True
+            checks["mongo"] = True
         with contextlib.suppress(Exception):
             checks["redis"] = bool(await asyncio.wait_for(redis.ping(), 1))
         return checks

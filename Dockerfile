@@ -19,8 +19,6 @@ RUN groupadd --gid 10001 hub && useradd --uid 10001 --gid hub --no-create-home -
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
 COPY --from=build /app/tokenizers /app/tokenizers
-COPY alembic.ini ./
-COPY alembic ./alembic
 COPY config ./config
 ENV TIKTOKEN_CACHE_DIR=/app/tokenizers
 ENV PATH=/app/.venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

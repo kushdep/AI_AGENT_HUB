@@ -30,7 +30,7 @@ def discover(kind: str) -> dict[str, Any]:
 def memory_service(settings: Any, store: Any) -> Any:
     from agent_hub.memory.service import MemoryService
 
-    if settings.memory_backend == "postgres":
+    if settings.memory_backend in ("builtin", "postgres"):  # "postgres": pre-MongoDB name
         return MemoryService(store)
     factory = discover("memory").get(settings.memory_backend)
     if factory is None:

@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / "secrets"
-PG = "postgres:5432/agent_hub"
+MONGO = "mongodb://mongo:27017/?directConnection=true"
 
 
 def write(name: str, value: str) -> str:
@@ -26,15 +26,10 @@ def write(name: str, value: str) -> str:
 
 def main() -> int:
     ROOT.mkdir(exist_ok=True)
-    passwords = {
-        role: write(f"pg_{role}_password", secrets.token_urlsafe(24))
-        for role in ("owner", "app", "platform", "lg", "executor")
-    }
-    write("hub_database_url", f"postgresql://hub_app:{passwords['app']}@{PG}")
-    write("hub_platform_database_url", f"postgresql://hub_platform:{passwords['platform']}@{PG}")
-    write("hub_migrate_database_url", f"postgresql://hub_owner:{passwords['owner']}@{PG}")
-    write("hub_executor_database_url", f"postgresql://hub_executor:{passwords['executor']}@{PG}")
-    write("hub_lg_database_url", f"postgresql://hub_lg:{passwords['lg']}@{PG}")
+    # Dev MongoDB runs without authentication on the internal hub network, so the per-role URLs share
+    # one host. Production replaces each file with its own user (hub_app, hub_platform, executor, owner).
+    for name in ("hub_mongo_url", "hub_mongo_platform_url", "hub_mongo_executor_url", "hub_mongo_migrate_url"):
+        write(name, MONGO)
     write("hub_kek", "k1:" + base64.b64encode(secrets.token_bytes(32)).decode())
     write("hub_cursor_signing_key", secrets.token_urlsafe(32))
     write("hub_grant_signing_key", "g1:" + base64.b64encode(secrets.token_bytes(32)).decode())

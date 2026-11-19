@@ -1,4 +1,4 @@
-"""Replay reads with Postgres archive fallback (LLD 04 section 5.2)."""
+"""Replay reads with database archive fallback (LLD 04 section 5.2)."""
 
 from __future__ import annotations
 

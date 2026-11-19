@@ -82,16 +82,15 @@ class TestSettings:
         assert Settings().kek == "from-env"
 
     def test_require_lists_missing(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        for name in ("HUB_DATABASE_URL", "HUB_REDIS_URL", "HUB_LG_DATABASE_URL", "HUB_KEK"):
+        for name in ("HUB_MONGO_URL", "HUB_REDIS_URL", "HUB_KEK"):
             monkeypatch.delenv(name, raising=False)
-        with pytest.raises(RuntimeError, match="HUB_DATABASE_URL"):
+        with pytest.raises(RuntimeError, match="HUB_MONGO_URL"):
             Settings().require("worker")
 
     def test_prod_rejects_dev_defaults(self, monkeypatch: pytest.MonkeyPatch) -> None:
         settings = Settings(
             env="prod",
-            database_url="postgresql://x",
-            lg_database_url="postgresql://y",
+            mongo_url="mongodb://x",
             redis_url="redis://z",
             kek="k1:change-me",
             grant_signing_key="g1:secret",
@@ -101,10 +100,10 @@ class TestSettings:
 
     def test_tool_executor_requirements(self) -> None:
         settings = Settings(redis_url="redis://z", kek="k1:a", grant_signing_key="g1:b")
-        with pytest.raises(RuntimeError, match="HUB_EXECUTOR_DATABASE_URL"):
+        with pytest.raises(RuntimeError, match="HUB_MONGO_EXECUTOR_URL"):
             settings.require("tool-executor")
         Settings(
-            executor_database_url="postgresql://x",
+            mongo_executor_url="mongodb://x",
             redis_url="redis://z",
             kek="k1:a",
             grant_signing_key="g1:b",
@@ -112,7 +111,7 @@ class TestSettings:
 
     def test_artifacts_need_doc_service(self) -> None:
         settings = Settings(
-            executor_database_url="postgresql://x",
+            mongo_executor_url="mongodb://x",
             redis_url="redis://z",
             kek="k1:a",
             grant_signing_key="g1:b",

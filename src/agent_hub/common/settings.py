@@ -53,15 +53,10 @@ class Settings(BaseSettings):
     env: Literal["dev", "staging", "prod"] = "dev"
     log_level: str = "INFO"
     version: str = "dev"
-    database_url: str | None = None
-    platform_database_url: str | None = None
-    migrate_database_url: str | None = None
     db_pool_size: int = 20
-    lg_database_url: str | None = None
     lg_pool_size: int = 20
     redis_url: str | None = None
-    # Storage backend. "mongo" swaps every repository for agent_hub.store.mongo (LLD: nosql-migration-plan).
-    store_backend: Literal["postgres", "mongo"] = "postgres"
+    # MongoDB storage (a replica set: transactions need one); separate users per process role.
     mongo_url: str | None = None
     mongo_platform_url: str | None = None
     mongo_executor_url: str | None = None
@@ -122,7 +117,6 @@ class Settings(BaseSettings):
     tenant_settings_cache_ttl_s: float = 30
 
     # Tools and webhooks (R1)
-    executor_database_url: str | None = None
     executor_concurrency: int = 100
     executor_shutdown_grace_s: float = 10
     tool_result_inline_max_bytes: int = 65_536
@@ -141,12 +135,12 @@ class Settings(BaseSettings):
     webhook_timeout_s: float = 10
     webhook_concurrency: int = 200
 
-    memory_backend: str = "postgres"
+    memory_backend: str = "builtin"
     sandbox_backend: Literal["disabled", "docker", "kubernetes"] = "disabled"
     # D-051: gVisor runsc is the production default; kata-runtime is optional where installed.
     sandbox_runtime: Literal["runsc", "kata-runtime"] = "runsc"
     sandbox_runtime_class: Literal["gvisor", "runsc", "kata"] = "gvisor"
-    # D-052: dedicated DB tier is not offered in v1 (shared Postgres + RLS only).
+    # D-052: dedicated DB tier is not offered in v1 (one shared database, tenant-scoped access only).
     dedicated_database_tier: Literal["none"] = "none"
     sandbox_image: str = ""
     sandbox_browser_image: str = ""
@@ -198,38 +192,29 @@ class Settings(BaseSettings):
         """Fail fast when a variable required by ``process`` is missing (LLD 91 section 7)."""
         required: dict[ProcessName, list[str]] = {
             "api": [
-                "database_url",
-                "platform_database_url",
+                "mongo_url",
+                "mongo_platform_url",
                 "redis_url",
                 "kek",
                 "cursor_signing_key",
                 "grant_signing_key",
             ],
-            "event-ingestor": ["database_url", "redis_url"],
-            "scheduler": ["database_url", "redis_url"],
-            "protocol-gateway": ["database_url", "redis_url", "kek", "grant_signing_key"],
+            "event-ingestor": ["mongo_url", "redis_url"],
+            "scheduler": ["mongo_url", "redis_url"],
+            "protocol-gateway": ["mongo_url", "redis_url", "kek", "grant_signing_key"],
             "knowledge-worker": [
-                "database_url",
+                "mongo_url",
                 "redis_url",
                 "kek",
                 "doc_service_url",
                 "doc_service_api_key",
             ],
-            "worker": ["database_url", "lg_database_url", "redis_url", "kek", "grant_signing_key"],
-            "migrate": ["migrate_database_url", "lg_database_url", "redis_url"],
-            "tool-executor": ["executor_database_url", "redis_url", "kek", "grant_signing_key"],
-            "webhook-dispatcher": ["database_url", "redis_url", "kek"],
+            "worker": ["mongo_url", "redis_url", "kek", "grant_signing_key"],
+            "migrate": ["mongo_migrate_url", "redis_url"],
+            "tool-executor": ["mongo_executor_url", "redis_url", "kek", "grant_signing_key"],
+            "webhook-dispatcher": ["mongo_url", "redis_url", "kek"],
         }
         names = required[process]
-        if self.store_backend == "mongo":
-            swap = {
-                "database_url": "mongo_url",
-                "platform_database_url": "mongo_platform_url",
-                "executor_database_url": "mongo_executor_url",
-                "migrate_database_url": "mongo_migrate_url",
-                "lg_database_url": "mongo_url",
-            }
-            names = list(dict.fromkeys(swap.get(name, name) for name in names))
         missing = [f"HUB_{name.upper()}" for name in names if not getattr(self, name)]
         if self.artifacts_enabled and process in ("api", "tool-executor"):
             missing += [

@@ -1,6 +1,6 @@
 """Run Manager: the only code that changes ``runs.status`` (LLD 03).
 
-Ordering rule: commit Postgres first, then publish to Redis (LLD 00 section 11). A crash between
+Ordering rule: commit to the database first, then publish to Redis (LLD 00 section 11). A crash between
 the two is repaired by the maintenance sweep that re-enqueues stale ``queued`` runs.
 """
 
@@ -660,7 +660,7 @@ class RunManager:
             await self._queue.release_lease(msg.run_id, worker_id)
             await self._queue.release_slot(msg.tenant_id, msg.run_id)
             if current is None:
-                # RLS hides rows of other tenants: a tenant mismatch looks like a missing row.
+                # Tenant scoping hides rows of other tenants: a tenant mismatch looks like a missing row.
                 log.warning("run_message_tenant_mismatch", run_id=msg.run_id, tenant_id=msg.tenant_id)
                 return NotRunnable(status="missing")
             return NotRunnable(status=current.status)

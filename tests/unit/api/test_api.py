@@ -147,7 +147,7 @@ class Env:
             max_attempts=3,
         )
         reader = EventReader(redis, self.sink)
-        self.ready = {"postgres": True, "redis": True}
+        self.ready = {"mongo": True, "redis": True}
 
         async def readiness() -> dict[str, bool]:
             return dict(self.ready)

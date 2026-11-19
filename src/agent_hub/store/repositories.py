@@ -1,8 +1,4 @@
-"""Repositories: the only code that issues SQL (LLD 00 section 4).
-
-Every tenant-scoped query runs inside ``Database.tenant_session`` so RLS applies; platform
-writes (tenants, platform agents, enablement, keys) use the ``hub_platform`` pool.
-"""
+"""Repositories for tenants, settings, agents, keys, sessions, runs and run events."""
 
 from __future__ import annotations
 
@@ -10,17 +6,15 @@ import builtins
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import and_, func, select, text, update
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncConnection
+from pymongo.errors import BulkWriteError, DuplicateKeyError
 
 from agent_hub.common.errors import NotFound
 from agent_hub.common.ids import new_id
-from agent_hub.store import tables as t
-from agent_hub.store.db import Database
+from agent_hub.common.time import utcnow
+from agent_hub.store.db import MongoDatabase, MongoTx, clean, row, rows
 from agent_hub.store.records import (
     AgentRecord,
     EnabledAgent,
@@ -30,6 +24,9 @@ from agent_hub.store.records import (
     SessionRecord,
     TenantRecord,
 )
+from agent_hub.store.schema import ACTIVE_SESSION_STATUSES
+
+DUPLICATE_KEY = 11000
 
 
 class ActiveRunExists(Exception):
@@ -42,258 +39,236 @@ class IdempotencyKeyTaken(Exception):
     pass
 
 
+@dataclass(frozen=True)
+class StaleRun:
+    tenant_id: str
+    run_id: str
+    attempt: int
+
+
+def literal(values: dict[str, Any]) -> dict[str, Any]:
+    """Pipeline-update values: wrap every literal so strings starting with ``$`` are not field paths."""
+    return {k: {"$literal": clean(v)} for k, v in values.items()}
+
+
+def active_session_expr(status: str) -> Any:
+    """``runs_one_active_per_session`` helper field for a run moving to ``status``."""
+    if status in ACTIVE_SESSION_STATUSES:
+        return {"$cond": [{"$eq": [{"$type": "$session_id"}, "string"]}, "$session_id", "$$REMOVE"]}
+    return "$$REMOVE"
+
+
+def duplicate_index(exc: DuplicateKeyError | BulkWriteError) -> str:
+    details = exc.details or {}
+    if isinstance(exc, BulkWriteError):
+        errors = details.get("writeErrors") or [{}]
+        details = errors[0]
+    message = str(details.get("errmsg", "")) + str(exc)
+    return message
+
+
 class TenantStore:
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: MongoDatabase) -> None:
         self._db = db
 
     async def get_by_external_ref(self, external_ref: str) -> TenantRecord | None:
-        async with self._db.app_session() as conn:
-            row = (
-                await conn.execute(select(t.tenants).where(t.tenants.c.external_ref == external_ref))
-            ).first()
-        return TenantRecord.from_row(row) if row else None
+        doc = await self._db.system().coll("tenants").find_one({"external_ref": external_ref})
+        return TenantRecord.from_row(row(doc)) if doc else None
 
     async def get(self, tenant_id: str) -> TenantRecord | None:
-        async with self._db.app_session() as conn:
-            row = (await conn.execute(select(t.tenants).where(t.tenants.c.id == tenant_id))).first()
-        return TenantRecord.from_row(row) if row else None
+        doc = await self._db.system().coll("tenants").find_one({"id": tenant_id})
+        return TenantRecord.from_row(row(doc)) if doc else None
 
     async def create(self, external_ref: str, name: str) -> tuple[TenantRecord, bool]:
-        """Insert a tenant in ``provisioning``; returns ``(tenant, created)``."""
-        async with self._db.platform_session() as conn:
-            stmt = (
-                pg_insert(t.tenants)
-                .values(id=new_id("ten"), external_ref=external_ref, name=name, status="provisioning")
-                .on_conflict_do_nothing(index_elements=["external_ref"])
-                .returning(*t.tenants.c)
+        tenants = self._db.platform().coll("tenants")
+        try:
+            doc = await tenants.insert_one(
+                {"id": new_id("ten"), "external_ref": external_ref, "name": name, "status": "provisioning"}
             )
-            row = (await conn.execute(stmt)).first()
-            if row is not None:
-                return TenantRecord.from_row(row), True
-            existing = (
-                await conn.execute(select(t.tenants).where(t.tenants.c.external_ref == external_ref))
-            ).one()
-            return TenantRecord.from_row(existing), False
+            return TenantRecord.from_row(row(doc)), True
+        except DuplicateKeyError:
+            existing = await tenants.find_one({"external_ref": external_ref})
+            assert existing is not None
+            return TenantRecord.from_row(row(existing)), False
 
     async def update(self, tenant_id: str, **values: Any) -> TenantRecord | None:
-        clean = {k: v for k, v in values.items() if v is not None}
-        if not clean:
+        clean_values = {k: v for k, v in values.items() if v is not None}
+        if not clean_values:
             return await self.get(tenant_id)
-        async with self._db.platform_session() as conn:
-            stmt = (
-                update(t.tenants).where(t.tenants.c.id == tenant_id).values(**clean).returning(*t.tenants.c)
-            )
-            row = (await conn.execute(stmt)).first()
-        return TenantRecord.from_row(row) if row else None
+        doc = (
+            await self._db.platform()
+            .coll("tenants")
+            .find_one_and_update({"id": tenant_id}, {"$set": clean_values})
+        )
+        return TenantRecord.from_row(row(doc)) if doc else None
 
 
 class SettingsStore:
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: MongoDatabase) -> None:
         self._db = db
 
     async def get(self, tenant_id: str) -> tuple[dict[str, Any], int] | None:
-        async with self._db.tenant_session(tenant_id) as conn:
-            row = (
-                await conn.execute(
-                    select(t.tenant_settings.c.settings, t.tenant_settings.c.version).where(
-                        t.tenant_settings.c.tenant_id == tenant_id
-                    )
-                )
-            ).first()
-        return (dict(row.settings), int(row.version)) if row else None
+        doc = await self._db.tenant(tenant_id).coll("tenant_settings").find_one({"tenant_id": tenant_id})
+        return (dict(doc["settings"]), int(doc["version"])) if doc else None
 
     async def put(self, tenant_id: str, settings: dict[str, Any], actor: str) -> int:
-        async with self._db.platform_session(tenant_id) as conn:
-            insert = pg_insert(t.tenant_settings).values(
-                tenant_id=tenant_id, settings=settings, version=1, updated_by=actor
-            )
-            stmt = insert.on_conflict_do_update(
-                index_elements=["tenant_id"],
-                set_={
-                    "settings": insert.excluded.settings,
-                    "version": t.tenant_settings.c.version + 1,
-                    "updated_by": actor,
-                    "updated_at": func.now(),
+        doc = (
+            await self._db.platform()
+            .coll("tenant_settings")
+            .find_one_and_update(
+                {"_id": tenant_id},
+                {
+                    "$set": {"settings": settings, "updated_by": actor},
+                    "$inc": {"version": 1},
+                    "$setOnInsert": {"tenant_id": tenant_id},
                 },
-            ).returning(t.tenant_settings.c.version)
-            return int((await conn.execute(stmt)).scalar_one())
+                upsert=True,
+            )
+        )
+        assert doc is not None
+        return int(doc["version"])
 
 
 class AgentStore:
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: MongoDatabase) -> None:
         self._db = db
 
-    @staticmethod
-    def _enabled_query(tenant_id: str) -> Any:
-        version = func.coalesce(t.tenant_agents.c.pinned_version, t.agents.c.current_version).label("version")
-        return (
-            select(t.agents, version, t.agent_versions.c.spec)
-            .join(t.tenant_agents, t.tenant_agents.c.agent_id == t.agents.c.id)
-            .join(
-                t.agent_versions,
-                and_(
-                    t.agent_versions.c.agent_id == t.agents.c.id,
-                    t.agent_versions.c.version
-                    == func.coalesce(t.tenant_agents.c.pinned_version, t.agents.c.current_version),
-                ),
+    async def _enabled(self, tx: MongoTx, agent_filter: dict[str, Any] | None = None) -> list[EnabledAgent]:
+        links = {
+            d["agent_id"]: d
+            for d in await tx.coll("tenant_agents").find({"tenant_id": tx.tenant_id, "enabled": True})
+        }
+        if not links:
+            return []
+        query: dict[str, Any] = {"id": {"$in": list(links)}, "status": "active"}
+        if agent_filter:
+            query.update(agent_filter)
+        agents = await tx.coll("agents").find(query, sort=[("name", 1)])
+        result: list[EnabledAgent] = []
+        for agent in agents:
+            link = links[agent["id"]]
+            version = link.get("pinned_version") or agent.get("current_version")
+            if version is None:
+                continue
+            ver = await tx.coll("agent_versions").find_one({"agent_id": agent["id"], "version": int(version)})
+            if ver is None:
+                continue
+            result.append(
+                EnabledAgent(
+                    agent=AgentRecord.from_row(row(agent)), version=int(version), spec=dict(ver["spec"])
+                )
             )
-            .where(
-                t.tenant_agents.c.tenant_id == tenant_id,
-                t.tenant_agents.c.enabled.is_(True),
-                t.agents.c.status == "active",
-            )
-        )
-
-    @staticmethod
-    def _enabled(row: Any) -> EnabledAgent:
-        return EnabledAgent(agent=AgentRecord.from_row(row), version=int(row.version), spec=dict(row.spec))
+        return result
 
     async def get_enabled(self, tenant_id: str, agent_id: str) -> EnabledAgent | None:
-        async with self._db.tenant_session(tenant_id) as conn:
-            row = (
-                await conn.execute(
-                    self._enabled_query(tenant_id).where(
-                        (t.agents.c.name == agent_id.removeprefix("platform:"))
-                        & t.agents.c.tenant_id.is_(None)
-                        if agent_id.startswith("platform:")
-                        else t.agents.c.id == agent_id
-                    )
-                )
-            ).first()
-        return self._enabled(row) if row else None
+        if agent_id.startswith("platform:"):
+            agent_filter: dict[str, Any] = {"name": agent_id.removeprefix("platform:"), "tenant_id": None}
+        else:
+            agent_filter = {"id": agent_id}
+        found = await self._enabled(self._db.tenant(tenant_id), agent_filter)
+        return found[0] if found else None
 
     async def list_enabled(self, tenant_id: str) -> list[EnabledAgent]:
-        async with self._db.tenant_session(tenant_id) as conn:
-            rows = (await conn.execute(self._enabled_query(tenant_id).order_by(t.agents.c.name))).all()
-        return [self._enabled(r) for r in rows]
+        return await self._enabled(self._db.tenant(tenant_id))
 
     async def get_version_spec(self, tenant_id: str, agent_id: str, version: int) -> dict[str, Any] | None:
-        async with self._db.tenant_session(tenant_id) as conn:
-            spec = (
-                await conn.execute(
-                    select(t.agent_versions.c.spec).where(
-                        t.agent_versions.c.agent_id == agent_id, t.agent_versions.c.version == version
-                    )
-                )
-            ).scalar_one_or_none()
-        return dict(spec) if spec is not None else None
+        doc = (
+            await self._db.tenant(tenant_id)
+            .coll("agent_versions")
+            .find_one({"agent_id": agent_id, "version": version})
+        )
+        return dict(doc["spec"]) if doc else None
 
     async def get_resolved_tools(self, tenant_id: str, agent_id: str, version: int) -> list[dict[str, Any]]:
-        async with self._db.tenant_session(tenant_id) as conn:
-            resolved = (
-                await conn.execute(
-                    select(t.agent_versions.c.resolved_tools).where(
-                        t.agent_versions.c.agent_id == agent_id, t.agent_versions.c.version == version
-                    )
-                )
-            ).scalar_one_or_none()
-        return [dict(x) for x in (resolved or [])]
+        doc = (
+            await self._db.tenant(tenant_id)
+            .coll("agent_versions")
+            .find_one({"agent_id": agent_id, "version": version})
+        )
+        return [dict(x) for x in ((doc or {}).get("resolved_tools") or [])]
 
     async def get_visible(self, tenant_id: str, agent_id: str) -> AgentRecord | None:
-        async with self._db.tenant_session(tenant_id) as conn:
-            row = (await conn.execute(select(t.agents).where(t.agents.c.id == agent_id))).first()
-        return AgentRecord.from_row(row) if row else None
+        doc = await self._db.tenant(tenant_id).coll("agents").find_one({"id": agent_id})
+        return AgentRecord.from_row(row(doc)) if doc else None
 
     async def set_enabled(self, tenant_id: str, agent_id: str, *, enabled: bool, actor: str) -> None:
-        async with self._db.platform_session(tenant_id) as conn:
-            stmt = pg_insert(t.tenant_agents).values(
-                tenant_id=tenant_id, agent_id=agent_id, enabled=enabled, enabled_by=actor
-            )
-            stmt = stmt.on_conflict_do_update(
-                index_elements=["tenant_id", "agent_id"],
-                set_={"enabled": enabled, "enabled_by": actor, "updated_at": func.now()},
-            )
-            await conn.execute(stmt)
+        await (
+            self._db.platform()
+            .coll("tenant_agents")
+            .upsert({"tenant_id": tenant_id, "agent_id": agent_id}, {"enabled": enabled, "enabled_by": actor})
+        )
 
 
 async def sync_platform_agent(
-    conn: AsyncConnection,
+    conn: MongoTx,
     spec: dict[str, Any],
     spec_hash: str,
     created_by: str,
     resolved_tools: list[dict[str, Any]] | None = None,
 ) -> tuple[str, int, bool]:
-    """Create or version a platform agent (``tenant_id IS NULL``). Returns ``(id, version, changed)``."""
+    """Create or version a platform agent (``tenant_id`` null). Returns ``(id, version, changed)``."""
     meta = spec["metadata"]
-    row = (
-        await conn.execute(
-            select(t.agents.c.id, t.agents.c.current_version).where(
-                t.agents.c.tenant_id.is_(None), t.agents.c.name == meta["name"]
-            )
-        )
-    ).first()
-    if row is None:
+    agents = conn.coll("agents")
+    versions = conn.coll("agent_versions")
+    existing = await agents.find_one({"tenant_id": None, "name": meta["name"]})
+    if existing is None:
         agent_id = new_id("agt")
-        await conn.execute(
-            t.agents.insert().values(
-                id=agent_id,
-                tenant_id=None,
-                name=meta["name"],
-                title=meta["title"],
-                description=meta.get("description", ""),
-                status="active",
-                current_version=None,
-            )
+        await agents.insert_one(
+            {
+                "id": agent_id,
+                "tenant_id": None,
+                "name": meta["name"],
+                "title": meta["title"],
+                "description": meta.get("description", ""),
+                "status": "active",
+                "current_version": None,
+            }
         )
         current = 0
     else:
-        agent_id, current = row.id, int(row.current_version or 0)
-        latest_hash = (
-            await conn.execute(
-                select(t.agent_versions.c.spec_hash).where(
-                    t.agent_versions.c.agent_id == agent_id, t.agent_versions.c.version == current
-                )
-            )
-        ).scalar_one_or_none()
-        latest_tools = (
-            await conn.execute(
-                select(t.agent_versions.c.resolved_tools).where(
-                    t.agent_versions.c.agent_id == agent_id, t.agent_versions.c.version == current
-                )
-            )
-        ).scalar_one_or_none()
-        if latest_hash == spec_hash and (resolved_tools is None or latest_tools == resolved_tools):
+        agent_id, current = existing["id"], int(existing.get("current_version") or 0)
+        latest = await versions.find_one({"agent_id": agent_id, "version": current})
+        if (
+            latest is not None
+            and latest["spec_hash"] == spec_hash
+            and (resolved_tools is None or latest.get("resolved_tools") == resolved_tools)
+        ):
             return agent_id, current, False
     version = current + 1
-    await conn.execute(
-        t.agent_versions.insert().values(
-            agent_id=agent_id,
-            version=version,
-            tenant_id=None,
-            spec=spec,
-            spec_hash=spec_hash,
-            resolved_tools=resolved_tools or [],
-            capabilities=spec["spec"].get("capabilities") or [],
-            created_by=created_by,
-        )
+    capabilities = spec["spec"].get("capabilities") or []
+    await versions.insert_one(
+        {
+            "agent_id": agent_id,
+            "version": version,
+            "tenant_id": None,
+            "spec": spec,
+            "spec_hash": spec_hash,
+            "resolved_tools": resolved_tools or [],
+            "capabilities": capabilities,
+            "created_by": created_by,
+        }
     )
-    await conn.execute(
-        update(t.agents)
-        .where(t.agents.c.id == agent_id)
-        .values(
-            current_version=version,
-            title=meta["title"],
-            description=meta.get("description", ""),
-            capabilities=spec["spec"].get("capabilities") or [],
-        )
+    await agents.update_one(
+        {"id": agent_id},
+        {
+            "$set": {
+                "current_version": version,
+                "title": meta["title"],
+                "description": meta.get("description", ""),
+                "capabilities": capabilities,
+            }
+        },
     )
     return agent_id, version, True
 
 
 class LlmKeyStore:
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: MongoDatabase) -> None:
         self._db = db
 
     async def get(self, tenant_id: str, agent_id: str) -> LlmKeyRecord | None:
-        async with self._db.tenant_session(tenant_id) as conn:
-            row = (
-                await conn.execute(
-                    select(t.llm_keys).where(
-                        t.llm_keys.c.tenant_id == tenant_id, t.llm_keys.c.agent_id == agent_id
-                    )
-                )
-            ).first()
-        return LlmKeyRecord.from_row(row) if row else None
+        doc = await self._db.tenant(tenant_id).coll("llm_keys").find_one({"agent_id": agent_id})
+        return LlmKeyRecord.from_row(row(doc)) if doc else None
 
     async def upsert(
         self,
@@ -306,143 +281,139 @@ class LlmKeyStore:
         kek_id: str,
         rotated: bool,
     ) -> LlmKeyRecord:
-        async with self._db.platform_session(tenant_id) as conn:
-            values = {
-                "tenant_id": tenant_id,
-                "agent_id": agent_id,
-                "litellm_team_id": litellm_team_id,
-                "key_alias": key_alias,
-                "key_ciphertext": key_ciphertext,
-                "kek_id": kek_id,
-                "status": "active",
-            }
-            insert = pg_insert(t.llm_keys).values(id=new_id("key"), **values)
-            set_: dict[str, Any] = dict(values)
-            if rotated:
-                set_["rotated_at"] = func.now()
-            stmt = insert.on_conflict_do_update(
-                index_elements=["tenant_id", "agent_id"], set_=set_
-            ).returning(*t.llm_keys.c)
-            return LlmKeyRecord.from_row((await conn.execute(stmt)).one())
+        values: dict[str, Any] = {
+            "litellm_team_id": litellm_team_id,
+            "key_alias": key_alias,
+            "key_ciphertext": key_ciphertext,
+            "kek_id": kek_id,
+            "status": "active",
+        }
+        if rotated:
+            values["rotated_at"] = utcnow()
+        keys = self._db.platform().coll("llm_keys")
+        doc = await keys.find_one_and_update({"tenant_id": tenant_id, "agent_id": agent_id}, {"$set": values})
+        if doc is None:
+            try:
+                doc = await keys.insert_one(
+                    {"id": new_id("key"), "tenant_id": tenant_id, "agent_id": agent_id, **values}
+                )
+            except DuplicateKeyError:
+                doc = await keys.find_one_and_update(
+                    {"tenant_id": tenant_id, "agent_id": agent_id}, {"$set": values}
+                )
+        assert doc is not None
+        return LlmKeyRecord.from_row(row(doc))
 
     async def set_status(self, tenant_id: str, agent_id: str, status: str) -> None:
-        async with self._db.platform_session(tenant_id) as conn:
-            await conn.execute(
-                update(t.llm_keys)
-                .where(t.llm_keys.c.tenant_id == tenant_id, t.llm_keys.c.agent_id == agent_id)
-                .values(status=status)
-            )
+        await (
+            self._db.platform()
+            .coll("llm_keys")
+            .update_one({"tenant_id": tenant_id, "agent_id": agent_id}, {"$set": {"status": status}})
+        )
 
 
 class SessionStore:
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: MongoDatabase) -> None:
         self._db = db
 
     async def create(
         self, *, tenant_id: str, agent_id: str, user_id: str, title: str | None, metadata: dict[str, str]
     ) -> SessionRecord:
-        async with self._db.tenant_session(tenant_id) as conn:
-            stmt = (
-                t.sessions.insert()
-                .values(
-                    id=new_id("ses"),
-                    tenant_id=tenant_id,
-                    agent_id=agent_id,
-                    user_id=user_id,
-                    title=title,
-                    status="active",
-                    metadata=metadata,
-                )
-                .returning(*t.sessions.c)
+        doc = (
+            await self._db.tenant(tenant_id)
+            .coll("sessions")
+            .insert_one(
+                {
+                    "id": new_id("ses"),
+                    "tenant_id": tenant_id,
+                    "agent_id": agent_id,
+                    "user_id": user_id,
+                    "title": title,
+                    "status": "active",
+                    "metadata": metadata,
+                }
             )
-            return SessionRecord.from_row((await conn.execute(stmt)).one())
+        )
+        return SessionRecord.from_row(row(doc))
 
     async def get(self, tenant_id: str, session_id: str) -> SessionRecord | None:
-        async with self._db.tenant_session(tenant_id) as conn:
-            row = (await conn.execute(select(t.sessions).where(t.sessions.c.id == session_id))).first()
-        return SessionRecord.from_row(row) if row else None
+        doc = await self._db.tenant(tenant_id).coll("sessions").find_one({"id": session_id})
+        return SessionRecord.from_row(row(doc)) if doc else None
 
     async def list(
         self, tenant_id: str, *, user_id: str | None, before_id: str | None, limit: int
     ) -> list[SessionRecord]:
-        stmt = select(t.sessions).where(t.sessions.c.tenant_id == tenant_id)
+        query: dict[str, Any] = {}
         if user_id is not None:
-            stmt = stmt.where(t.sessions.c.user_id == user_id)
+            query["user_id"] = user_id
         if before_id is not None:
-            stmt = stmt.where(t.sessions.c.id < before_id)
-        stmt = stmt.order_by(t.sessions.c.id.desc()).limit(limit)
-        async with self._db.tenant_session(tenant_id) as conn:
-            rows = (await conn.execute(stmt)).all()
-        return [SessionRecord.from_row(r) for r in rows]
+            query["id"] = {"$lt": before_id}
+        docs = await self._db.tenant(tenant_id).coll("sessions").find(query, sort=[("id", -1)], limit=limit)
+        return [SessionRecord.from_row(r) for r in rows(docs)]
 
     async def archive(self, tenant_id: str, session_id: str) -> SessionRecord | None:
-        async with self._db.tenant_session(tenant_id) as conn:
-            stmt = (
-                update(t.sessions)
-                .where(t.sessions.c.id == session_id)
-                .values(status="archived")
-                .returning(*t.sessions.c)
-            )
-            row = (await conn.execute(stmt)).first()
-        return SessionRecord.from_row(row) if row else None
+        doc = (
+            await self._db.tenant(tenant_id)
+            .coll("sessions")
+            .find_one_and_update({"id": session_id}, {"$set": {"status": "archived"}})
+        )
+        return SessionRecord.from_row(row(doc)) if doc else None
 
     async def touch(self, tenant_id: str, session_id: str) -> None:
-        async with self._db.tenant_session(tenant_id) as conn:
-            await conn.execute(
-                update(t.sessions).where(t.sessions.c.id == session_id).values(last_run_at=func.now())
-            )
+        await (
+            self._db.tenant(tenant_id)
+            .coll("sessions")
+            .update_one({"id": session_id}, {"$set": {"last_run_at": utcnow()}})
+        )
 
 
-@dataclass(frozen=True)
-class StaleRun:
-    tenant_id: str
-    run_id: str
-    attempt: int
+RUN_HOOK = Callable[[MongoTx, RunRecord], Awaitable[None]]
 
 
 class RunStore:
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: MongoDatabase) -> None:
         self._db = db
 
+    @staticmethod
+    def _status_update(
+        to: str, values: dict[str, Any], extra: dict[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
+        stage: dict[str, Any] = {"status": {"$literal": to}, **literal(values), **(extra or {})}
+        stage["active_session"] = active_session_expr(to)
+        return [{"$set": stage}]
+
     async def insert(self, values: dict[str, Any]) -> RunRecord:
+        values = dict(values)
+        status = values.get("status", "queued")
+        if values.get("session_id") and status in ACTIVE_SESSION_STATUSES:
+            values["active_session"] = values["session_id"]
         try:
-            async with self._db.tenant_session(values["tenant_id"]) as conn:
-                row = (await conn.execute(t.runs.insert().values(**values).returning(*t.runs.c))).one()
-        except IntegrityError as exc:
-            message = str(exc.orig)
+            doc = await self._db.tenant(values["tenant_id"]).coll("runs").insert_one(values)
+        except DuplicateKeyError as exc:
+            message = duplicate_index(exc)
             if "runs_one_active_per_session" in message:
                 active = await self.active_for_session(values["tenant_id"], values["session_id"])
                 raise ActiveRunExists(active.id if active else None) from exc
             if "runs_idem_uq" in message:
                 raise IdempotencyKeyTaken() from exc
             raise
-        return RunRecord.from_row(row)
+        return RunRecord.from_row(row(doc))
 
     async def get(self, tenant_id: str, run_id: str) -> RunRecord | None:
-        async with self._db.tenant_session(tenant_id) as conn:
-            row = (await conn.execute(select(t.runs).where(t.runs.c.id == run_id))).first()
-        return RunRecord.from_row(row) if row else None
+        doc = await self._db.tenant(tenant_id).coll("runs").find_one({"id": run_id})
+        return RunRecord.from_row(row(doc)) if doc else None
 
     async def get_by_idempotency(self, tenant_id: str, key: str) -> RunRecord | None:
-        async with self._db.tenant_session(tenant_id) as conn:
-            row = (
-                await conn.execute(
-                    select(t.runs).where(t.runs.c.tenant_id == tenant_id, t.runs.c.idempotency_key == key)
-                )
-            ).first()
-        return RunRecord.from_row(row) if row else None
+        doc = await self._db.tenant(tenant_id).coll("runs").find_one({"idempotency_key": key})
+        return RunRecord.from_row(row(doc)) if doc else None
 
     async def active_for_session(self, tenant_id: str, session_id: str) -> RunRecord | None:
-        async with self._db.tenant_session(tenant_id) as conn:
-            row = (
-                await conn.execute(
-                    select(t.runs).where(
-                        t.runs.c.session_id == session_id,
-                        t.runs.c.status.in_(["queued", "running", "waiting_approval", "waiting_children"]),
-                    )
-                )
-            ).first()
-        return RunRecord.from_row(row) if row else None
+        doc = (
+            await self._db.tenant(tenant_id)
+            .coll("runs")
+            .find_one({"session_id": session_id, "status": {"$in": list(ACTIVE_SESSION_STATUSES)}})
+        )
+        return RunRecord.from_row(row(doc)) if doc else None
 
     async def list(
         self,
@@ -459,30 +430,33 @@ class RunStore:
         ascending: bool = False,
         limit: int = 50,
     ) -> list[RunRecord]:
-        stmt = select(t.runs).where(t.runs.c.tenant_id == tenant_id)
-        for column, value in (
-            (t.runs.c.user_id, user_id),
-            (t.runs.c.session_id, session_id),
-            (t.runs.c.status, status),
-            (t.runs.c.agent_id, agent_id),
-            (t.runs.c.mode, mode),
-        ):
-            if value is not None:
-                stmt = stmt.where(column == value)
+        query: dict[str, Any] = {
+            k: v
+            for k, v in (
+                ("user_id", user_id),
+                ("session_id", session_id),
+                ("status", status),
+                ("agent_id", agent_id),
+                ("mode", mode),
+            )
+            if v is not None
+        }
         if label is not None:
             key, _, wanted = label.partition(":")
-            if wanted:
-                stmt = stmt.where(t.runs.c.labels.contains({key: wanted}))
-            else:
-                stmt = stmt.where(t.runs.c.labels.has_key(key))
+            query[f"labels.{key}"] = wanted if wanted else {"$exists": True}
+        bounds: dict[str, Any] = {}
         if before_id is not None:
-            stmt = stmt.where(t.runs.c.id < before_id)
+            bounds["$lt"] = before_id
         if after_id is not None:
-            stmt = stmt.where(t.runs.c.id > after_id)
-        stmt = stmt.order_by(t.runs.c.id.asc() if ascending else t.runs.c.id.desc()).limit(limit)
-        async with self._db.tenant_session(tenant_id) as conn:
-            rows = (await conn.execute(stmt)).all()
-        return [RunRecord.from_row(r) for r in rows]
+            bounds["$gt"] = after_id
+        if bounds:
+            query["id"] = bounds
+        docs = (
+            await self._db.tenant(tenant_id)
+            .coll("runs")
+            .find(query, sort=[("id", 1 if ascending else -1)], limit=limit)
+        )
+        return [RunRecord.from_row(r) for r in rows(docs)]
 
     async def transition(
         self,
@@ -492,24 +466,25 @@ class RunStore:
         to: str,
         allowed_from: Iterable[str],
         values: dict[str, Any],
-        hook: Callable[[AsyncConnection, RunRecord], Awaitable[None]] | None = None,
+        hook: RUN_HOOK | None = None,
+        _extra: dict[str, Any] | None = None,
     ) -> RunRecord | None:
-        """Conditional update; ``None`` means another actor won the race (LLD 03 section 3.1).
+        """Conditional update; ``None`` means another actor won the race. ``hook`` joins the transaction."""
+        update = self._status_update(to, values, _extra)
+        query = {"id": run_id, "status": {"$in": list(allowed_from)}}
+        if hook is None:
+            doc = await self._db.tenant(tenant_id).coll("runs").find_one_and_update(query, update)
+            return RunRecord.from_row(row(doc)) if doc else None
 
-        ``hook`` runs in the same transaction (webhook outbox, LLD 17 section 5.1).
-        """
-        stmt = (
-            update(t.runs)
-            .where(t.runs.c.id == run_id, t.runs.c.status.in_(list(allowed_from)))
-            .values(status=to, **values)
-            .returning(*t.runs.c)
-        )
-        async with self._db.tenant_session(tenant_id) as conn:
-            row = (await conn.execute(stmt)).first()
-            record = RunRecord.from_row(row) if row else None
-            if record is not None and hook is not None:
-                await hook(conn, record)
-        return record
+        async def work(tx: MongoTx) -> RunRecord | None:
+            doc = await tx.coll("runs").find_one_and_update(query, update)
+            if doc is None:
+                return None
+            record = RunRecord.from_row(row(doc))
+            await hook(tx, record)
+            return record
+
+        return await self._db.run_tx(tenant_id, work)
 
     async def claim(self, tenant_id: str, run_id: str, worker_id: str) -> RunRecord | None:
         """``queued -> running``; keeps the first ``started_at`` across attempts."""
@@ -518,101 +493,120 @@ class RunStore:
             run_id,
             to="running",
             allowed_from=["queued"],
-            values={"worker_id": worker_id, "started_at": func.coalesce(t.runs.c.started_at, func.now())},
+            values={"worker_id": worker_id},
+            _extra={"started_at": {"$ifNull": ["$started_at", "$$NOW"]}},
         )
 
     async def touch_enqueued(self, tenant_id: str, run_id: str) -> None:
-        """Deferred runs are not orphans; keeps the stale-queued sweep from re-adding them."""
-        async with self._db.tenant_session(tenant_id) as conn:
-            await conn.execute(
-                update(t.runs)
-                .where(t.runs.c.id == run_id, t.runs.c.status == "queued")
-                .values(enqueued_at=func.now())
-            )
+        await (
+            self._db.tenant(tenant_id)
+            .coll("runs")
+            .update_one({"id": run_id, "status": "queued"}, {"$set": {"enqueued_at": utcnow()}})
+        )
 
     async def update_fields(
         self, tenant_id: str, run_id: str, values: dict[str, Any], *, only_status: Sequence[str] | None = None
     ) -> RunRecord | None:
-        stmt = update(t.runs).where(t.runs.c.id == run_id)
+        query: dict[str, Any] = {"id": run_id}
         if only_status is not None:
-            stmt = stmt.where(t.runs.c.status.in_(list(only_status)))
-        stmt = stmt.values(**values).returning(*t.runs.c)
-        async with self._db.tenant_session(tenant_id) as conn:
-            row = (await conn.execute(stmt)).first()
-        return RunRecord.from_row(row) if row else None
+            query["status"] = {"$in": list(only_status)}
+        values = dict(values)
+        if "status" in values:
+            update: Any = self._status_update(values.pop("status"), values)
+        else:
+            update = {"$set": values}
+        doc = await self._db.tenant(tenant_id).coll("runs").find_one_and_update(query, update)
+        return RunRecord.from_row(row(doc)) if doc else None
 
     async def allowance(self, tenant_id: str, run_id: str) -> tuple[int, float]:
         run = await self.get(tenant_id, run_id)
         if run is None:
             raise NotFound("run", run_id)
-        async with self._db.tenant_session(tenant_id) as conn:
-            allocated = (
-                await conn.execute(
-                    select(
-                        func.coalesce(func.sum(t.runs.c.budget_tokens), 0),
-                        func.coalesce(func.sum(t.runs.c.budget_cost_usd), 0),
-                    ).where(t.runs.c.parent_run_id == run_id)
-                )
-            ).one()
+        tokens, cost = await children_allocation(self._db.tenant(tenant_id), run_id)
         used = run.usage or {}
         return (
-            run.budget_tokens
-            - int(allocated[0])
-            - int(used.get("input_tokens", 0))
-            - int(used.get("output_tokens", 0)),
-            float(run.budget_cost_usd) - float(allocated[1]) - float(used.get("cost_usd", 0)),
+            run.budget_tokens - tokens - int(used.get("input_tokens", 0)) - int(used.get("output_tokens", 0)),
+            float(run.budget_cost_usd) - cost - float(used.get("cost_usd", 0)),
         )
 
     async def add_usage(self, tenant_id: str, run_id: str, usage: dict[str, Any]) -> RunRecord | None:
-        async with self._db.tenant_session(tenant_id) as conn:
-            row = (
-                await conn.execute(
-                    text("""UPDATE hub.runs SET usage=jsonb_build_object(
-                'input_tokens',coalesce((usage->>'input_tokens')::bigint,0)+:input_tokens,
-                'output_tokens',coalesce((usage->>'output_tokens')::bigint,0)+:output_tokens,
-                'llm_calls',coalesce((usage->>'llm_calls')::bigint,0)+:llm_calls,
-                'cost_usd',coalesce((usage->>'cost_usd')::numeric,0)+:cost_usd)
-                WHERE id=:id RETURNING *"""),
-                    dict(
-                        id=run_id,
-                        input_tokens=int(usage.get("input_tokens", 0)),
-                        output_tokens=int(usage.get("output_tokens", 0)),
-                        llm_calls=int(usage.get("llm_calls", 0)),
-                        cost_usd=float(usage.get("cost_usd", 0)),
-                    ),
-                )
-            ).first()
-        return RunRecord.from_row(row) if row else None
+        def plus(field: str, amount: Any) -> dict[str, Any]:
+            return {"$add": [{"$ifNull": [f"$usage.{field}", 0]}, {"$literal": amount}]}
+
+        update = [
+            {
+                "$set": {
+                    "usage": {
+                        "input_tokens": plus("input_tokens", int(usage.get("input_tokens", 0))),
+                        "output_tokens": plus("output_tokens", int(usage.get("output_tokens", 0))),
+                        "llm_calls": plus("llm_calls", int(usage.get("llm_calls", 0))),
+                        "cost_usd": plus("cost_usd", float(usage.get("cost_usd", 0))),
+                    }
+                }
+            }
+        ]
+        doc = await self._db.tenant(tenant_id).coll("runs").find_one_and_update({"id": run_id}, update)
+        return RunRecord.from_row(row(doc)) if doc else None
 
     async def bump_event_seq(self, tenant_id: str, run_id: str, seq: int) -> None:
-        async with self._db.tenant_session(tenant_id) as conn:
-            await conn.execute(
-                update(t.runs)
-                .where(t.runs.c.id == run_id)
-                .values(last_event_seq=func.greatest(t.runs.c.last_event_seq, seq))
-            )
+        await (
+            self._db.tenant(tenant_id)
+            .coll("runs")
+            .update_one({"id": run_id}, {"$max": {"last_event_seq": seq}})
+        )
 
     async def find_stale_queued(self, older_than_s: int, max_rows: int = 500) -> builtins.list[StaleRun]:
-        """Cross-tenant read through the SECURITY DEFINER function (LLD 90 section 6)."""
-        async with self._db.app_session() as conn:
-            rows = (
-                await conn.execute(
-                    text(
-                        "SELECT tenant_id, run_id, attempt FROM hub.hub_find_stale_queued_runs("
-                        "make_interval(secs => :secs), :max_rows)"
-                    ),
-                    {"secs": older_than_s, "max_rows": max_rows},
-                )
-            ).all()
-        return [StaleRun(r.tenant_id, r.run_id, int(r.attempt)) for r in rows]
+        now = utcnow()
+        docs = (
+            await self._db.system()
+            .coll("runs")
+            .find(
+                {
+                    "status": "queued",
+                    "enqueued_at": {"$lt": now - timedelta(seconds=older_than_s)},
+                    "available_at": {"$lte": now},
+                },
+                sort=[("enqueued_at", 1)],
+                limit=max_rows,
+                projection={"tenant_id": 1, "id": 1, "attempt": 1},
+            )
+        )
+        return [StaleRun(d["tenant_id"], d["id"], int(d["attempt"])) for d in docs]
 
     async def ensure_partitions(self, months_ahead: int = 3) -> None:
-        async with self._db.app_session() as conn:
-            await conn.execute(text("SELECT hub.hub_ensure_partitions(:m)"), {"m": months_ahead})
+        """Kept for the maintenance loop; MongoDB collections need no partitions."""
+
+    @staticmethod
+    async def mark_resumable(conn: MongoTx, tenant_id: str, run_id: str) -> bool:
+        """``waiting_approval -> queued`` inside the approval transaction (ApprovalRunResumer)."""
+        now = utcnow()
+        doc = await conn.coll("runs").find_one_and_update(
+            {"tenant_id": tenant_id, "id": run_id, "status": "waiting_approval"},
+            RunStore._status_update("queued", {"available_at": now, "enqueued_at": now}),
+        )
+        return doc is not None
+
+
+async def children_allocation(tx: MongoTx, parent_id: str) -> tuple[int, float]:
+    result = await tx.coll("runs").aggregate(
+        [
+            {"$match": {"parent_run_id": parent_id}},
+            {
+                "$group": {
+                    "_id": None,
+                    "tokens": {"$sum": "$budget_tokens"},
+                    "cost": {"$sum": "$budget_cost_usd"},
+                }
+            },
+        ]
+    )
+    if not result:
+        return 0, 0.0
+    return int(result[0]["tokens"]), float(result[0]["cost"])
 
 
 class EventStore:
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: MongoDatabase) -> None:
         self._db = db
 
     async def insert_many(self, events: Sequence[EventRecord]) -> None:
@@ -620,33 +614,27 @@ class EventStore:
         for event in events:
             by_tenant[event.tenant_id].append(event)
         for tenant_id, batch in by_tenant.items():
-            stmt = (
-                pg_insert(t.run_events)
-                .values(
-                    [
-                        {
-                            "tenant_id": e.tenant_id,
-                            "run_id": e.run_id,
-                            "seq": e.seq,
-                            "type": e.type,
-                            "ts": e.ts,
-                            "payload": e.payload,
-                        }
-                        for e in batch
-                    ]
-                )
-                .on_conflict_do_nothing()
-            )
-            async with self._db.tenant_session(tenant_id) as conn:
-                await conn.execute(stmt)
+            docs = [
+                {
+                    "tenant_id": e.tenant_id,
+                    "run_id": e.run_id,
+                    "seq": e.seq,
+                    "type": e.type,
+                    "ts": e.ts,
+                    "payload": e.payload,
+                }
+                for e in batch
+            ]
+            try:
+                await self._db.tenant(tenant_id).coll("run_events").insert_many(docs, ordered=False)
+            except BulkWriteError as exc:  # ON CONFLICT DO NOTHING
+                if any(err.get("code") != DUPLICATE_KEY for err in exc.details.get("writeErrors", [])):
+                    raise
 
     async def list_after(self, tenant_id: str, run_id: str, after_seq: int, limit: int) -> list[EventRecord]:
-        stmt = (
-            select(t.run_events)
-            .where(t.run_events.c.run_id == run_id, t.run_events.c.seq > after_seq)
-            .order_by(t.run_events.c.seq)
-            .limit(limit)
+        docs = (
+            await self._db.tenant(tenant_id)
+            .coll("run_events")
+            .find({"run_id": run_id, "seq": {"$gt": after_seq}}, sort=[("seq", 1)], limit=limit)
         )
-        async with self._db.tenant_session(tenant_id) as conn:
-            rows = (await conn.execute(stmt)).all()
-        return [EventRecord.from_row(r) for r in rows]
+        return [EventRecord.from_row(r) for r in rows(docs)]

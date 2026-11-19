@@ -427,7 +427,7 @@ class ApprovalService:
         try:
             await self._resumer.enqueue_resume(approval.tenant_id, approval.run_id)
         except Exception:
-            # The run is already queued in Postgres; orphan repair re-enqueues it (LLD 14 section 5.3).
+            # The run is already queued in the database; orphan repair re-enqueues it (LLD 14 section 5.3).
             log.exception("approval_resume_enqueue_failed", run_id=approval.run_id)
 
     async def _recheck(

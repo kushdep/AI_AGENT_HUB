@@ -12,11 +12,8 @@ dependencies = [
     "pydantic-settings>=2.6",
     "sqlalchemy[asyncio]>=2.0.36",
     "asyncpg>=0.30",
-    "alembic>=1.14",
-    "psycopg[binary,pool]>=3.2",
     "redis>=5.2",
     "langgraph>=0.6",
-    "langgraph-checkpoint-postgres>=2.0",
     "langchain-core>=0.3",
     "langchain-openai>=0.3",
     "httpx>=0.27",
@@ -96,7 +93,6 @@ ignore = ["S101", "S105", "S106", "B008", "RUF012"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S", "B", "ASYNC109", "ASYNC110"]
-"alembic/**" = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"
@@ -172,5 +168,5 @@ source_modules = [
     "agent_hub.audit", "agent_hub.knowledge",
 ]
 # agent_hub.approvals and agent_hub.webhooks are namespace packages, which import-linter cannot scan.
-forbidden_modules = ["pymongo", "bson", "agent_hub.store.mongo"]
+forbidden_modules = ["pymongo", "bson"]
 allow_indirect_imports = true

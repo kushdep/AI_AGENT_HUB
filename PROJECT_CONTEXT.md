@@ -12,8 +12,8 @@ The architecture is a modular monolith: one Python package and container image, 
 
 ## Technology and entry points
 
-- Python `>=3.12,<3.13`, `uv`, FastAPI/Uvicorn, Pydantic v2, SQLAlchemy async/asyncpg, Alembic.
-- PostgreSQL 16 with pgvector; application data in `hub`, LangGraph checkpoints in `lg`.
+- Python `>=3.12,<3.13`, `uv`, FastAPI/Uvicorn, Pydantic v2, PyMongo async.
+- MongoDB 8 replica set (transactions, `$vectorSearch`); application data in database `hub`, LangGraph checkpoints in `hub_lg`. Postgres was removed on `feat/mongo-migration`; see [the migration plan](docs/implementation/nosql-migration-plan.md). SQLAlchemy/asyncpg remain only for tenant SQL sources (`kb.sql_query`).
 - Redis 7 Streams for run, tool, ingestion, trigger, and webhook delivery; Redis also supports leases, quotas, cancellation, and event fan-out.
 - LangGraph templates plus LangChain model messages; core chat, structured-output, and embedding calls use LiteLLM through `llm/client.py`.
 - LiteLLM virtual keys are scoped to each tenant/agent pair. Native web-provider tools also have separate tool credentials and provider clients.
@@ -42,7 +42,7 @@ flowchart LR
   Partner[Partner events / MCP / A2A] --> PG[Protocol gateway]
   PG --> Services[Shared run and tool services]
   API --> Services
-  Services --> DB[(Postgres)]
+  Services --> DB[(MongoDB)]
   Services --> Queue[Redis queues]
   Queue --> Worker[Agent worker]
   Worker --> Graph[Versioned LangGraph]
@@ -56,7 +56,7 @@ flowchart LR
 
 1. Client requests arrive through the existing API gateway. Hub verifies its service token, parses identity headers, maps AMS roles/scopes, and resolves an active tenant to a `Principal`. Platform administration uses a separate platform-tenant check.
 2. A caller selects an enabled agent or uses an existing session. `RunManager` checks ownership, idempotency, session exclusivity, and tenant admission limits, then stores a run pinned to an agent version. Sessions permit one active run at a time.
-3. The database commit happens before Redis publication. If publication fails, maintenance can recover the queued database row. Postgres is the durable authority; queue messages are delivery signals.
+3. The database commit happens before Redis publication. If publication fails, maintenance can recover the queued database row. MongoDB is the durable authority; queue messages are delivery signals.
 4. A worker claims the run with a lease and tenant concurrency slot. `RunExecutor` loads the immutable spec, tenant settings, resolved tools, memory, budgets, and checkpoint, then invokes the graph.
 5. Graphs receive infrastructure through `RunContext` and `GraphDeps`. Ordinary model calls use a budget-aware model client; tools use the common registry, policy, approval, and executor path.
 6. Approval and child-run waits interrupt the graph, persist state, and release execution capacity. Resume re-enters the checkpoint after approval decisions or child completion.
@@ -87,9 +87,9 @@ Eleven platform specs live in [config/agents](config/agents): `general-assistant
 
 - **Tools:** native Python tools, imported OpenAPI operations, and connected MCP tools share versioned `ToolSpec` contracts. Offered tool versions are resolved at agent publication; authorization still runs for every call.
 - **Policy:** required scopes, grants/argument constraints, side-effect class, autonomy, quotas, and approval rules determine allow/deny/approval. Execution grants bind the tenant, call, tool version, arguments, execution context, and effect class. Direct write/destructive calls require idempotency keys; destructive direct calls require explicit confirmation.
-- **Isolation:** transaction-local `app.tenant_id` drives PostgreSQL RLS. Privileged administration, checkpoints, and executor credentials use separate database roles. Checkpoint thread IDs derive from trusted tenant/run records. Credentials and keys are encrypted with a rotating key ring.
+- **Isolation:** every repository reaches MongoDB through `ScopedCollection`, which filters, stamps and guards each read and write by the transaction's tenant (the replacement for Postgres RLS). Privileged administration and the executor use separate database users/URLs. Checkpoint thread IDs derive from trusted tenant/run records. Credentials and keys are encrypted with a rotating key ring.
 - **Audit and guards:** audit records form a verifiable hash chain. Guard pipelines and streaming controls apply configured content rules. Request IDs and tracing metadata connect API, model, tool, and webhook activity.
-- **Knowledge:** private UTF-8 text uploads go to the existing document service; ingestion chunks and embeds them into tenant-scoped pgvector storage. Retrieval returns verified `[kb:document:chunk]` markers. Collection restrictions, tool policy, embedding aliases, and RLS all matter. SQL retrieval has its own governed source configuration.
+- **Knowledge:** private UTF-8 text uploads go to the existing document service; ingestion chunks and embeds them into tenant-scoped MongoDB vector indexes (`$vectorSearch`, one index per embedding size). Retrieval returns verified `[kb:document:chunk]` markers. Collection restrictions, tool policy, embedding aliases, and tenant scoping all matter. SQL retrieval has its own governed source configuration.
 - **Context:** token accounting, complete-turn windows, summaries, and bounded child briefs live in `context/` and `graphs/nodes/compact.py`; local token framing is estimated.
 - **Memory:** semantic fact extraction and episodic outcomes are persisted with scope, deduplication, retention, and recall budgets. Current built-in recall ranks by query-term overlap and recency; vector similarity remains pending.
 - **Prompts and skills:** prompt proposals can produce a new approved agent version; activation/rollback and evaluation gates are separate concerns. The skill catalog and `research.deep` use shared storage/run services.
@@ -110,7 +110,7 @@ Eleven platform specs live in [config/agents](config/agents): `general-assistant
 | Models, usage, and budgets | [llm/client.py](src/agent_hub/llm/client.py), [llm/budget.py](src/agent_hub/llm/budget.py) |
 | Documents, vectors, SQL, and citations | [knowledge](src/agent_hub/knowledge), [store/knowledge.py](src/agent_hub/store/knowledge.py) |
 | Memory, prompts, triggers, partners, sandbox | [extensions.py](src/agent_hub/extensions.py), [api/protocol_gateway.py](src/agent_hub/api/protocol_gateway.py) |
-| Persistence and schema evolution | [store/tables.py](src/agent_hub/store/tables.py), [store/db.py](src/agent_hub/store/db.py), [alembic/versions](alembic/versions) |
+| Persistence and schema evolution | [store/schema.py](src/agent_hub/store/schema.py), [store/db.py](src/agent_hub/store/db.py), [store/migrate.py](src/agent_hub/store/migrate.py) |
 | Replay evaluation, operations, deployment | [evaluation](src/agent_hub/evaluation), [operations](src/agent_hub/operations), [deploy/k8s](deploy/k8s) |
 | Embed client and widget | [sdk/src/client.ts](sdk/src/client.ts), [sdk/src/widget.ts](sdk/src/widget.ts) |
 
@@ -120,7 +120,7 @@ Use [Makefile](Makefile) for the standard workflow: `make install`, `make secret
 
 `make check` runs Ruff formatting/lint, mypy, import-linter, and pytest. Enforced boundaries keep FastAPI inside `api`, prevent core modules from depending on `api`, and prevent graph code from importing `api`, `worker`, or `store` directly. Process configuration uses `HUB_*` environment variables and `*_FILE` secrets; tenant settings live in the database.
 
-Tests are concentrated in `tests/unit/`, with fake repositories, fake Redis, model stubs, and HTTP mocks. The opt-in [Postgres integration suite](tests/integration/test_r2_postgres.py) needs an **empty disposable** `HUB_TEST_POSTGRES_URL`; it rejects existing `hub`/`lg` schemas and removes the schemas it creates. Migration head is `0005_r4`, following R0, R1, R2, and R3 migrations. Live Brave checks and a capacity driver are separate from ordinary unit coverage. SDK checks are defined in [sdk/package.json](sdk/package.json).
+Tests are concentrated in `tests/unit/`, with fake repositories, fake Redis, model stubs, and HTTP mocks. The opt-in [live storage suite](tests/integration/test_store_live.py) (`make test-mongo`) needs a MongoDB 8 replica set in `HUB_TEST_MONGO_URL`; each test uses and drops a random database. Schema setup is idempotent (`agent-hub migrate`). Live Brave checks and a capacity driver are separate from ordinary unit coverage. SDK checks are defined in [sdk/package.json](sdk/package.json).
 
 The ledger reports **611 Python tests passed, 4 skipped**, clean typing/lint, five passing import contracts, two earlier SDK tests, and a 5/5 recorded router replay on 2026-11-17. These are recorded results, not checks rerun for this context document. Recorded replay does not establish live classifier accuracy.
 

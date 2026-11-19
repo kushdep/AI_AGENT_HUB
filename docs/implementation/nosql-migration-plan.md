@@ -1,6 +1,6 @@
 # Postgres → MongoDB migration plan
 
-Status: **implemented behind a flag on branch `feat/mongo-migration`; Postgres remains the default.** Prepared 2026-11-19 from the local source (migration head `0005_r4`). Making MongoDB the default would supersede decisions D-022 (shared Postgres + RLS) and D-044 (pgvector) in the [decision log](../hld/decision-log.md) and needs a decision entry (D-054) based on the live results in §11.
+Status: **completed on branch `feat/mongo-migration` — MongoDB is the only Hub store; Postgres, Alembic and the copy tool are removed.** Prepared 2026-11-19 from the local source (former migration head `0005_r4`). This supersedes decisions D-022 (shared Postgres + RLS) and D-044 (pgvector); the [decision log](../hld/decision-log.md) still needs the D-054 entry.
 
 ## 1. Context
 
@@ -152,8 +152,8 @@ What exists on `feat/mongo-migration` (Postgres stays the default; `HUB_STORE_BA
 | 2 Foundation | `MongoDatabase` (transactions with retry), `ScopedCollection` (tenant filter, stamping, append-only guard), collection catalogue with defaults, validators, unique/partial indexes, roles and users, optional TTL | `store/mongo/db.py`, `schema.py`, `migrate.py` |
 | 3 Repositories | All 22 repository classes with the same methods and records | `store/mongo/*.py` |
 | 4 Checkpoints | `MongoDBSaver` (`langgraph-checkpoint-mongodb`) in `HUB_MONGO_LG_DATABASE` | `store/backend.py` |
-| 5 Migration | `agent-hub migrate-to-mongo` (idempotent copy, per-tenant count check, audit chain verification), `make up-mongo`, `make migrate-to-mongo` | `operations/mongo_etl.py`, `compose.mongo.yaml` |
-| 6 Remove Postgres | **Not done by design** — only after a stable period and an explicit decision | — |
+| 5 Migration | Copy tool built and verified on dev data (idempotent copy, per-tenant counts, audit chains), then **removed in Phase 6 at the owner's request** — existing Postgres data can no longer be copied with Hub tooling | git history: `bc4b473`, `7c0fcde` |
+| 6 Remove Postgres | Done: Postgres store, `tables.py`, Alembic, Postgres checkpointer, partition SQL, `pg_dump` backup and the backend switch removed; MongoDB code now lives at `agent_hub.store.*`; Compose runs `mongo` (fixed hostname) instead of `postgres`; backup/restore use `mongodump`/`mongorestore`; `memory_backend` default renamed `builtin` (`postgres` still accepted); readiness checks report `mongo`. `knowledge/sql.py` keeps SQLAlchemy/asyncpg because it queries tenants' own Postgres sources. | `store/`, `compose.yaml`, `operations/backup.py` |
 
 Checks: `make check` passes on the Postgres backend; `tests/unit/store/test_mongo_scoping.py` covers tenant scoping, append-only guards, defaults and method parity without a server; `tests/integration/test_mongo_backend.py` (`make test-mongo`) runs every risky path against a live replica set — isolation, partial unique indexes, run tree under concurrent spawns, audit chain under 40 concurrent writers, approval + run wake-up in one transaction, references, vector search, checkpoints.
 

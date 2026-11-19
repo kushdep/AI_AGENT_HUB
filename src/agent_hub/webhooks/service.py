@@ -12,7 +12,7 @@ from agent_hub.common.egress import EgressPolicy
 from agent_hub.common.errors import NotFound, WebhookLimitReached
 from agent_hub.common.time import to_rfc3339, utcnow
 from agent_hub.identity.principal import Principal
-from agent_hub.store.db import Database
+from agent_hub.store.db import MongoDatabase as Database
 from agent_hub.store.governance_repositories import WebhookStore
 from agent_hub.store.records import WebhookDeliveryRecord, WebhookSubscriptionRecord
 from agent_hub.tenancy.settings import TenantSettingsService

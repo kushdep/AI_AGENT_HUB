@@ -11,8 +11,8 @@ from typing import Any
 from pymongo.errors import OperationFailure
 
 from agent_hub.common.time import utcnow
-from agent_hub.store.mongo.db import MongoDatabase
-from agent_hub.store.mongo.schema import SPECS, validator
+from agent_hub.store.db import MongoDatabase
+from agent_hub.store.schema import SPECS, validator
 
 SCHEMA_VERSION = "m001_initial"
 MIGRATIONS = "_migrations"

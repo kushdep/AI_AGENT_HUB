@@ -1,21 +1,19 @@
-"""Repositories for the tool tables (LLD 10, 11, 12; DDL in alembic 0002)."""
+"""Repositories for tool specs, MCP servers, OpenAPI imports, credentials, grants, calls and artifacts."""
 
 from __future__ import annotations
 
 import builtins
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import func, or_, select, text, update
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncConnection
+from pymongo.errors import DuplicateKeyError
 
 from agent_hub.common.ids import new_id
+from agent_hub.common.time import utcnow
 from agent_hub.common.tool_specs import ToolSpec
-from agent_hub.store import tables as t
-from agent_hub.store.db import Database
+from agent_hub.store.db import MongoDatabase, MongoTx, row, rows
 from agent_hub.store.records import (
     ArtifactRecord,
     CredentialMeta,
@@ -24,22 +22,9 @@ from agent_hub.store.records import (
     OpenApiImportRecord,
     ToolCallRecord,
 )
+from agent_hub.store.repositories import literal
 
 _SPEC_FIELDS = set(ToolSpec.model_fields)
-_CREDENTIAL_META_COLUMNS = [
-    t.tool_credentials.c[name]
-    for name in (
-        "id",
-        "tenant_id",
-        "name",
-        "kind",
-        "kek_id",
-        "revision",
-        "created_by",
-        "created_at",
-        "rotated_at",
-    )
-]
 
 
 class DuplicateName(Exception):
@@ -61,296 +46,277 @@ def spec_to_values(spec: ToolSpec) -> dict[str, Any]:
     return values
 
 
-class ToolSpecStore:
-    def __init__(self, db: Database) -> None:
-        self._db = db
-
-    async def get(self, tenant_id: str, name: str, version: int | None = None) -> ToolSpec | None:
-        """Visible spec (platform or own). Without a version: the newest non-disabled version."""
-        stmt = select(t.tool_specs).where(
-            t.tool_specs.c.name == name,
-            or_(t.tool_specs.c.tenant_id.is_(None), t.tool_specs.c.tenant_id == tenant_id),
-        )
-        if version is not None:
-            stmt = stmt.where(t.tool_specs.c.version == version)
-        else:
-            stmt = stmt.where(t.tool_specs.c.status != "disabled")
-        stmt = stmt.order_by(t.tool_specs.c.version.desc()).limit(1)
-        async with self._db.tenant_session(tenant_id) as conn:
-            row = (await conn.execute(stmt)).first()
-        return spec_from_row(row) if row else None
-
-    async def list_visible(self, tenant_id: str) -> builtins.list[ToolSpec]:
-        """Latest active or deprecated version of every visible tool, ordered by name."""
-        stmt = (
-            select(t.tool_specs)
-            .where(
-                or_(t.tool_specs.c.tenant_id.is_(None), t.tool_specs.c.tenant_id == tenant_id),
-                t.tool_specs.c.status != "disabled",
-            )
-            .order_by(t.tool_specs.c.name, t.tool_specs.c.version.desc())
-        )
-        async with self._db.tenant_session(tenant_id) as conn:
-            rows = (await conn.execute(stmt)).all()
-        latest: dict[str, ToolSpec] = {}
-        for row in rows:
-            latest.setdefault(row.name, spec_from_row(row))
-        return list(latest.values())
-
-    async def list_by_prefix(self, tenant_id: str, prefix: str) -> builtins.list[ToolSpec]:
-        stmt = select(t.tool_specs).where(
-            t.tool_specs.c.tenant_id == tenant_id, t.tool_specs.c.name.startswith(prefix)
-        )
-        async with self._db.tenant_session(tenant_id) as conn:
-            rows = (await conn.execute(stmt.order_by(t.tool_specs.c.name, t.tool_specs.c.version))).all()
-        return [spec_from_row(r) for r in rows]
-
-    async def platform_name_exists(self, tenant_id: str, name: str) -> bool:
-        stmt = select(func.count()).where(t.tool_specs.c.tenant_id.is_(None), t.tool_specs.c.name == name)
-        async with self._db.tenant_session(tenant_id) as conn:
-            return int((await conn.execute(stmt)).scalar_one()) > 0
-
-    async def upsert_version(self, spec: ToolSpec) -> tuple[ToolSpec, bool]:
-        """Insert a new version unless the newest one has the same schema hash.
-
-        Tenant specs use the tenant session; platform specs (``tenant_id`` None) the platform pool.
-        """
-        spec = spec.with_hash()
-        session = self._db.tenant_session(spec.tenant_id) if spec.tenant_id else self._db.platform_session()
-        async with session as conn:
-            owner = (
-                t.tool_specs.c.tenant_id.is_(None)
-                if spec.tenant_id is None
-                else t.tool_specs.c.tenant_id == spec.tenant_id
-            )
-            latest = (
-                await conn.execute(
-                    select(t.tool_specs)
-                    .where(owner, t.tool_specs.c.name == spec.name)
-                    .order_by(t.tool_specs.c.version.desc())
-                    .limit(1)
-                )
-            ).first()
-            if latest is not None and latest.schema_hash == spec.schema_hash:
-                current = spec_from_row(latest)
-                if current.status != spec.status or current.tags != spec.tags:
-                    row = (
-                        await conn.execute(
-                            update(t.tool_specs)
-                            .where(t.tool_specs.c.id == current.id)
-                            .values(status=spec.status, tags=spec.tags)
-                            .returning(*t.tool_specs.c)
-                        )
-                    ).one()
-                    return spec_from_row(row), True
-                return current, False
-            version = int(latest.version) + 1 if latest is not None else 1
-            values = spec_to_values(spec.model_copy(update={"id": new_id("tsp"), "version": version}))
-            row = (
-                await conn.execute(t.tool_specs.insert().values(**values).returning(*t.tool_specs.c))
-            ).one()
-            return spec_from_row(row), True
-
-    async def set_status(self, tenant_id: str | None, name: str, status: str) -> int:
-        session = self._db.tenant_session(tenant_id) if tenant_id else self._db.platform_session()
-        owner = (
-            t.tool_specs.c.tenant_id.is_(None) if tenant_id is None else t.tool_specs.c.tenant_id == tenant_id
-        )
-        async with session as conn:
-            result = await conn.execute(
-                update(t.tool_specs).where(owner, t.tool_specs.c.name == name).values(status=status)
-            )
-        return int(result.rowcount or 0)
-
-
-class McpServerStore:
-    def __init__(self, db: Database) -> None:
-        self._db = db
-
-    async def create(self, tenant_id: str, values: dict[str, Any]) -> McpServerRecord:
-        try:
-            async with self._db.tenant_session(tenant_id) as conn:
-                row = (
-                    await conn.execute(
-                        t.mcp_servers.insert()
-                        .values(id=new_id("mcp"), tenant_id=tenant_id, **values)
-                        .returning(*t.mcp_servers.c)
-                    )
-                ).one()
-        except IntegrityError as exc:
-            raise DuplicateName() from exc
-        return McpServerRecord.from_row(row)
-
-    async def get(self, tenant_id: str, server_id: str) -> McpServerRecord | None:
-        async with self._db.tenant_session(tenant_id) as conn:
-            row = (await conn.execute(select(t.mcp_servers).where(t.mcp_servers.c.id == server_id))).first()
-        return McpServerRecord.from_row(row) if row else None
-
-    async def list(self, tenant_id: str) -> builtins.list[McpServerRecord]:
-        async with self._db.tenant_session(tenant_id) as conn:
-            rows = (await conn.execute(select(t.mcp_servers).order_by(t.mcp_servers.c.name))).all()
-        return [McpServerRecord.from_row(r) for r in rows]
-
-    async def record_sync(self, tenant_id: str, server_id: str, *, status: str, error: str | None) -> None:
-        async with self._db.tenant_session(tenant_id) as conn:
-            await conn.execute(
-                update(t.mcp_servers)
-                .where(t.mcp_servers.c.id == server_id)
-                .values(last_synced_at=func.now(), last_sync_status=status, last_sync_error=error)
-            )
-
-
-class OpenApiImportStore:
-    def __init__(self, db: Database) -> None:
-        self._db = db
-
-    async def upsert(self, tenant_id: str, values: dict[str, Any]) -> OpenApiImportRecord:
-        async with self._db.tenant_session(tenant_id) as conn:
-            insert = pg_insert(t.openapi_imports).values(id=new_id("oai"), tenant_id=tenant_id, **values)
-            stmt = insert.on_conflict_do_update(
-                index_elements=["tenant_id", "service"],
-                set_={k: insert.excluded[k] for k in values},
-            ).returning(*t.openapi_imports.c)
-            return OpenApiImportRecord.from_row((await conn.execute(stmt)).one())
-
-
-class ToolCredentialRepo:
-    """Metadata reads never select ``secret_ciphertext`` (column grant, LLD 90)."""
-
-    def __init__(self, db: Database) -> None:
-        self._db = db
-
-    async def put(
-        self, tenant_id: str, *, name: str, kind: str, ciphertext: bytes, kek_id: str, actor: str
-    ) -> CredentialMeta:
-        async with self._db.tenant_session(tenant_id) as conn:
-            insert = pg_insert(t.tool_credentials).values(
-                id=new_id("crd"),
-                tenant_id=tenant_id,
-                name=name,
-                kind=kind,
-                secret_ciphertext=ciphertext,
-                kek_id=kek_id,
-                revision=1,
-                created_by=actor,
-            )
-            stmt = insert.on_conflict_do_update(
-                index_elements=["tenant_id", "name"],
-                set_={
-                    "kind": kind,
-                    "secret_ciphertext": ciphertext,
-                    "kek_id": kek_id,
-                    "revision": t.tool_credentials.c.revision + 1,
-                    "rotated_at": func.now(),
-                },
-            ).returning(*_CREDENTIAL_META_COLUMNS)
-            return CredentialMeta.from_row((await conn.execute(stmt)).one())
-
-    async def describe(self, tenant_id: str, names: Iterable[str] | None = None) -> dict[str, CredentialMeta]:
-        stmt = select(*_CREDENTIAL_META_COLUMNS)
-        if names is not None:
-            stmt = stmt.where(t.tool_credentials.c.name.in_(list(names)))
-        async with self._db.tenant_session(tenant_id) as conn:
-            rows = (await conn.execute(stmt.order_by(t.tool_credentials.c.name))).all()
-        return {r.name: CredentialMeta.from_row(r) for r in rows}
-
-    async def describe_prefix(self, tenant_id: str, prefix: str) -> dict[str, CredentialMeta]:
-        stmt = select(*_CREDENTIAL_META_COLUMNS).where(t.tool_credentials.c.name.startswith(prefix))
-        async with self._db.tenant_session(tenant_id) as conn:
-            rows = (await conn.execute(stmt)).all()
-        return {r.name: CredentialMeta.from_row(r) for r in rows}
-
-    async def get_ciphertext(self, tenant_id: str, name: str) -> tuple[bytes, CredentialMeta] | None:
-        """Executor only: needs the ``hub_executor`` column grant."""
-        stmt = select(t.tool_credentials.c.secret_ciphertext, *_CREDENTIAL_META_COLUMNS).where(
-            t.tool_credentials.c.name == name
-        )
-        async with self._db.tenant_session(tenant_id) as conn:
-            row = (await conn.execute(stmt)).first()
-        return (bytes(row.secret_ciphertext), CredentialMeta.from_row(row)) if row else None
-
-    async def delete(self, tenant_id: str, name: str) -> bool:
-        async with self._db.tenant_session(tenant_id) as conn:
-            result = await conn.execute(t.tool_credentials.delete().where(t.tool_credentials.c.name == name))
-        return bool(result.rowcount)
-
-
-class ToolGrantStore:
-    def __init__(self, db: Database) -> None:
-        self._db = db
-
-    async def list_active(self, tenant_id: str) -> builtins.list[GrantRecord]:
-        stmt = select(t.tool_grants).where(
-            or_(t.tool_grants.c.expires_at.is_(None), t.tool_grants.c.expires_at > func.now())
-        )
-        async with self._db.tenant_session(tenant_id) as conn:
-            rows = (await conn.execute(stmt.order_by(t.tool_grants.c.id))).all()
-        return [GrantRecord.from_row(r) for r in rows]
-
-    async def list(
-        self, tenant_id: str, *, before_id: str | None = None, limit: int = 50
-    ) -> builtins.list[GrantRecord]:
-        stmt = select(t.tool_grants)
-        if before_id:
-            stmt = stmt.where(t.tool_grants.c.id < before_id)
-        async with self._db.tenant_session(tenant_id) as conn:
-            rows = (await conn.execute(stmt.order_by(t.tool_grants.c.id.desc()).limit(limit))).all()
-        return [GrantRecord.from_row(r) for r in rows]
-
-    async def create(self, tenant_id: str, values: dict[str, Any]) -> GrantRecord:
-        async with self._db.tenant_session(tenant_id) as conn:
-            row = (
-                await conn.execute(
-                    t.tool_grants.insert()
-                    .values(id=new_id("grt"), tenant_id=tenant_id, **values)
-                    .returning(*t.tool_grants.c)
-                )
-            ).one()
-        return GrantRecord.from_row(row)
-
-    async def delete(self, tenant_id: str, grant_id: str) -> bool:
-        async with self._db.tenant_session(tenant_id) as conn:
-            result = await conn.execute(t.tool_grants.delete().where(t.tool_grants.c.id == grant_id))
-        return bool(result.rowcount)
-
-
 @dataclass(frozen=True)
 class StaleToolCall:
     tenant_id: str
     tool_call_id: str
 
 
+@dataclass(frozen=True)
+class DueArtifact:
+    tenant_id: str
+    artifact_id: str
+    status: str
+
+
+CREDENTIAL_META = {
+    "id": 1,
+    "tenant_id": 1,
+    "name": 1,
+    "kind": 1,
+    "kek_id": 1,
+    "revision": 1,
+    "created_by": 1,
+    "created_at": 1,
+    "rotated_at": 1,
+}
+
+
+def _prefix(value: str) -> dict[str, str]:
+    import re
+
+    return {"$regex": "^" + re.escape(value)}
+
+
+class ToolSpecStore:
+    def __init__(self, db: MongoDatabase) -> None:
+        self._db = db
+
+    async def get(self, tenant_id: str, name: str, version: int | None = None) -> ToolSpec | None:
+        query: dict[str, Any] = {"name": name}
+        if version is not None:
+            query["version"] = version
+        else:
+            query["status"] = {"$ne": "disabled"}
+        doc = await self._db.tenant(tenant_id).coll("tool_specs").find_one(query, sort=[("version", -1)])
+        return spec_from_row(row(doc)) if doc else None
+
+    async def list_visible(self, tenant_id: str) -> builtins.list[ToolSpec]:
+        docs = (
+            await self._db.tenant(tenant_id)
+            .coll("tool_specs")
+            .find({"status": {"$ne": "disabled"}}, sort=[("name", 1), ("version", -1)])
+        )
+        latest: dict[str, ToolSpec] = {}
+        for doc in docs:
+            latest.setdefault(doc["name"], spec_from_row(row(doc)))
+        return list(latest.values())
+
+    async def list_by_prefix(self, tenant_id: str, prefix: str) -> builtins.list[ToolSpec]:
+        docs = (
+            await self._db.tenant(tenant_id)
+            .coll("tool_specs")
+            .find({"tenant_id": tenant_id, "name": _prefix(prefix)}, sort=[("name", 1), ("version", 1)])
+        )
+        return [spec_from_row(r) for r in rows(docs)]
+
+    async def platform_name_exists(self, tenant_id: str, name: str) -> bool:
+        return (
+            await self._db.tenant(tenant_id).coll("tool_specs").count({"tenant_id": None, "name": name}) > 0
+        )
+
+    async def upsert_version(self, spec: ToolSpec) -> tuple[ToolSpec, bool]:
+        """Insert a new version unless the newest one has the same schema hash."""
+        spec = spec.with_hash()
+
+        async def work(tx: MongoTx) -> tuple[ToolSpec, bool]:
+            specs = tx.coll("tool_specs")
+            latest = await specs.find_one(
+                {"tenant_id": spec.tenant_id, "name": spec.name}, sort=[("version", -1)]
+            )
+            if latest is not None and latest["schema_hash"] == spec.schema_hash:
+                current = spec_from_row(row(latest))
+                if current.status != spec.status or current.tags != spec.tags:
+                    doc = await specs.find_one_and_update(
+                        {"id": current.id}, {"$set": {"status": spec.status, "tags": list(spec.tags)}}
+                    )
+                    return spec_from_row(row(doc)), True
+                return current, False
+            version = int(latest["version"]) + 1 if latest is not None else 1
+            values = spec_to_values(spec.model_copy(update={"id": new_id("tsp"), "version": version}))
+            doc = await specs.insert_one(values)
+            return spec_from_row(row(doc)), True
+
+        if spec.tenant_id:
+            return await self._db.run_tx(spec.tenant_id, work)
+        return await self._db.run_tx("_platform", work, platform=True)
+
+    async def set_status(self, tenant_id: str | None, name: str, status: str) -> int:
+        scope = self._db.tenant(tenant_id) if tenant_id else self._db.platform()
+        return await scope.coll("tool_specs").update_many(
+            {"tenant_id": tenant_id, "name": name}, {"$set": {"status": status}}
+        )
+
+
+class McpServerStore:
+    def __init__(self, db: MongoDatabase) -> None:
+        self._db = db
+
+    async def create(self, tenant_id: str, values: dict[str, Any]) -> McpServerRecord:
+        try:
+            doc = (
+                await self._db.tenant(tenant_id)
+                .coll("mcp_servers")
+                .insert_one({"id": new_id("mcp"), "tenant_id": tenant_id, **values})
+            )
+        except DuplicateKeyError as exc:
+            raise DuplicateName() from exc
+        return McpServerRecord.from_row(row(doc))
+
+    async def get(self, tenant_id: str, server_id: str) -> McpServerRecord | None:
+        doc = await self._db.tenant(tenant_id).coll("mcp_servers").find_one({"id": server_id})
+        return McpServerRecord.from_row(row(doc)) if doc else None
+
+    async def list(self, tenant_id: str) -> builtins.list[McpServerRecord]:
+        docs = await self._db.tenant(tenant_id).coll("mcp_servers").find({}, sort=[("name", 1)])
+        return [McpServerRecord.from_row(r) for r in rows(docs)]
+
+    async def record_sync(self, tenant_id: str, server_id: str, *, status: str, error: str | None) -> None:
+        await (
+            self._db.tenant(tenant_id)
+            .coll("mcp_servers")
+            .update_one(
+                {"id": server_id},
+                {"$set": {"last_synced_at": utcnow(), "last_sync_status": status, "last_sync_error": error}},
+            )
+        )
+
+
+class OpenApiImportStore:
+    def __init__(self, db: MongoDatabase) -> None:
+        self._db = db
+
+    async def upsert(self, tenant_id: str, values: dict[str, Any]) -> OpenApiImportRecord:
+        imports = self._db.tenant(tenant_id).coll("openapi_imports")
+        doc = await imports.find_one_and_update({"service": values["service"]}, {"$set": values})
+        if doc is None:
+            try:
+                doc = await imports.insert_one({"id": new_id("oai"), "tenant_id": tenant_id, **values})
+            except DuplicateKeyError:
+                doc = await imports.find_one_and_update({"service": values["service"]}, {"$set": values})
+        assert doc is not None
+        return OpenApiImportRecord.from_row(row(doc))
+
+
+class ToolCredentialRepo:
+    """Metadata reads never return ``secret_ciphertext``; only ``get_ciphertext`` (executor) does."""
+
+    def __init__(self, db: MongoDatabase) -> None:
+        self._db = db
+
+    async def put(
+        self, tenant_id: str, *, name: str, kind: str, ciphertext: bytes, kek_id: str, actor: str
+    ) -> CredentialMeta:
+        creds = self._db.tenant(tenant_id).coll("tool_credentials")
+        update = {
+            "$set": {"kind": kind, "secret_ciphertext": ciphertext, "kek_id": kek_id, "rotated_at": utcnow()},
+            "$inc": {"revision": 1},
+        }
+        doc = await creds.find_one_and_update({"name": name}, update)
+        if doc is None:
+            try:
+                doc = await creds.insert_one(
+                    {
+                        "id": new_id("crd"),
+                        "tenant_id": tenant_id,
+                        "name": name,
+                        "kind": kind,
+                        "secret_ciphertext": ciphertext,
+                        "kek_id": kek_id,
+                        "revision": 1,
+                        "created_by": actor,
+                    }
+                )
+            except DuplicateKeyError:
+                doc = await creds.find_one_and_update({"name": name}, update)
+        assert doc is not None
+        return CredentialMeta.from_row({k: v for k, v in doc.items() if k in CREDENTIAL_META})
+
+    async def describe(self, tenant_id: str, names: Iterable[str] | None = None) -> dict[str, CredentialMeta]:
+        query: dict[str, Any] = {} if names is None else {"name": {"$in": list(names)}}
+        docs = (
+            await self._db.tenant(tenant_id)
+            .coll("tool_credentials")
+            .find(query, sort=[("name", 1)], projection=CREDENTIAL_META)
+        )
+        return {d["name"]: CredentialMeta.from_row(row(d)) for d in docs}
+
+    async def describe_prefix(self, tenant_id: str, prefix: str) -> dict[str, CredentialMeta]:
+        docs = (
+            await self._db.tenant(tenant_id)
+            .coll("tool_credentials")
+            .find({"name": _prefix(prefix)}, projection=CREDENTIAL_META)
+        )
+        return {d["name"]: CredentialMeta.from_row(row(d)) for d in docs}
+
+    async def get_ciphertext(self, tenant_id: str, name: str) -> tuple[bytes, CredentialMeta] | None:
+        """Executor only: the MongoDB executor role is the one granted ``find`` on this collection."""
+        doc = await self._db.tenant(tenant_id).coll("tool_credentials").find_one({"name": name})
+        if doc is None:
+            return None
+        return bytes(doc["secret_ciphertext"]), CredentialMeta.from_row(
+            {k: v for k, v in doc.items() if k in CREDENTIAL_META}
+        )
+
+    async def delete(self, tenant_id: str, name: str) -> bool:
+        return bool(await self._db.tenant(tenant_id).coll("tool_credentials").delete_one({"name": name}))
+
+
+class ToolGrantStore:
+    def __init__(self, db: MongoDatabase) -> None:
+        self._db = db
+
+    async def list_active(self, tenant_id: str) -> builtins.list[GrantRecord]:
+        docs = (
+            await self._db.tenant(tenant_id)
+            .coll("tool_grants")
+            .find({"$or": [{"expires_at": None}, {"expires_at": {"$gt": utcnow()}}]}, sort=[("id", 1)])
+        )
+        return [GrantRecord.from_row(r) for r in rows(docs)]
+
+    async def list(
+        self, tenant_id: str, *, before_id: str | None = None, limit: int = 50
+    ) -> builtins.list[GrantRecord]:
+        query = {"id": {"$lt": before_id}} if before_id else {}
+        docs = (
+            await self._db.tenant(tenant_id).coll("tool_grants").find(query, sort=[("id", -1)], limit=limit)
+        )
+        return [GrantRecord.from_row(r) for r in rows(docs)]
+
+    async def create(self, tenant_id: str, values: dict[str, Any]) -> GrantRecord:
+        doc = (
+            await self._db.tenant(tenant_id)
+            .coll("tool_grants")
+            .insert_one({"id": new_id("grt"), "tenant_id": tenant_id, **values})
+        )
+        return GrantRecord.from_row(row(doc))
+
+    async def delete(self, tenant_id: str, grant_id: str) -> bool:
+        return bool(await self._db.tenant(tenant_id).coll("tool_grants").delete_one({"id": grant_id}))
+
+
+CALL_HOOK = Callable[[MongoTx, ToolCallRecord], Awaitable[None]]
+
+
 class ToolCallStore:
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: MongoDatabase) -> None:
         self._db = db
 
     async def insert(self, values: dict[str, Any]) -> tuple[ToolCallRecord, bool]:
         """Insert or return the existing row for ``(tenant_id, idempotency_key)``."""
-        tenant_id = values["tenant_id"]
-        async with self._db.tenant_session(tenant_id) as conn:
-            stmt = (
-                pg_insert(t.tool_calls)
-                .values(**values)
-                .on_conflict_do_nothing(index_elements=["tenant_id", "idempotency_key"])
-                .returning(*t.tool_calls.c)
-            )
-            row = (await conn.execute(stmt)).first()
-            if row is not None:
-                return ToolCallRecord.from_row(row), True
-            existing = (
-                await conn.execute(
-                    select(t.tool_calls).where(
-                        t.tool_calls.c.tenant_id == tenant_id,
-                        t.tool_calls.c.idempotency_key == values["idempotency_key"],
-                    )
-                )
-            ).one()
-        return ToolCallRecord.from_row(existing), False
+        calls = self._db.tenant(values["tenant_id"]).coll("tool_calls")
+        try:
+            doc = await calls.insert_one(values)
+            return ToolCallRecord.from_row(row(doc)), True
+        except DuplicateKeyError:
+            existing = await calls.find_one({"idempotency_key": values["idempotency_key"]})
+            if existing is None:
+                raise
+            return ToolCallRecord.from_row(row(existing)), False
 
     async def get(self, tenant_id: str, tool_call_id: str) -> ToolCallRecord | None:
-        async with self._db.tenant_session(tenant_id) as conn:
-            row = (await conn.execute(select(t.tool_calls).where(t.tool_calls.c.id == tool_call_id))).first()
-        return ToolCallRecord.from_row(row) if row else None
+        doc = await self._db.tenant(tenant_id).coll("tool_calls").find_one({"id": tool_call_id})
+        return ToolCallRecord.from_row(row(doc)) if doc else None
 
     async def list(
         self,
@@ -363,20 +329,20 @@ class ToolCallStore:
         before_id: str | None = None,
         limit: int = 50,
     ) -> builtins.list[ToolCallRecord]:
-        stmt = select(t.tool_calls)
-        for column, value in (
-            (t.tool_calls.c.user_id, user_id),
-            (t.tool_calls.c.run_id, run_id),
-            (t.tool_calls.c.tool_name, tool_name),
-            (t.tool_calls.c.status, status),
-        ):
-            if value is not None:
-                stmt = stmt.where(column == value)
+        query: dict[str, Any] = {
+            k: v
+            for k, v in (
+                ("user_id", user_id),
+                ("run_id", run_id),
+                ("tool_name", tool_name),
+                ("status", status),
+            )
+            if v is not None
+        }
         if before_id is not None:
-            stmt = stmt.where(t.tool_calls.c.id < before_id)
-        async with self._db.tenant_session(tenant_id) as conn:
-            rows = (await conn.execute(stmt.order_by(t.tool_calls.c.id.desc()).limit(limit))).all()
-        return [ToolCallRecord.from_row(r) for r in rows]
+            query["id"] = {"$lt": before_id}
+        docs = await self._db.tenant(tenant_id).coll("tool_calls").find(query, sort=[("id", -1)], limit=limit)
+        return [ToolCallRecord.from_row(r) for r in rows(docs)]
 
     async def transition(
         self,
@@ -387,140 +353,138 @@ class ToolCallStore:
         allowed_from: Sequence[str],
         values: dict[str, Any] | None = None,
         attempt: int | None = None,
-        hook: Callable[[AsyncConnection, ToolCallRecord], Awaitable[None]] | None = None,
+        hook: CALL_HOOK | None = None,
     ) -> ToolCallRecord | None:
-        """Conditional update; ``None`` means another path already decided (LLD 12 section 4.1).
-
-        ``hook`` runs in the same transaction when the update applies (webhook outbox).
-        """
-        stmt = update(t.tool_calls).where(
-            t.tool_calls.c.id == tool_call_id, t.tool_calls.c.status.in_(list(allowed_from))
-        )
+        query: dict[str, Any] = {"id": tool_call_id, "status": {"$in": list(allowed_from)}}
         if attempt is not None:
-            stmt = stmt.where(t.tool_calls.c.attempt == attempt)
-        stmt = stmt.values(status=to, **(values or {})).returning(*t.tool_calls.c)
-        async with self._db.tenant_session(tenant_id) as conn:
-            row = (await conn.execute(stmt)).first()
-            record = ToolCallRecord.from_row(row) if row else None
-            if record is not None and hook is not None:
-                await hook(conn, record)
-        return record
+            query["attempt"] = attempt
+        update = {"$set": {"status": to, **(values or {})}}
+        if hook is None:
+            doc = await self._db.tenant(tenant_id).coll("tool_calls").find_one_and_update(query, update)
+            return ToolCallRecord.from_row(row(doc)) if doc else None
+
+        async def work(tx: MongoTx) -> ToolCallRecord | None:
+            doc = await tx.coll("tool_calls").find_one_and_update(query, update)
+            if doc is None:
+                return None
+            record = ToolCallRecord.from_row(row(doc))
+            await hook(tx, record)
+            return record
+
+        return await self._db.run_tx(tenant_id, work)
 
     async def start_attempt(
         self, tenant_id: str, tool_call_id: str, expected_attempt: int
     ) -> ToolCallRecord | None:
-        stmt = (
-            update(t.tool_calls)
-            .where(
-                t.tool_calls.c.id == tool_call_id,
-                t.tool_calls.c.status.in_(["queued", "running"]),
-                t.tool_calls.c.attempt == expected_attempt,
+        doc = (
+            await self._db.tenant(tenant_id)
+            .coll("tool_calls")
+            .find_one_and_update(
+                {"id": tool_call_id, "status": {"$in": ["queued", "running"]}, "attempt": expected_attempt},
+                [
+                    {
+                        "$set": {
+                            **literal({"status": "running"}),
+                            "attempt": {"$add": ["$attempt", 1]},
+                            "started_at": {"$ifNull": ["$started_at", "$$NOW"]},
+                        }
+                    }
+                ],
             )
-            .values(
-                status="running",
-                attempt=t.tool_calls.c.attempt + 1,
-                started_at=func.coalesce(t.tool_calls.c.started_at, func.now()),
-            )
-            .returning(*t.tool_calls.c)
         )
-        async with self._db.tenant_session(tenant_id) as conn:
-            row = (await conn.execute(stmt)).first()
-        return ToolCallRecord.from_row(row) if row else None
+        return ToolCallRecord.from_row(row(doc)) if doc else None
 
     async def update_fields(self, tenant_id: str, tool_call_id: str, values: dict[str, Any]) -> None:
-        async with self._db.tenant_session(tenant_id) as conn:
-            await conn.execute(update(t.tool_calls).where(t.tool_calls.c.id == tool_call_id).values(**values))
+        await self._db.tenant(tenant_id).coll("tool_calls").update_one({"id": tool_call_id}, {"$set": values})
 
     async def find_stale_queued(self, older_than_s: int, max_rows: int = 500) -> builtins.list[StaleToolCall]:
-        async with self._db.app_session() as conn:
-            rows = (
-                await conn.execute(
-                    text(
-                        "SELECT tenant_id, tool_call_id FROM hub.hub_find_stale_queued_tool_calls("
-                        "make_interval(secs => :secs), :max_rows)"
-                    ),
-                    {"secs": older_than_s, "max_rows": max_rows},
-                )
-            ).all()
-        return [StaleToolCall(r.tenant_id, r.tool_call_id) for r in rows]
-
-
-@dataclass(frozen=True)
-class DueArtifact:
-    tenant_id: str
-    artifact_id: str
-    status: str
+        docs = (
+            await self._db.system()
+            .coll("tool_calls")
+            .find(
+                {"status": "queued", "created_at": {"$lt": utcnow() - timedelta(seconds=older_than_s)}},
+                sort=[("created_at", 1)],
+                limit=max_rows,
+                projection={"tenant_id": 1, "id": 1},
+            )
+        )
+        return [StaleToolCall(d["tenant_id"], d["id"]) for d in docs]
 
 
 class ArtifactRepo:
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: MongoDatabase) -> None:
         self._db = db
 
     async def insert_pending(self, tenant_id: str, values: dict[str, Any]) -> ArtifactRecord:
-        async with self._db.tenant_session(tenant_id) as conn:
-            insert = pg_insert(t.tool_artifacts).values(
-                id=new_id("art"), tenant_id=tenant_id, status="pending", **values
-            )
-            stmt = insert.on_conflict_do_update(
-                index_elements=["tenant_id", "tool_call_id", "name"],
-                set_={
-                    "status": "pending",
-                    "doc_id": None,
-                    "size_bytes": insert.excluded.size_bytes,
-                    "sha256": insert.excluded.sha256,
-                    "content_type": insert.excluded.content_type,
-                },
-            ).returning(*t.tool_artifacts.c)
-            return ArtifactRecord.from_row((await conn.execute(stmt)).one())
+        artifacts = self._db.tenant(tenant_id).coll("tool_artifacts")
+        key = {"tool_call_id": values["tool_call_id"], "name": values["name"]}
+        reset = {
+            "$set": {
+                "status": "pending",
+                "doc_id": None,
+                "size_bytes": values["size_bytes"],
+                "sha256": values["sha256"],
+                "content_type": values["content_type"],
+            }
+        }
+        doc = await artifacts.find_one_and_update(key, reset)
+        if doc is None:
+            try:
+                doc = await artifacts.insert_one(
+                    {"id": new_id("art"), "tenant_id": tenant_id, "status": "pending", **values}
+                )
+            except DuplicateKeyError:
+                doc = await artifacts.find_one_and_update(key, reset)
+        assert doc is not None
+        return ArtifactRecord.from_row(row(doc))
 
     async def get(self, tenant_id: str, artifact_id: str) -> ArtifactRecord | None:
-        async with self._db.tenant_session(tenant_id) as conn:
-            row = (
-                await conn.execute(select(t.tool_artifacts).where(t.tool_artifacts.c.id == artifact_id))
-            ).first()
-        return ArtifactRecord.from_row(row) if row else None
+        doc = await self._db.tenant(tenant_id).coll("tool_artifacts").find_one({"id": artifact_id})
+        return ArtifactRecord.from_row(row(doc)) if doc else None
 
     async def get_by_name(self, tenant_id: str, tool_call_id: str, name: str) -> ArtifactRecord | None:
-        async with self._db.tenant_session(tenant_id) as conn:
-            row = (
-                await conn.execute(
-                    select(t.tool_artifacts).where(
-                        t.tool_artifacts.c.tool_call_id == tool_call_id, t.tool_artifacts.c.name == name
-                    )
-                )
-            ).first()
-        return ArtifactRecord.from_row(row) if row else None
+        doc = (
+            await self._db.tenant(tenant_id)
+            .coll("tool_artifacts")
+            .find_one({"tool_call_id": tool_call_id, "name": name})
+        )
+        return ArtifactRecord.from_row(row(doc)) if doc else None
 
     async def list_for_call(self, tenant_id: str, tool_call_id: str) -> builtins.list[ArtifactRecord]:
-        async with self._db.tenant_session(tenant_id) as conn:
-            rows = (
-                await conn.execute(
-                    select(t.tool_artifacts)
-                    .where(t.tool_artifacts.c.tool_call_id == tool_call_id)
-                    .order_by(t.tool_artifacts.c.name)
-                )
-            ).all()
-        return [ArtifactRecord.from_row(r) for r in rows]
+        docs = (
+            await self._db.tenant(tenant_id)
+            .coll("tool_artifacts")
+            .find({"tool_call_id": tool_call_id}, sort=[("name", 1)])
+        )
+        return [ArtifactRecord.from_row(r) for r in rows(docs)]
 
     async def set_status(
         self, tenant_id: str, artifact_id: str, status: str, values: dict[str, Any] | None = None
     ) -> None:
-        async with self._db.tenant_session(tenant_id) as conn:
-            await conn.execute(
-                update(t.tool_artifacts)
-                .where(t.tool_artifacts.c.id == artifact_id)
-                .values(status=status, **(values or {}))
-            )
+        await (
+            self._db.tenant(tenant_id)
+            .coll("tool_artifacts")
+            .update_one({"id": artifact_id}, {"$set": {"status": status, **(values or {})}})
+        )
 
     async def find_due(self, pending_older_than_s: int, max_rows: int = 500) -> builtins.list[DueArtifact]:
-        async with self._db.app_session() as conn:
-            rows = (
-                await conn.execute(
-                    text(
-                        "SELECT tenant_id, artifact_id, status FROM hub.hub_find_due_artifacts("
-                        "make_interval(secs => :secs), :max_rows)"
-                    ),
-                    {"secs": pending_older_than_s, "max_rows": max_rows},
-                )
-            ).all()
-        return [DueArtifact(r.tenant_id, r.artifact_id, r.status) for r in rows]
+        now = utcnow()
+        docs = (
+            await self._db.system()
+            .coll("tool_artifacts")
+            .find(
+                {
+                    "$or": [
+                        {"status": "stored", "expires_at": {"$lte": now}},
+                        {
+                            "status": "pending",
+                            "created_at": {"$lt": now - timedelta(seconds=pending_older_than_s)},
+                        },
+                    ]
+                },
+                sort=[("created_at", 1)],
+                limit=max_rows,
+                projection={"tenant_id": 1, "id": 1, "status": 1},
+            )
+        )
+        return [DueArtifact(d["tenant_id"], d["id"], d["status"]) for d in docs]

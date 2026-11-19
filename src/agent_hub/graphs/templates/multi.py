@@ -293,7 +293,7 @@ async def dispatch(state: dict[str, Any], runtime: Runtime[RunContext]) -> dict[
 async def wait(state: dict[str, Any], runtime: Runtime[RunContext]) -> dict[str, Any]:
     ids = [p["run_id"] for p in state["pending"]]
     interrupt({"kind": "children", "ids": ids})
-    # Resume is a wake-up signal only; results are always loaded from tenant Postgres.
+    # Resume is a wake-up signal only; results are always loaded from the tenant's stored runs.
     ctx = runtime.context
     assert ctx.deps.children is not None
     children = await ctx.deps.children.child_results(ctx.tenant_id, ctx.run_id, ids)

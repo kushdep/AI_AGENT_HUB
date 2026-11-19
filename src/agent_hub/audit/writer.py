@@ -54,7 +54,7 @@ def scope(tenant_id: str | None) -> str:
 
 
 class _BackendChain:
-    """Chain store for whichever backend owns ``conn`` (Postgres row lock or MongoDB write conflict)."""
+    """Chain store: concurrent appenders are serialised by a write conflict on the tenant's chain head."""
 
     lock_head = staticmethod(txops.lock_audit_head)
     append = staticmethod(txops.append_audit)

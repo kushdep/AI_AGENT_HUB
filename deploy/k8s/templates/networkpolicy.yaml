@@ -16,7 +16,7 @@ spec:
         - protocol: TCP
           port: 8080
   egress:
-    - {} # operators tighten to Postgres, Redis, LiteLLM
+    - {} # operators tighten to MongoDB, Redis, LiteLLM
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

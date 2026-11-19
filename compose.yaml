@@ -2,9 +2,8 @@
 name: agent-hub
 
 x-hub-secrets: &hub-secrets
-  - hub_database_url
-  - hub_platform_database_url
-  - hub_lg_database_url
+  - hub_mongo_url
+  - hub_mongo_platform_url
   - hub_kek
   - hub_cursor_signing_key
   - hub_grant_signing_key
@@ -35,13 +34,12 @@ services:
     build: { context: ., args: { HUB_EXTRAS: "${HUB_EXTRAS:-}" } }
     env_file: [.env]
     environment:
-      HUB_MIGRATE_DATABASE_URL_FILE: /run/secrets/hub_migrate_database_url
+      HUB_MONGO_MIGRATE_URL_FILE: /run/secrets/hub_mongo_migrate_url
     command: ["agent-hub", "migrate"]
     secrets:
-      - hub_migrate_database_url
-      - hub_database_url
-      - hub_platform_database_url
-      - hub_lg_database_url
+      - hub_mongo_migrate_url
+      - hub_mongo_url
+      - hub_mongo_platform_url
       - hub_kek
       - hub_cursor_signing_key
       - hub_grant_signing_key
@@ -49,7 +47,7 @@ services:
       - hub_litellm_admin_key
     networks: [hub]
     depends_on:
-      postgres: { condition: service_healthy }
+      mongo: { condition: service_healthy }
       redis: { condition: service_healthy }
     restart: "no"
     user: "10001:10001"
@@ -73,15 +71,14 @@ services:
     command: ["agent-hub", "tool-executor"]
     environment:
       OTEL_SERVICE_NAME: agent-hub-tool-executor
-      HUB_EXECUTOR_DATABASE_URL_FILE: /run/secrets/hub_executor_database_url
-      # The executor gets only its own DB role; blank the inherited .env pointers to secrets it does not mount.
-      HUB_DATABASE_URL_FILE: ""
-      HUB_PLATFORM_DATABASE_URL_FILE: ""
-      HUB_LG_DATABASE_URL_FILE: ""
+      HUB_MONGO_EXECUTOR_URL_FILE: /run/secrets/hub_mongo_executor_url
+      # The executor gets only its own database user; blank the inherited .env pointers it does not mount.
+      HUB_MONGO_URL_FILE: ""
+      HUB_MONGO_PLATFORM_URL_FILE: ""
       HUB_CURSOR_SIGNING_KEY_FILE: ""
       HUB_GATEWAY_TOKEN_HASHES_FILE: ""
       HUB_LITELLM_ADMIN_KEY_FILE: ""
-    secrets: [hub_executor_database_url, hub_kek, hub_grant_signing_key]
+    secrets: [hub_mongo_executor_url, hub_kek, hub_grant_signing_key]
     networks: [hub, egress, litellm_default]
 
   hub-knowledge-worker:
@@ -127,22 +124,23 @@ services:
     environment: { OTEL_SERVICE_NAME: agent-hub-sandbox-proxy }
     networks: [hub, sandbox]
 
-  postgres:
-    image: pgvector/pgvector:pg16
-    environment:
-      POSTGRES_DB: agent_hub
-      POSTGRES_USER: hub_owner
-      POSTGRES_PASSWORD_FILE: /run/secrets/pg_owner_password
-    secrets: [pg_owner_password, pg_app_password, pg_platform_password, pg_lg_password, pg_executor_password]
+  mongo:
+    # MongoDB 8 single-node replica set with mongot: transactions and $vectorSearch both work.
+    # Dev runs without authentication on the hub network; production uses the hub_app / hub_platform
+    # users that `agent-hub migrate` creates (HUB_MONGO_APP_PASSWORD / HUB_MONGO_PLATFORM_PASSWORD).
+    image: mongodb/mongodb-atlas-local:8.0
+    restart: unless-stopped
+    # The replica-set config stores this name; a fixed hostname keeps it valid when the container is recreated.
+    hostname: mongo
     volumes:
-      - pg_data:/var/lib/postgresql/data
-      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
-    command: ["postgres", "-c", "max_connections=400", "-c", "shared_buffers=256MB"]
+      - mongo_data:/data/db
+      - mongo_config:/data/configdb
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U hub_owner -d agent_hub"]
-      interval: 2s
-      retries: 30
-    ports: ["127.0.0.1:5433:5432"]
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 3s
+      retries: 40
+      start_period: 20s
+    ports: ["127.0.0.1:27018:27017"]
     networks: [hub]
 
   redis:
@@ -159,7 +157,7 @@ services:
     networks: [hub]
 
 networks:
-  # Dev publishes 5433/6380 on the host, which Docker does not allow on internal networks.
+  # Dev publishes 27018/6380 on the host, which Docker does not allow on internal networks.
   # Prod-like overrides set `internal: true` and drop those ports.
   hub: {}
   edge: { name: "${HUB_EDGE_NETWORK:-agent_hub_edge}" }
@@ -168,19 +166,13 @@ networks:
   partner: { name: "${HUB_PARTNER_NETWORK:-agent_hub_partner}" }
   sandbox: { name: "${HUB_SANDBOX_NETWORK:-agent_hub_sandbox}" }
 
-volumes: { pg_data: {}, redis_data: {} }
+volumes: { mongo_data: {}, mongo_config: {}, redis_data: {} }
 
 secrets:
-  pg_owner_password: { file: ./secrets/pg_owner_password }
-  pg_app_password: { file: ./secrets/pg_app_password }
-  pg_platform_password: { file: ./secrets/pg_platform_password }
-  pg_lg_password: { file: ./secrets/pg_lg_password }
-  pg_executor_password: { file: ./secrets/pg_executor_password }
-  hub_executor_database_url: { file: ./secrets/hub_executor_database_url }
-  hub_database_url: { file: ./secrets/hub_database_url }
-  hub_platform_database_url: { file: ./secrets/hub_platform_database_url }
-  hub_migrate_database_url: { file: ./secrets/hub_migrate_database_url }
-  hub_lg_database_url: { file: ./secrets/hub_lg_database_url }
+  hub_mongo_url: { file: ./secrets/hub_mongo_url }
+  hub_mongo_platform_url: { file: ./secrets/hub_mongo_platform_url }
+  hub_mongo_executor_url: { file: ./secrets/hub_mongo_executor_url }
+  hub_mongo_migrate_url: { file: ./secrets/hub_mongo_migrate_url }
   hub_kek: { file: ./secrets/hub_kek }
   hub_cursor_signing_key: { file: ./secrets/hub_cursor_signing_key }
   hub_grant_signing_key: { file: ./secrets/hub_grant_signing_key }

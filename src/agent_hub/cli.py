@@ -106,15 +106,6 @@ async def _audit_verify(tenant: str) -> None:
         raise typer.Exit(1)
 
 
-@app.command("partition-sql")
-def partition_sql(output: Path, partitions: int = 16) -> None:
-    """Write a tenant hash partition migration for operator review; executes no SQL."""
-    from agent_hub.operations.partition import partition_sql as render
-
-    output.write_text(render(partitions))
-    typer.echo(str(output))
-
-
 @app.command("kek-rotate")
 def kek_rotate(apply: bool = False) -> None:
     """Verify encrypted rows, or rewrap them when --apply is supplied. Keep both KEKs loaded."""
@@ -138,81 +129,28 @@ def kek_rotate(apply: bool = False) -> None:
     typer.echo(json.dumps({"applied": apply, "rows": asyncio.run(work())}))
 
 
-@app.command("migrate-to-mongo")
-def migrate_to_mongo(
-    verify_only: bool = typer.Option(False, help="Only compare per-tenant counts; copy nothing."),
-    table: list[str] = typer.Option(None, help="Copy only these collections (repeatable)."),
-) -> None:
-    """Copy every Postgres table into MongoDB (idempotent upserts), then compare per-tenant counts and
-    verify each tenant's audit chain. Run with writes stopped; see the cutover runbook."""
-    import json
-
-    from agent_hub.audit.verify import verify_tenant
-    from agent_hub.operations.mongo_etl import compare_counts, copy_all
-    from agent_hub.store.db import Database
-    from agent_hub.store.mongo.db import MongoDatabase
-    from agent_hub.store.mongo.governance_repositories import AuditStore as MongoAuditStore
-    from agent_hub.store.mongo.migrate import migrate as apply_schema
-
-    settings = get_settings()
-    pg_url = settings.platform_database_url
-    mongo_url = settings.mongo_migrate_url or settings.mongo_platform_url or settings.mongo_url
-    if not pg_url or not mongo_url:
-        raise typer.BadParameter(
-            "HUB_PLATFORM_DATABASE_URL and HUB_MONGO_MIGRATE_URL (or HUB_MONGO_URL) are required"
-        )
-
-    async def work() -> int:
-        pg = Database(pg_url, platform_url=pg_url, pool_size=2)
-        mongo = MongoDatabase(
-            mongo_url, database=settings.mongo_database, platform_url=mongo_url, pool_size=4
-        )
-        try:
-            if not verify_only:
-                await apply_schema(mongo, event_ttl_days=settings.mongo_event_ttl_days)
-                written = await copy_all(pg, mongo, only=set(table) if table else None)
-                typer.echo(json.dumps({"copied": written}))
-            mismatches = await compare_counts(pg, mongo)
-            typer.echo(json.dumps({"count_mismatches": mismatches}, default=str))
-            broken = 0
-            tenants = await mongo.platform_db["audit_heads"].distinct("tenant_id")
-            for tenant in tenants:
-                check = await verify_tenant(MongoAuditStore(mongo), tenant)
-                if not check.ok:
-                    broken += 1
-                    typer.echo(
-                        f"audit chain broken for {tenant}: {[b.reason for b in check.breaks][:3]}", err=True
-                    )
-            typer.echo(json.dumps({"audit_tenants_checked": len(tenants), "audit_chains_broken": broken}))
-            return 1 if mismatches or broken else 0
-        finally:
-            await mongo.close()
-            await pg.close()
-
-    if asyncio.run(work()):
-        raise typer.Exit(1)
-
-
 @app.command("backup")
 def backup(output: Path) -> None:
-    """Archive Postgres; HUB_MIGRATE_DATABASE_URL must have backup privileges."""
+    """Archive the hub database with mongodump; HUB_MONGO_MIGRATE_URL must have backup privileges."""
     from agent_hub.operations.backup import backup as archive
 
-    url = get_settings().migrate_database_url
+    settings = get_settings()
+    url = settings.mongo_migrate_url or settings.mongo_url
     if not url:
-        raise typer.BadParameter("HUB_MIGRATE_DATABASE_URL is required")
-    archive(url, output)
+        raise typer.BadParameter("HUB_MONGO_MIGRATE_URL is required")
+    archive(url, output, database=settings.mongo_database)
     typer.echo(str(output))
 
 
 @app.command("restore")
 def restore(archive: Path, confirm_empty_database: str = typer.Option(...)) -> None:
-    """Restore only into an explicitly named empty database, after verifying its checksum."""
+    """Restore only into an explicitly named new database, after verifying its checksum."""
     from agent_hub.operations.backup import restore as restore_archive
 
-    url = get_settings().migrate_database_url
+    settings = get_settings()
+    url = settings.mongo_migrate_url or settings.mongo_url
     if not url:
-        raise typer.BadParameter("HUB_MIGRATE_DATABASE_URL is required")
+        raise typer.BadParameter("HUB_MONGO_MIGRATE_URL is required")
     restore_archive(url, archive, confirm_empty_database)
     typer.echo("Restore completed; verify audit chains and service dependencies before accepting traffic.")
 
@@ -266,25 +204,16 @@ def eval_import_langfuse(name: str, output: Path) -> None:
 def migrate(
     skip_agents: bool = typer.Option(False, help="Do not sync config/agents into platform agents."),
 ) -> None:
-    """Apply Alembic migrations, set up checkpoint tables, create the consumer group, sync platform agents."""
-    from alembic import command
-    from alembic.config import Config
-
+    """Apply the MongoDB schema (collections, validators, indexes, roles), create the Redis consumer
+    groups and sync native tools and platform agents."""
     settings = get_settings()
     settings.require("migrate")
-    if settings.store_backend == "mongo":
-        asyncio.run(_mongo_migrate())
-    else:
-        root = Path.cwd()
-        config = Config(str(root / "alembic.ini"))
-        config.set_main_option("script_location", str(root / "alembic"))
-        command.upgrade(config, "head")
-        typer.echo("alembic: upgraded to head")
+    asyncio.run(_mongo_migrate())
     asyncio.run(_post_migrate(skip_agents))
 
 
 async def _mongo_migrate() -> None:
-    from agent_hub.store.mongo.migrate import migrate as apply_schema
+    from agent_hub.store.migrate import migrate as apply_schema
 
     settings = get_settings()
     db = open_database(settings, "migrate", pool_size=2)
@@ -305,33 +234,16 @@ async def _mongo_migrate() -> None:
 
 
 async def _post_migrate(skip_agents: bool) -> None:
-    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-    from psycopg import AsyncConnection
-    from psycopg.rows import dict_row
-
     from agent_hub.common.redis_client import connect_redis
     from agent_hub.common.specs import AgentSpec
     from agent_hub.runs.queue import RunQueue
     from agent_hub.store import txops
-    from agent_hub.store.db import with_driver
     from agent_hub.tools.native.loader import sync_native_tools
     from agent_hub.tools.queue import ToolQueue
     from agent_hub.tools.registry import ToolRegistry
     from agent_hub.webhooks.outbox import WebhookQueue
 
     settings = get_settings()
-    if settings.store_backend == "postgres" and settings.lg_database_url:
-        conn = await AsyncConnection.connect(
-            with_driver(settings.lg_database_url, None),
-            autocommit=True,
-            prepare_threshold=0,
-            row_factory=dict_row,
-            options="-c search_path=lg",
-        )
-        async with conn:
-            await AsyncPostgresSaver(conn).setup()
-        typer.echo("checkpointer: tables ready in schema lg")
-
     if settings.redis_url:
         redis = connect_redis(settings.redis_url)
         try:
@@ -342,8 +254,6 @@ async def _post_migrate(skip_agents: bool) -> None:
             await redis.aclose()
         typer.echo("redis: consumer group ready")
 
-    if settings.store_backend == "postgres" and not settings.platform_database_url:
-        return
     db = open_database(settings, "platform", pool_size=2)
     try:
         S = store_classes(db)

@@ -25,8 +25,8 @@ from agent_hub.runs.models import Claimed
 from agent_hub.runs.queue import RunQueue
 from agent_hub.store import txops
 from agent_hub.store.backend import store_classes
-from agent_hub.store.mongo.db import AppendOnlyViolation, MongoDatabase, TenantViolation
-from agent_hub.store.mongo.migrate import migrate
+from agent_hub.store.db import AppendOnlyViolation, MongoDatabase, TenantViolation
+from agent_hub.store.migrate import migrate
 from agent_hub.store.repositories import ActiveRunExists, IdempotencyKeyTaken
 from fakes import (
     AGENT,

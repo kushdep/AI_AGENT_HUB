@@ -1,26 +1,12 @@
-"""Operator utilities: partition SQL draft, KEK rewrap helpers, backup URL parsing."""
+"""Operator utilities: KEK rewrap helpers, backup URL checks."""
 
 from __future__ import annotations
 
 import pytest
 
 from agent_hub.common.crypto import Encrypted, KeyRing
-from agent_hub.operations.backup import pg_env
-from agent_hub.operations.partition import partition_sql
+from agent_hub.operations.backup import check_url
 from agent_hub.operations.rotation import associated_data, rewrap_row
-
-
-def test_partition_sql_rejects_bad_counts() -> None:
-    with pytest.raises(ValueError):
-        partition_sql(10)
-
-
-def test_partition_sql_includes_waiting_children_and_hash_parts() -> None:
-    sql = partition_sql(8)
-    assert "waiting_children" in sql
-    assert "PARTITION BY HASH(tenant_id)" in sql
-    assert "runs_hash_child_uq" in sql
-    assert sql.count("CREATE TABLE hub.runs_partitioned_") == 8
 
 
 def test_rewrap_row_rewrites_under_new_active_key() -> None:
@@ -42,9 +28,7 @@ def test_rewrap_row_rewrites_under_new_active_key() -> None:
     assert rewrap_row("tool_credentials", {**row, **changes}, ring) == {}
 
 
-def test_pg_env_parses_async_url() -> None:
-    env = pg_env("postgresql+asyncpg://hub:s3cret@db:5432/agent_hub")
-    assert env["PGHOST"] == "db"
-    assert env["PGDATABASE"] == "agent_hub"
-    assert env["PGUSER"] == "hub"
-    assert env["PGPASSWORD"] == "s3cret"
+def test_backup_requires_a_mongodb_url() -> None:
+    assert check_url("mongodb://hub:s3cret@mongo:27017/?replicaSet=rs0").startswith("mongodb://")
+    with pytest.raises(ValueError):
+        check_url("postgresql://hub:s3cret@db:5432/agent_hub")

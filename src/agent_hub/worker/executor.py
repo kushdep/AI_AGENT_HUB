@@ -10,7 +10,6 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.types import Command
 from pymongo.errors import ConnectionFailure
 from redis.exceptions import RedisError
-from sqlalchemy.exc import DBAPIError, OperationalError
 
 from agent_hub.common.errors import HubError, RunCancelled
 from agent_hub.common.run_types import empty_usage
@@ -31,16 +30,8 @@ from agent_hub.store.records import RunRecord, SessionRecord, TenantRecord
 
 log = get_logger(__name__)
 
-try:
-    from psycopg import OperationalError as PsycopgOperationalError
-except ImportError:  # pragma: no cover
-    PsycopgOperationalError = OSError  # type: ignore[assignment, misc]
-
 DEPENDENCY_ERRORS: tuple[type[BaseException], ...] = (
     RedisError,
-    OperationalError,
-    DBAPIError,
-    PsycopgOperationalError,
     ConnectionFailure,  # MongoDB: AutoReconnect, NetworkTimeout, ServerSelectionTimeoutError
     ConnectionError,
 )

@@ -74,7 +74,14 @@ services:
     environment:
       OTEL_SERVICE_NAME: agent-hub-tool-executor
       HUB_EXECUTOR_DATABASE_URL_FILE: /run/secrets/hub_executor_database_url
-    secrets: [hub_executor_database_url]
+      # The executor gets only its own DB role; blank the inherited .env pointers to secrets it does not mount.
+      HUB_DATABASE_URL_FILE: ""
+      HUB_PLATFORM_DATABASE_URL_FILE: ""
+      HUB_LG_DATABASE_URL_FILE: ""
+      HUB_CURSOR_SIGNING_KEY_FILE: ""
+      HUB_GATEWAY_TOKEN_HASHES_FILE: ""
+      HUB_LITELLM_ADMIN_KEY_FILE: ""
+    secrets: [hub_executor_database_url, hub_kek, hub_grant_signing_key]
     networks: [hub, egress, litellm_default]
 
   hub-knowledge-worker:

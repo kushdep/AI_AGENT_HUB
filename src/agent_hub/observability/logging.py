@@ -18,6 +18,8 @@ _DROP_KEYS = frozenset({"authorization", "api_key", "password", "secret", "token
 _SECRET_PATTERNS = [
     re.compile(r"sk-[A-Za-z0-9_-]{8,}"),
     re.compile(r"(?i)bearer\s+[A-Za-z0-9._~+/=-]+"),
+    # Geocoding and similar APIs put secrets in the query string (httpx may log full URLs).
+    re.compile(r"(?i)([?&](?:key|api_key|access_token)=)[^&\s]+"),
 ]
 
 
@@ -25,10 +27,14 @@ def hash_user_id(user_id: str) -> str:
     return hashlib.sha256(user_id.encode()).hexdigest()[:16]
 
 
+def _redact_match(match: re.Match[str]) -> str:
+    return f"{match.group(1)}{REDACTED}" if match.lastindex else REDACTED
+
+
 def redact(value: Any) -> Any:
     if isinstance(value, str):
         for pattern in _SECRET_PATTERNS:
-            value = pattern.sub(REDACTED, value)
+            value = pattern.sub(_redact_match, value)
         if len(value) > MAX_FIELD_CHARS:
             value = value[:MAX_FIELD_CHARS] + "...[truncated]"
         return value
@@ -61,6 +67,9 @@ def _add_trace_ids(_: Any, __: str, event_dict: MutableMapping[str, Any]) -> Mut
 
 def configure_logging(process: str, level: str = "INFO", version: str = "dev") -> None:
     logging.basicConfig(format="%(message)s", stream=sys.stdout, level=level.upper())
+    # httpx logs full request URLs at INFO, including Geocoding ``?key=`` secrets.
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,

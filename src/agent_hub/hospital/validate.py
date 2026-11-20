@@ -55,6 +55,11 @@ def _merge(primary: BranchCandidate, secondary: BranchCandidate) -> BranchCandid
         if data.get(key) in (None, "", []) and value not in (None, "", []):
             data[key] = value
     data["source_urls"] = list(dict.fromkeys(primary.source_urls + secondary.source_urls))[:16]
+    data["attributions"] = list(primary.attributions)
+    for attribution in secondary.attributions:
+        if attribution not in data["attributions"]:
+            data["attributions"].append(attribution)
+    data["attributions"] = data["attributions"][:20]
     return BranchCandidate.model_validate(data)
 
 
@@ -73,7 +78,7 @@ def dedupe_branches(candidates: list[BranchCandidate]) -> list[BranchCandidate]:
 
 
 def _with_maps_url(candidate: BranchCandidate) -> BranchCandidate:
-    url = google_maps_url(
+    url = candidate.google_maps_url or google_maps_url(
         lat=candidate.lat,
         lon=candidate.lon,
         hospital_name=candidate.hospital_name or candidate.branch_name,

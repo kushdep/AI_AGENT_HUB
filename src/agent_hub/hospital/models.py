@@ -44,6 +44,7 @@ class BranchCandidate(_Strict):
     website: str | None = Field(default=None, max_length=500)
     contact_page_url: str | None = Field(default=None, max_length=500)
     source_urls: list[str] = Field(default_factory=list, max_length=16)
+    attributions: list[dict[str, str]] = Field(default_factory=list, max_length=20)
     inclusion_reason: str | None = Field(default=None, max_length=2000)
     retrieved_at: str | None = Field(default=None, max_length=64)
     review_reason: str | None = Field(default=None, max_length=2000)

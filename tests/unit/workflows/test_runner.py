@@ -504,7 +504,13 @@ class FinderTools(FakeTools):
             return ToolCallResult(
                 tool_call_id=tcl,
                 status="succeeded",
-                result={"places": [OSM_PLACE], "count": 1, "truncated": False},
+                result={
+                    "places": [OSM_PLACE],
+                    "count": 1,
+                    "truncated": False,
+                    "provider_used": "osm",
+                    "fallback_used": False,
+                },
             )
         from agent_hub.tools.context import ToolExecContext
         from agent_hub.tools.native.builtin import hospital_tools
@@ -535,10 +541,11 @@ async def test_hospital_finder_osm_only_with_lat_lon() -> None:
     assert result.steps["shortlist"].status == "succeeded"
     assert [c[0] for c in tools.calls] == ["geo.nearby_places", "hospital.filter_shortlist"]
     assert [p["hospital_name"] for p in result.output["eligible"]] == ["OSM Care"]
-    assert result.output["coverage"]["sources"] == {"osm": "succeeded", "web": "skipped"}
+    assert result.output["coverage"]["sources"] == {"places": "skipped", "osm": "succeeded", "web": "skipped"}
     shortlist_args = tools.calls[1][1]
-    assert shortlist_args["candidate_sets"] == [[OSM_PLACE], None]
+    assert shortlist_args["candidate_sets"] == [None, [OSM_PLACE], None]
     assert shortlist_args["landmark_lat"] == 28.4429
+    assert tools.calls[0][1]["provider"] == "osm"
 
 
 async def test_hospital_finder_osm_and_web_merges_candidates() -> None:
@@ -566,6 +573,7 @@ async def test_hospital_finder_osm_and_web_merges_candidates() -> None:
     assert result.status == "succeeded"
     assert {k: v.status for k, v in result.steps.items()} == {
         "locate": "succeeded",
+        "places": "skipped",
         "osm": "succeeded",
         "web": "succeeded",
         "structure": "succeeded",
@@ -580,4 +588,22 @@ async def test_hospital_finder_osm_and_web_merges_candidates() -> None:
     assert names == {"OSM Care", "Web Care"}
     assert "cardiology" in jobs.inputs[0]["message"]
     assert llm.requests and "done" in llm.requests[0].prompt
-    assert tools.calls[2][1]["candidate_sets"] == [[OSM_PLACE], [WEB_PLACE]]
+    assert tools.calls[2][1]["candidate_sets"] == [None, [OSM_PLACE], [WEB_PLACE]]
+
+
+async def test_hospital_finder_defaults_to_places_and_reports_provider() -> None:
+    tools = FinderTools()
+    result = await WorkflowRunner({"hospital-finder": _finder()}, tools=tools, audit=NullAudit()).invoke(
+        principal(),
+        "hospital-finder",
+        {"lat": 28.4429, "lon": 77.0403, "specialty": "cardiology", "provider": "google"},
+        idempotency_key=None,
+    )
+    assert result.status == "succeeded"
+    assert result.steps["places"].status == "succeeded"
+    assert result.steps["osm"].status == "skipped"
+    assert tools.calls[0][1]["query"] == "cardiology"
+    assert tools.calls[0][1]["provider"] == "google"
+    assert result.output["coverage"]["provider_used"] == "osm"
+    assert result.output["coverage"]["fallback_used"] is False
+    assert tools.calls[1][1]["candidate_sets"] == [[OSM_PLACE], None, None]

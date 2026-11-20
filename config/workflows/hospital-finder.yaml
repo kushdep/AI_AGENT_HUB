@@ -5,10 +5,11 @@ metadata:
   title: Hospital finder
   description: >
     Find hospitals (or clinics / nursing homes) within a radius of a landmark or a lat/lon point. Sources:
-    "osm" lists places mapped in OpenStreetMap (fast, no LLM); "web" adds a web-research agent whose notes an
-    LLM turns into candidate records (slow; specialty guides this search). Both lists are merged,
+    "places" uses the tenant's geo provider (Google when a key is configured, otherwise OpenStreetMap);
+    legacy "osm" explicitly uses OpenStreetMap; "web" adds a web-research agent whose notes an
+    LLM turns into candidate records. Specialty guides Google Text Search and web research. Lists are merged,
     de-duplicated, radius-filtered and returned nearest first, with a review queue and coverage notes.
-  tags: [hospital, geo, osm, sample]
+  tags: [hospital, geo, places, sample]
 spec:
   input:
     type: object
@@ -32,18 +33,32 @@ spec:
         uniqueItems: true
         items: {enum: [hospital, clinic, nursing_home]}
         default: [hospital]
-      specialty: {type: string, maxLength: 200, default: "", description: Guides the web search only}
+      specialty: {type: string, maxLength: 200, default: "", description: Guides Google Text Search and web research; OSM is unfiltered}
+      provider: {enum: [google, osm, null], default: null, description: Optional geo provider override}
       sources:
         type: array
         minItems: 1
         uniqueItems: true
-        items: {enum: [osm, web]}
-        default: [osm]
+        items: {enum: [places, osm, web]}
+        default: [places]
   steps:
     - id: locate
       tool: geo.geocode
       if: "${input.lat?} == null"
-      args: {query: "${input.landmark}", country_codes: "${input.country_codes}", limit: 1}
+      args: {query: "${input.landmark}", country_codes: "${input.country_codes}", limit: 1, provider: "${input.provider}"}
+
+    - id: places
+      tool: geo.nearby_places
+      depends_on: [locate]
+      if: places in ${input.sources}
+      args:
+        lat: "${steps.locate.result.results.0.lat ?? input.lat}"
+        lon: "${steps.locate.result.results.0.lon ?? input.lon}"
+        radius_km: "${input.radius_km}"
+        facility_types: "${input.facility_types}"
+        max_results: 200
+        query: "${input.specialty}"
+        provider: "${input.provider}"
 
     - id: osm
       tool: geo.nearby_places
@@ -55,6 +70,7 @@ spec:
         radius_km: "${input.radius_km}"
         facility_types: "${input.facility_types}"
         max_results: 200
+        provider: osm
 
     - id: web
       agent: platform:hospital-research-assistant
@@ -106,7 +122,7 @@ spec:
 
     - id: shortlist
       tool: hospital.filter_shortlist
-      depends_on: [osm, structure]
+      depends_on: [places, osm, structure]
       when: always
       if: "${steps.locate.status} != failed"
       args:
@@ -115,7 +131,7 @@ spec:
         landmark_lon: "${steps.locate.result.results.0.lon ?? input.lon}"
         radius_km: "${input.radius_km}"
         max_results: "${input.max_results}"
-        candidate_sets: ["${steps.osm.result.places?}", "${steps.structure.result.candidates?}"]
+        candidate_sets: ["${steps.places.result.places?}", "${steps.osm.result.places?}", "${steps.structure.result.candidates?}"]
 
   output:
     eligible: "${steps.shortlist.result.eligible?}"
@@ -125,7 +141,12 @@ spec:
       centre: "${steps.shortlist.result.landmark?}"
       radius_km: "${input.radius_km}"
       notes: "${steps.shortlist.result.coverage_notes?}"
-      sources: {osm: "${steps.osm.status}", web: "${steps.web.status}"}
+      sources: {places: "${steps.places.status}", osm: "${steps.osm.status}", web: "${steps.web.status}"}
+      provider_used: "${steps.places.result.provider_used ?? steps.osm.result.provider_used?}"
+      fallback_used: "${steps.places.result.fallback_used ?? steps.osm.result.fallback_used?}"
+      geocode_provider: "${steps.locate.result.provider_used?}"
+      centre_approximate: "${steps.locate.result.approximate?}"
+      places_truncated: "${steps.places.result.truncated?}"
       osm_truncated: "${steps.osm.result.truncated?}"
   timeout_s: 120
   max_parallel: 4

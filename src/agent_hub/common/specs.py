@@ -321,6 +321,14 @@ class WebSettings(_Strict):
     x_search: WebXSearchSettings = Field(default_factory=WebXSearchSettings)
 
 
+class GeoSettings(_Strict):
+    # An unset provider selects Google only when this tenant has the configured credential.
+    provider: Literal["google", "osm"] | None = None
+    fallback: Literal["osm", "none"] = "osm"
+    credential_ref: str = Field(default="geo_google", pattern=r"^geo_[a-z0-9_]{1,58}$")
+    region: str = Field(default="in", pattern=r"^[a-zA-Z]{2}$")
+
+
 def _http_url(value: str | None) -> str | None:
     if value is None:
         return None
@@ -355,6 +363,7 @@ class TenantSettings(_Strict):
     run_retention_days: int = Field(default=180, ge=1)
     audit_retention_days: int = Field(default=365, ge=30)
     web: WebSettings = Field(default_factory=WebSettings)
+    geo: GeoSettings = Field(default_factory=GeoSettings)
 
 
 def pydantic_errors(exc: Any) -> list[dict[str, str]]:

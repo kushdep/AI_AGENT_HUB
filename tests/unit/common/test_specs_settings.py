@@ -63,6 +63,31 @@ class TestTenantSettings:
         assert settings.allowed_model_aliases == ["default", "fast"]
         assert settings.trace_content == "redacted"
 
+    def test_geo_provider_settings(self) -> None:
+        from pydantic import ValidationError
+
+        assert TenantSettings().geo.provider is None
+        geo = TenantSettings.model_validate(
+            {
+                "geo": {
+                    "provider": "google",
+                    "fallback": "none",
+                    "credential_ref": "geo_maps",
+                    "region": "gb",
+                }
+            }
+        ).geo
+        assert geo.provider == "google" and geo.fallback == "none"
+        assert geo.credential_ref == "geo_maps" and geo.region == "gb"
+        for invalid in (
+            {"provider": "bing"},
+            {"fallback": "google"},
+            {"credential_ref": "web_google"},
+            {"region": "india"},
+        ):
+            with pytest.raises(ValidationError):
+                TenantSettings.model_validate({"geo": invalid})
+
 
 class TestSettings:
     def test_file_variant_read_when_plain_unset(

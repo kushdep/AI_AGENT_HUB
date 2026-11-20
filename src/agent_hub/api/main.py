@@ -45,6 +45,9 @@ from agent_hub.tools.factory import build_tool_stack
 from agent_hub.tools.search.admin import SearchAdminService
 from agent_hub.webhooks.outbox import WebhookOutbox, WebhookQueue
 from agent_hub.webhooks.service import WebhookService
+from agent_hub.workflows.llm import ModelLlmCaller
+from agent_hub.workflows.runner import WorkflowRunner
+from agent_hub.workflows.spec import load_workflows
 
 BIND_ALL = "0.0.0.0"  # noqa: S104  containers publish ports explicitly
 
@@ -184,6 +187,8 @@ def build_services(settings: Settings, *, partner_only: bool = False) -> Service
     extensions = build_extensions(settings, db, redis, run_manager, tool_stack.credentials, audit)
     graph_registry = GraphRegistry(None)
     graph_registry.load_plugins()
+    direct_tools = tool_stack.direct(approvals, tenant_settings)
+    files = S.FileStore(db)
     return Services(
         settings=settings,
         authenticator=Authenticator(
@@ -213,12 +218,22 @@ def build_services(settings: Settings, *, partner_only: bool = False) -> Service
         agent_registry=S.AgentRegistryStore(db),
         graph_registry=graph_registry,
         registry_tools=tool_stack.registry,
-        tools=tool_stack.direct(approvals, tenant_settings),
+        tools=direct_tools,
+        workflows=WorkflowRunner(
+            load_workflows(settings.workflows_dir),
+            tools=direct_tools,
+            audit=audit,
+            runs=run_manager,
+            run_store=run_store,
+            llm=ModelLlmCaller(knowledge_service.models, agents),
+            files=files,
+        ),
+        files=files,
         tool_admin=tool_stack.admin(),
         search_admin=SearchAdminService(
             settings=tenant_settings,
             credentials=tool_stack.credentials,
-            direct_tools=tool_stack.direct(approvals, tenant_settings),
+            direct_tools=direct_tools,
             audit=audit,
         ),
         approvals=approvals,

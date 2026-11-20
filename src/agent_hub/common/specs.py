@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from collections.abc import Sequence
+from typing import Annotated, Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -93,7 +94,14 @@ class WorkflowSpec(_Strict):
         return self
 
 
-def validate_task_dag(steps: list[TaskSpec]) -> None:
+class DagNode(Protocol):
+    @property
+    def id(self) -> str: ...
+    @property
+    def depends_on(self) -> list[str]: ...
+
+
+def validate_task_dag(steps: Sequence[DagNode]) -> None:
     ids = {s.id for s in steps}
     if len(ids) != len(steps):
         raise ValueError("step IDs must be unique")

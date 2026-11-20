@@ -1,0 +1,90 @@
+apiVersion: hub/v1
+kind: Workflow
+metadata:
+  name: document-fields
+  title: Document field extraction
+  description: >
+    Upload any document (PDF, DOCX, XLSX, XLS, CSV, TXT, scanned PDF or image) as the "document" form part.
+    Text and tables are extracted, scanned pages are OCR'd (Tesseract, then a vision model for pages it
+    reads poorly), and an LLM returns exactly the fields in the fields step's output_schema (null when
+    absent). Copy this file and change output_schema to extract your own keys.
+  tags: [document, extraction, ocr, sample]
+spec:
+  input:
+    type: object
+    required: [document]
+    properties:
+      document:
+        type: object
+        required: [file_id]
+        properties:
+          file_id: {type: string}
+          name: {type: string}
+          kind: {type: string}
+      hints: {type: string, default: "", description: Optional extra instructions for the extractor}
+  steps:
+    - id: extract
+      tool: doc.extract
+      args: {file_id: "${input.document.file_id}"}
+
+    - id: ocr
+      tool: doc.ocr
+      depends_on: [extract]
+      args:
+        file_id: "${input.document.file_id}"
+        pages: "${steps.extract.result.ocr_pages}"
+        min_confidence: 60
+        lang: eng
+
+    - id: vision
+      depends_on: [ocr]
+      for_each: "${steps.ocr.result.low_confidence}"
+      llm:
+        agent: platform:document-extractor
+        model: vision
+        system: Transcribe all text on this page exactly, including tables (as rows separated by |).
+        prompt: "Page ${item.n} of the uploaded document."
+        images: ["${item.image_file_id}"]
+
+    - id: fields
+      depends_on: [extract, ocr, vision]
+      llm:
+        agent: platform:document-extractor
+        model: fast
+        system: >
+          Extract the requested fields from the document below. Use only what the document says.
+          Return null for any field that is not present. Dates as YYYY-MM-DD, amounts as numbers.
+        prompt: |
+          ${input.hints}
+          Document text (text layer, then OCR and vision transcriptions of scanned pages):
+          ${steps.vision.result}
+        documents:
+          - "${steps.extract.result.text_file_id}"
+          - "${steps.ocr.result.text_file_id}"
+        output_schema:
+          type: object
+          properties:
+            document_type: {type: string, description: "e.g. invoice, purchase order, receipt"}
+            invoice_number: {type: string}
+            invoice_date: {type: string, description: YYYY-MM-DD}
+            due_date: {type: string, description: YYYY-MM-DD}
+            vendor_name: {type: string}
+            vendor_gstin: {type: string}
+            buyer_name: {type: string}
+            currency: {type: string, description: ISO 4217 code}
+            subtotal: {type: number}
+            tax_amount: {type: number}
+            total_amount: {type: number}
+            line_items:
+              type: array
+              items:
+                type: object
+                properties:
+                  description: {type: string}
+                  quantity: {type: number}
+                  unit_price: {type: number}
+                  amount: {type: number}
+  output: "${steps.fields.result}"
+  timeout_s: 300
+  max_parallel: 4
+  max_items: 30

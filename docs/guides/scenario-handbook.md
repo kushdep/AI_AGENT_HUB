@@ -248,8 +248,8 @@ Depth is capped (design: max hierarchy depth **3**). Each specialist bills to it
 
 | Hub role | Typical scopes |
 |----------|----------------|
-| `hub.user` | `runs:*`, `tools:read`, `web:search`, `web:fetch`, `kb:read`, `kb:sql` |
-| `hub.tool_invoker` | `tools:invoke` |
+| `hub.user` | `runs:*`, `tools:read`, `web:search`, `web:fetch`, `kb:read`, `kb:sql`, `geo:read` |
+| `hub.tool_invoker` | `tools:invoke` (tenant grants still required, e.g. `geo.*` / `hospital.*` for hospital-finder) |
 | `hub.approver` | `approvals:decide` |
 | `hub.admin` | tenant admin, audit, webhooks, grants |
 | `hub.platform_admin` | platform admin |

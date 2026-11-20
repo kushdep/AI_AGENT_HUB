@@ -28,6 +28,7 @@ from agent_hub.api.routers import (
     tool_calls,
     tools,
     webhooks,
+    workflows,
 )
 from agent_hub.api.services import Services
 from agent_hub.common.errors import HubError
@@ -72,10 +73,15 @@ def create_app(services: Services) -> FastAPI:
         audit.router,
         admin.router,
         webhooks.router,
+        workflows.router,
         partner,
     ):
         app.include_router(router)
-    app.add_middleware(RequestContextMiddleware, max_body_bytes=services.settings.max_body_bytes)
+    app.add_middleware(
+        RequestContextMiddleware,
+        max_body_bytes=services.settings.max_body_bytes,
+        max_upload_bytes=services.settings.max_upload_bytes,
+    )
     return app
 
 

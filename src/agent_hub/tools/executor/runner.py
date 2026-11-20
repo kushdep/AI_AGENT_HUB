@@ -98,6 +98,7 @@ class RunnerDeps:
     terminal_hook: TerminalHook | None = None
     knowledge: Any | None = None
     extensions: Any | None = None
+    files: Any | None = None
 
 
 class _Abandon(Exception):
@@ -290,6 +291,7 @@ class ToolRunner:
             agent_id=row.agent_id,
             knowledge=d.knowledge,
             extensions=d.extensions,
+            files=d.files,
             request_id=row.request_id,
             attempt=row.attempt,
             deadline=asyncio.get_running_loop().time() + self._remaining_s(row),

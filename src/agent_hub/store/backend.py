@@ -38,6 +38,7 @@ CLASS_NAMES = (
     "ToolGrantStore",
     "ToolCallStore",
     "ArtifactRepo",
+    "FileStore",
 )
 
 
@@ -46,6 +47,7 @@ def _classes() -> SimpleNamespace:
     from agent_hub.store import (
         agent_registry,
         extensions,
+        files,
         governance_repositories,
         knowledge,
         repositories,
@@ -61,6 +63,7 @@ def _classes() -> SimpleNamespace:
         governance_repositories,
         knowledge,
         tool_repositories,
+        files,
     )
     found: dict[str, Any] = {}
     for name in CLASS_NAMES:

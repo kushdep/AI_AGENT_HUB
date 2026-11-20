@@ -5,6 +5,7 @@ aliases:
   smart:     { model: "claude-sonnet",          max_tokens: 8192 }
   router:    { model: "gpt-4o-mini", tokenizer: o200k_base,            max_tokens: 512,  temperature: 0 }
   evaluator: { model: "gpt-4o-mini", tokenizer: o200k_base,            max_tokens: 1024, temperature: 0 }
+  vision:    { model: "gpt-4o", tokenizer: o200k_base,                 max_tokens: 4096, temperature: 0 }
   embedding: { model: "text-embedding-3-small", kind: embedding }
 
   embed:     { model: "text-embedding-3-small", kind: embedding }

@@ -62,6 +62,16 @@ class HttpFactory(Protocol):
     ) -> GuardedHttp: ...
 
 
+class FileAccess(Protocol):
+    """Tenant-scoped uploaded files (``store.files.FileStore``)."""
+
+    async def read(self, tenant_id: str, file_id: str, *, max_bytes: int | None = None) -> bytes | None: ...
+    async def get(self, tenant_id: str, file_id: str) -> Any: ...
+    async def put(
+        self, tenant_id: str, name: str, content_type: str, data: bytes, *, ttl_s: int = ..., meta: Any = ...
+    ) -> Any: ...
+
+
 class ArtifactStore(Protocol):
     async def put(self, name: str, data: bytes, content_type: str) -> str: ...
     async def read(self, artifact_id: str, offset: int = 0, limit: int | None = None) -> bytes: ...
@@ -103,6 +113,7 @@ class ToolExecContext:
     agent_id: str | None = None
     knowledge: Any | None = None
     extensions: Any | None = None
+    files: FileAccess | None = None
     run_id: str | None = None
     request_id: str | None = None
     attempt: int = 1

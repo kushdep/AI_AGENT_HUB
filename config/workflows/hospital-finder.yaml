@@ -1,0 +1,131 @@
+apiVersion: hub/v1
+kind: Workflow
+metadata:
+  name: hospital-finder
+  title: Hospital finder
+  description: >
+    Find hospitals (or clinics / nursing homes) within a radius of a landmark or a lat/lon point. Sources:
+    "osm" lists places mapped in OpenStreetMap (fast, no LLM); "web" adds a web-research agent whose notes an
+    LLM turns into candidate records (slow; specialty guides this search). Both lists are merged,
+    de-duplicated, radius-filtered and returned nearest first, with a review queue and coverage notes.
+  tags: [hospital, geo, osm, sample]
+spec:
+  input:
+    type: object
+    additionalProperties: false
+    anyOf:
+      - required: [landmark]
+      - required: [lat, lon]
+    dependentRequired:
+      lat: [lon]
+      lon: [lat]
+    properties:
+      landmark: {type: string, minLength: 3, maxLength: 500}
+      lat: {type: number, minimum: -90, maximum: 90}
+      lon: {type: number, minimum: -180, maximum: 180}
+      radius_km: {type: number, exclusiveMinimum: 0, maximum: 50, default: 10}
+      max_results: {type: integer, minimum: 1, maximum: 50, default: 20}
+      country_codes: {type: string, maxLength: 32, default: "in", description: Geocoding country filter}
+      facility_types:
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items: {enum: [hospital, clinic, nursing_home]}
+        default: [hospital]
+      specialty: {type: string, maxLength: 200, default: "", description: Guides the web search only}
+      sources:
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items: {enum: [osm, web]}
+        default: [osm]
+  steps:
+    - id: locate
+      tool: geo.geocode
+      if: "${input.lat?} == null"
+      args: {query: "${input.landmark}", country_codes: "${input.country_codes}", limit: 1}
+
+    - id: osm
+      tool: geo.nearby_places
+      depends_on: [locate]
+      if: osm in ${input.sources}
+      args:
+        lat: "${steps.locate.result.results.0.lat ?? input.lat}"
+        lon: "${steps.locate.result.results.0.lon ?? input.lon}"
+        radius_km: "${input.radius_km}"
+        facility_types: "${input.facility_types}"
+        max_results: 200
+
+    - id: web
+      agent: platform:hospital-research-assistant
+      depends_on: [locate]
+      if: web in ${input.sources}
+      timeout_s: 480
+      message: |
+        Find facilities of these types: ${input.facility_types}, within ${input.radius_km} km straight-line of
+        lat ${steps.locate.result.results.0.lat ?? input.lat}, lon ${steps.locate.result.results.0.lon ?? input.lon}
+        (place: ${steps.locate.result.results.0.display_name ?? input.landmark?}). This centre is already
+        resolved; do not geocode it again. Specialty focus (blank means none): ${input.specialty}
+        For each distinct branch give hospital name, branch name, full address, city, phone, website, source
+        URLs, and coordinates (geocode the branch address with geo.geocode when no source states them).
+        List at most 40 branches. Do not filter by distance yourself.
+
+    - id: structure
+      depends_on: [web]
+      if: web in ${input.sources}
+      timeout_s: 600
+      llm:
+        agent: platform:document-extractor
+        model: fast
+        system: >
+          Turn the research notes into hospital branch records. Use only what the notes say; use null for
+          anything they do not state. Coordinates are decimal degrees. Keep distinct branches separate.
+        prompt: |
+          Research notes:
+          ${steps.web.result.message}
+        output_schema:
+          type: object
+          properties:
+            candidates:
+              type: array
+              items:
+                type: object
+                properties:
+                  hospital_name: {type: string}
+                  branch_name: {type: string}
+                  address: {type: string}
+                  city: {type: string}
+                  country: {type: string}
+                  lat: {type: number}
+                  lon: {type: number}
+                  phone: {type: string}
+                  email: {type: string}
+                  website: {type: string}
+                  source_urls: {type: array, items: {type: string}}
+                  inclusion_reason: {type: string}
+
+    - id: shortlist
+      tool: hospital.filter_shortlist
+      depends_on: [osm, structure]
+      when: always
+      if: "${steps.locate.status} != failed"
+      args:
+        landmark_label: "${steps.locate.result.results.0.display_name ?? input.landmark?}"
+        landmark_lat: "${steps.locate.result.results.0.lat ?? input.lat}"
+        landmark_lon: "${steps.locate.result.results.0.lon ?? input.lon}"
+        radius_km: "${input.radius_km}"
+        max_results: "${input.max_results}"
+        candidate_sets: ["${steps.osm.result.places?}", "${steps.structure.result.candidates?}"]
+
+  output:
+    eligible: "${steps.shortlist.result.eligible?}"
+    review: "${steps.shortlist.result.review?}"
+    excluded: "${steps.shortlist.result.excluded?}"
+    coverage:
+      centre: "${steps.shortlist.result.landmark?}"
+      radius_km: "${input.radius_km}"
+      notes: "${steps.shortlist.result.coverage_notes?}"
+      sources: {osm: "${steps.osm.status}", web: "${steps.web.status}"}
+      osm_truncated: "${steps.osm.result.truncated?}"
+  timeout_s: 120
+  max_parallel: 4

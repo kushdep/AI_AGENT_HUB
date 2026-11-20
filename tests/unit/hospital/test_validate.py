@@ -157,6 +157,8 @@ def test_hospital_agent_specs_parse(name: str) -> None:
 
 def test_native_geo_and_hospital_tools_register() -> None:
     assert get_native("geo.geocode") is not None
+    assert get_native("geo.nearby_places") is not None
     assert get_native("geo.distance_km") is not None
     assert get_native("hospital.filter_shortlist") is not None
     assert list(get_native("geo.geocode").spec.scopes) == ["geo:read"]
+    assert list(get_native("geo.nearby_places").spec.scopes) == ["geo:read"]

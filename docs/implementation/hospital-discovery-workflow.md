@@ -35,18 +35,23 @@ No hospital contact or onboarding assessment is part of discovery.
 | Piece | Location |
 |---|---|
 | Models and geographic filter | `src/agent_hub/hospital/` |
-| Tools | `geo.geocode`, `geo.distance_km`, `hospital.filter_shortlist` |
+| Tools | `geo.geocode`, `geo.nearby_places`, `geo.distance_km`, `hospital.filter_shortlist` |
 | Research specialist | `config/agents/hospital-research-assistant.yaml` |
 | Consolidator | `config/agents/hospital-consolidator.yaml` |
-| Workflow | `config/agents/hospital-discovery-workflow.yaml` |
+| Agent workflow (prototype) | `config/agents/hospital-discovery-workflow.yaml` |
+| Direct workflow (OSM ± web) | `config/workflows/hospital-finder.yaml` |
 | Example search input | `config/fixtures/hospital_landmark_gurgaon.json` |
 | Synthetic output example | `config/fixtures/hospital_discovery_mock_response.json` |
+
+## Grants and egress
+
+For `hospital-finder` and the agent prototype, grant role `hub.tool_invoker` (or the calling agent) `geo.*` and `hospital.*` via the grants API. `geo.*` covers `geo.nearby_places`. Callers also need the `geo:read` scope (on `hub.user` in the default role map) plus `tools:invoke`. Overpass (`overpass-api.de`) and Nominatim are public HTTPS hosts; the egress guard allows them without `HUB_EGRESS_ALLOW_PRIVATE`.
 
 ## Running the prototype
 
 1. Sync platform agent/tool versions through the existing migrate command, and enable the workflow, researcher, and consolidator for the tenant.
-2. Configure web-provider credentials and grant the required web and `geo:read` tool permissions.
-3. Submit an async job to `platform:hospital-discovery-workflow` with the example search brief in `input.message`.
+2. Configure web-provider credentials and grant the required web, `geo.*`, and `hospital.*` tool permissions.
+3. Submit an async job to `platform:hospital-discovery-workflow` with the example search brief in `input.message`, or invoke the direct workflow `hospital-finder` (OSM-only by default; add `"web"` to `sources` for research).
 
 ```json
 {

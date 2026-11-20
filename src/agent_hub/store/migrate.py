@@ -55,6 +55,8 @@ async def ensure_collections(db: MongoDatabase) -> list[str]:
             kwargs: dict[str, Any] = {"name": index.name, "unique": index.unique}
             if index.partial:
                 kwargs["partialFilterExpression"] = index.partial
+            if index.ttl_s is not None:
+                kwargs["expireAfterSeconds"] = index.ttl_s
             await database[name].create_index(index.keys, **kwargs)
             changes.append(f"index {name}.{index.name}")
     return changes

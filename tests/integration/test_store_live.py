@@ -342,3 +342,22 @@ async def test_mongo_checkpoint_survives_reconnect(db: MongoDatabase) -> None:
     finally:
         client.drop_database(lg_name)
         client.close()
+
+
+async def test_file_store_chunks_ttl_and_isolation(db: MongoDatabase) -> None:
+    from agent_hub.store.files import CHUNK_BYTES, FileStore
+
+    files = FileStore(db)
+    data = secrets.token_bytes(CHUNK_BYTES * 2 + 123)  # three chunks
+    stored = await files.put(TENANT, "big.bin", "application/octet-stream", data, ttl_s=60)
+    assert stored.size == len(data)
+    assert await files.read(TENANT, stored.id) == data
+    assert await files.get(OTHER_TENANT, stored.id) is None
+    assert await files.read(OTHER_TENANT, stored.id) is None
+    with pytest.raises(ValueError):
+        await files.read(TENANT, stored.id, max_bytes=10)
+    ttl = {i["name"]: i for i in await (await db.platform_db["files"].list_indexes()).to_list()}
+    assert ttl["files_ttl"]["expireAfterSeconds"] == 0
+    assert await files.delete(TENANT, stored.id)
+    assert await files.read(TENANT, stored.id) is None
+    assert await db.platform_db["file_chunks"].count_documents({"file_id": stored.id}) == 0

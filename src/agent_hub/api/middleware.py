@@ -6,6 +6,7 @@ Pure ASGI (not ``BaseHTTPMiddleware``) so SSE responses stream without buffering
 from __future__ import annotations
 
 import json
+import re
 import time
 from typing import Any
 
@@ -24,10 +25,22 @@ class PayloadTooLarge(HubError):
     status = 413
 
 
+UPLOAD_PATH = re.compile(r"^/v1/workflows/[^/]+/invoke$")
+
+
 class RequestContextMiddleware:
-    def __init__(self, app: ASGIApp, *, max_body_bytes: int = 1_048_576) -> None:
+    def __init__(
+        self, app: ASGIApp, *, max_body_bytes: int = 1_048_576, max_upload_bytes: int | None = None
+    ) -> None:
         self.app = app
         self.max_body_bytes = max_body_bytes
+        self.max_upload_bytes = max_upload_bytes or max_body_bytes
+
+    def _limit(self, path: str, content_type: str) -> int:
+        """Multipart workflow invokes carry documents and get the larger upload limit."""
+        if content_type.startswith("multipart/form-data") and UPLOAD_PATH.match(path):
+            return max(self.max_upload_bytes, self.max_body_bytes)
+        return self.max_body_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -61,13 +74,14 @@ class RequestContextMiddleware:
                 length = int(headers.get("content-length") or 0)
             except ValueError:
                 length = 0
+            limit = self._limit(scope.get("path", ""), headers.get("content-type", ""))
             try:
-                if length > self.max_body_bytes:
+                if length > limit:
                     await self._reject(
                         send_wrapper, PayloadTooLarge("Request body is too large."), request_id
                     )
                 else:
-                    await self.app(scope, self._limited(receive), send_wrapper)
+                    await self.app(scope, self._limited(receive, limit), send_wrapper)
             finally:
                 current_request_id.reset(token)
                 route = scope.get("route")
@@ -87,7 +101,7 @@ class RequestContextMiddleware:
                     client_app=state.get("client_app"),
                 )
 
-    def _limited(self, receive: Receive) -> Receive:
+    def _limited(self, receive: Receive, limit: int) -> Receive:
         received = 0
 
         async def wrapped() -> Message:
@@ -95,7 +109,7 @@ class RequestContextMiddleware:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.max_body_bytes:
+                if received > limit:
                     raise PayloadTooLarge("Request body is too large.")
             return message
 

@@ -22,6 +22,7 @@ class Index:
     name: str
     unique: bool = False
     partial: dict[str, Any] | None = None
+    ttl_s: int | None = None  # TTL index: documents expire this many seconds after the indexed date
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,11 @@ class CollectionSpec:
 
 def _u(name: str, *keys: str, partial: dict[str, Any] | None = None) -> Index:
     return Index([(k, 1) for k in keys], name, unique=True, partial=partial)
+
+
+def _ttl(name: str, key: str) -> Index:
+    """Expire each document at its own ``key`` date (``expireAfterSeconds=0``)."""
+    return Index([(key, 1)], name, ttl_s=0)
 
 
 def _i(name: str, *keys: str) -> Index:
@@ -615,6 +621,19 @@ _SPECS: list[CollectionSpec] = [
         key=("tenant_id", "id"),
         defaults={"min_score": 0.9, "max_drop": 0, "created_at": NOW},
         indexes=(_u("eval_baselines_agent_uq", "tenant_id", "agent_id"),),
+    ),
+    # Uploaded documents and OCR page images, stored in 4 MB chunks; both collections expire together.
+    CollectionSpec(
+        "files",
+        defaults={"created_at": NOW},
+        indexes=(_ttl("files_ttl", "expires_at"),),
+        required=("id", "tenant_id", "name", "content_type", "size", "sha256", "chunks", "expires_at"),
+    ),
+    CollectionSpec(
+        "file_chunks",
+        key=("file_id", "n"),
+        indexes=(_ttl("file_chunks_ttl", "expires_at"),),
+        required=("tenant_id", "file_id", "n", "data", "expires_at"),
     ),
 ]
 

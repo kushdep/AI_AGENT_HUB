@@ -39,6 +39,12 @@ dependencies = [
     "tiktoken>=0.8",
     "pymongo>=4.13",
     "langgraph-checkpoint-mongodb>=0.1",
+    "pypdfium2>=5.15.2",
+    "python-docx>=1.2.0",
+    "openpyxl>=3.1.5",
+    "xlrd>=2.0.2",
+    "pytesseract>=0.3.13",
+    "pillow>=13.0.0",
 ]
 
 [project.optional-dependencies]
@@ -66,6 +72,7 @@ dev = [
     "import-linter>=2.1",
     "types-pyyaml>=6.0",
     "types-jsonschema>=4.26.0.20261006",
+    "types-openpyxl>=3.1.5.20261017",
 ]
 
 [build-system]
@@ -113,7 +120,8 @@ source_modules = [
     "agent_hub.common", "agent_hub.identity", "agent_hub.tenancy", "agent_hub.store",
     "agent_hub.runs", "agent_hub.events", "agent_hub.worker", "agent_hub.graphs",
     "agent_hub.llm", "agent_hub.observability",
-    "agent_hub.context", "agent_hub.registry", "agent_hub.knowledge",
+    "agent_hub.context", "agent_hub.registry", "agent_hub.knowledge", "agent_hub.workflows",
+    "agent_hub.documents",
 ]
 forbidden_modules = ["fastapi", "starlette", "sse_starlette"]
 
@@ -124,7 +132,8 @@ source_modules = [
     "agent_hub.common", "agent_hub.identity", "agent_hub.tenancy", "agent_hub.store",
     "agent_hub.runs", "agent_hub.events", "agent_hub.worker", "agent_hub.graphs",
     "agent_hub.llm", "agent_hub.observability",
-    "agent_hub.context", "agent_hub.registry", "agent_hub.knowledge",
+    "agent_hub.context", "agent_hub.registry", "agent_hub.knowledge", "agent_hub.workflows",
+    "agent_hub.documents",
 ]
 forbidden_modules = ["agent_hub.api"]
 
@@ -165,7 +174,7 @@ type = "forbidden"
 source_modules = [
     "agent_hub.api", "agent_hub.graphs", "agent_hub.runs", "agent_hub.identity", "agent_hub.tenancy",
     "agent_hub.llm", "agent_hub.events", "agent_hub.common", "agent_hub.policy", "agent_hub.tools",
-    "agent_hub.audit", "agent_hub.knowledge",
+    "agent_hub.audit", "agent_hub.knowledge", "agent_hub.workflows", "agent_hub.documents",
 ]
 # agent_hub.approvals and agent_hub.webhooks are namespace packages, which import-linter cannot scan.
 forbidden_modules = ["pymongo", "bson"]

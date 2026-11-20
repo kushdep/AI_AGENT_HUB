@@ -71,6 +71,7 @@ class Settings(BaseSettings):
     internal_port: int = 9000
     uvicorn_workers: int = 1
     max_body_bytes: int = 1_048_576
+    max_upload_bytes: int = 25 * 1_048_576  # multipart workflow invokes (documents)
 
     # Identity, secrets and signing
     identity_verifier: Literal["shared_secret", "jwks"] = "shared_secret"
@@ -91,6 +92,7 @@ class Settings(BaseSettings):
     litellm_admin_key: str | None = None
     model_aliases_path: Path = Path("config/model_aliases.yaml")
     agents_dir: Path = Path("config/agents")
+    workflows_dir: Path = Path("config/workflows")
     llm_key_cache_ttl_s: int = 300
     llm_read_timeout_s: float = 120
     llm_stream_idle_timeout_s: float = 60

@@ -1,0 +1,23 @@
+apiVersion: hub/v1
+kind: Agent
+metadata:
+  name: document-extractor
+  title: Document Extractor
+  description: >
+    LLM identity for document workflows (llm steps): picks requested fields out of extracted document
+    text and transcribes page images with a vision model. Not meant to be chatted with directly.
+  tags: [document, extraction]
+spec:
+  graph: chat
+  model:
+    alias: fast
+    extra_aliases: [default, vision]
+    temperature: 0
+  prompt:
+    system: |
+      You extract structured data from business documents. Use only what the document says.
+      When a requested field is absent, return null. Never guess.
+  limits:
+    max_steps: 4
+    context_tokens: 64000
+    timeout_s: 300

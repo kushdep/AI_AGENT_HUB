@@ -1,0 +1,38 @@
+apiVersion: hub/v1
+kind: Workflow
+metadata:
+  name: hospital-shortlist
+  title: Hospital shortlist
+  description: >
+    Geocode a landmark, then deduplicate the given hospital branch candidates and keep the ones within the
+    radius, nearest first. No LLM; the caller supplies the candidates.
+  tags: [hospital, geo, sample]
+spec:
+  input:
+    type: object
+    required: [landmark, candidates]
+    additionalProperties: false
+    properties:
+      landmark: {type: string, minLength: 3}
+      radius_km: {type: number, exclusiveMinimum: 0, maximum: 100, default: 10}
+      max_results: {type: integer, minimum: 1, maximum: 50, default: 20}
+      candidates:
+        type: array
+        maxItems: 100
+        items: {type: object}
+  steps:
+    - id: landmark
+      tool: geo.geocode
+      args: {query: "${input.landmark}", limit: 1}
+    - id: shortlist
+      tool: hospital.filter_shortlist
+      depends_on: [landmark]
+      args:
+        landmark_label: "${steps.landmark.result.results.0.display_name}"
+        landmark_lat: "${steps.landmark.result.results.0.lat}"
+        landmark_lon: "${steps.landmark.result.results.0.lon}"
+        radius_km: "${input.radius_km}"
+        max_results: "${input.max_results}"
+        candidates: "${input.candidates}"
+  output: "${steps.shortlist.result}"
+  timeout_s: 60

@@ -15,6 +15,10 @@ COPY config/model_aliases.yaml /app/model_aliases.yaml
 RUN TIKTOKEN_CACHE_DIR=/app/tokenizers /app/.venv/bin/python -c 'import yaml,tiktoken; aliases=yaml.safe_load(open("/app/model_aliases.yaml"))["aliases"]; [tiktoken.get_encoding(c.get("tokenizer","cl100k_base")) for c in aliases.values()]'
 
 FROM python:3.12-slim
+# Tesseract OCR for the doc.ocr tool (tool executor); English and Hindi language data.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin \
+    && rm -rf /var/lib/apt/lists/*
 RUN groupadd --gid 10001 hub && useradd --uid 10001 --gid hub --no-create-home --shell /usr/sbin/nologin hub
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv

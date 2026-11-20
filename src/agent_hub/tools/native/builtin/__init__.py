@@ -1,6 +1,7 @@
 """Built-in platform tools. Importing this package registers them."""
 
 from agent_hub.tools.native.builtin import (
+    documents,
     echo,
     firecrawl_tools,
     geo_tools,
@@ -13,6 +14,7 @@ from agent_hub.tools.native.builtin import (
 )
 
 __all__ = [
+    "documents",
     "echo",
     "firecrawl_tools",
     "geo_tools",

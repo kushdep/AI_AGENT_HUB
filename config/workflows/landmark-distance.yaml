@@ -1,0 +1,36 @@
+apiVersion: hub/v1
+kind: Workflow
+metadata:
+  name: landmark-distance
+  title: Landmark distance
+  description: Geocode two places in parallel and return the straight-line distance between them. No LLM.
+  tags: [geo, sample]
+spec:
+  input:
+    type: object
+    required: [from, to]
+    additionalProperties: false
+    properties:
+      from: {type: string, minLength: 3, description: First place or address}
+      to: {type: string, minLength: 3, description: Second place or address}
+      country_codes: {type: string, default: "in", description: Comma-separated ISO country codes}
+  steps:
+    - id: origin
+      tool: geo.geocode
+      args: {query: "${input.from}", country_codes: "${input.country_codes}", limit: 1}
+    - id: destination
+      tool: geo.geocode
+      args: {query: "${input.to}", country_codes: "${input.country_codes}", limit: 1}
+    - id: distance
+      tool: geo.distance_km
+      depends_on: [origin, destination]
+      args:
+        lat1: "${steps.origin.result.results.0.lat}"
+        lon1: "${steps.origin.result.results.0.lon}"
+        lat2: "${steps.destination.result.results.0.lat}"
+        lon2: "${steps.destination.result.results.0.lon}"
+  output:
+    from: "${steps.origin.result.results.0.display_name}"
+    to: "${steps.destination.result.results.0.display_name}"
+    distance_km: "${steps.distance.result.distance_km}"
+  timeout_s: 60

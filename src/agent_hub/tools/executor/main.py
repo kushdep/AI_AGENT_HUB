@@ -160,6 +160,7 @@ async def run_tool_executor(
             terminal_hook=terminal_hook,
             knowledge=knowledge_service,
             extensions=extension_services,
+            files=S.FileStore(db),
         ),
         RunnerConfig(
             executor_id=executor_id,

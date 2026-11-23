@@ -1,11 +1,11 @@
 # Hub model aliases -> LiteLLM model groups (LLD 91 section 6.1).
 aliases:
-  default:   { model: "gpt-4o", tokenizer: o200k_base,                 max_tokens: 4096 }
-  fast:      { model: "gpt-4o-mini", tokenizer: o200k_base,            max_tokens: 2048 }
-  smart:     { model: "claude-sonnet",          max_tokens: 8192 }
-  router:    { model: "gpt-4o-mini", tokenizer: o200k_base,            max_tokens: 512,  temperature: 0 }
-  evaluator: { model: "gpt-4o-mini", tokenizer: o200k_base,            max_tokens: 1024, temperature: 0 }
-  vision:    { model: "gpt-4o", tokenizer: o200k_base,                 max_tokens: 4096, temperature: 0 }
+  default:   { model: "gemini-2.5-flash",                 max_tokens: 4096 }
+  fast:      { model: "gemini-2.5-flash",                 max_tokens: 2048 }
+  smart:     { model: "gemini-2.5-flash",                 max_tokens: 8192 }
+  router:    { model: "gemini-2.5-flash",                 max_tokens: 512,  temperature: 0 }
+  evaluator: { model: "gemini-2.5-flash",                 max_tokens: 1024, temperature: 0 }
+  vision:    { model: "gemini-2.5-flash",                 max_tokens: 4096, temperature: 0 }
   embedding: { model: "text-embedding-3-small", kind: embedding }
 
   embed:     { model: "text-embedding-3-small", kind: embedding }

@@ -4,9 +4,19 @@ import hashlib
 import json
 from typing import Any
 
+from bson import ObjectId
+
+
+def _json_default(value: Any) -> Any:
+    if isinstance(value, ObjectId):
+        raise TypeError("ObjectId must not leave the store layer")
+    return str(value)
+
 
 def canonical_json(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=_json_default
+    )
 
 
 def sha256_hex(value: str | bytes) -> str:

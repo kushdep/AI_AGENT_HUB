@@ -177,7 +177,7 @@ Deviations from §4 and known gaps:
 ## Appendix A — Target data model (MongoDB)
 
 Conventions for every diagram:
-- `id` is stored as `_id` and keeps today's prefixed ULIDs (`run_…`, `tcl_…`). Composite keys become string ids such as `"<agent_id>:<version>"`.
+- `_id` is an ObjectId; `id` is the public id with a unique index (`<collection>_id_uq`); composite keys use `<collection>_key_uq`. Prefixed ULIDs (`run_…`, `tcl_…`) remain the public identity. See [objectid-migration-plan.md](objectid-migration-plan.md) and D-055.
 - Every collection except `tenants` carries `tenant_id`, and repositories reach it only through `TenantCollection` (the RLS replacement). Uniqueness that is per-tenant today becomes a compound unique index that starts with `tenant_id`.
 - `tenant_id = null` on `agents`, `agent_versions` and `tool_specs` means a platform-owned record, as today.
 - `FK` marks a reference checked in code inside the same transaction. MongoDB doesn't enforce references.

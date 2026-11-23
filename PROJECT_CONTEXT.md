@@ -110,7 +110,7 @@ Eleven platform specs live in [config/agents](config/agents): `general-assistant
 | Models, usage, and budgets | [llm/client.py](src/agent_hub/llm/client.py), [llm/budget.py](src/agent_hub/llm/budget.py) |
 | Documents, vectors, SQL, and citations | [knowledge](src/agent_hub/knowledge), [store/knowledge.py](src/agent_hub/store/knowledge.py) |
 | Memory, prompts, triggers, partners, sandbox | [extensions.py](src/agent_hub/extensions.py), [api/protocol_gateway.py](src/agent_hub/api/protocol_gateway.py) |
-| Persistence and schema evolution | [store/schema.py](src/agent_hub/store/schema.py), [store/db.py](src/agent_hub/store/db.py), [store/migrate.py](src/agent_hub/store/migrate.py) |
+| Persistence and schema evolution | [store/schema.py](src/agent_hub/store/schema.py), [store/db.py](src/agent_hub/store/db.py), [store/migrate.py](src/agent_hub/store/migrate.py); ObjectId `_id` + natural-key indexes (D-055, [objectid-migration-plan.md](docs/implementation/objectid-migration-plan.md)) |
 | Replay evaluation, operations, deployment | [evaluation](src/agent_hub/evaluation), [operations](src/agent_hub/operations), [deploy/k8s](deploy/k8s) |
 | Embed client and widget | [sdk/src/client.ts](sdk/src/client.ts), [sdk/src/widget.ts](sdk/src/widget.ts) |
 

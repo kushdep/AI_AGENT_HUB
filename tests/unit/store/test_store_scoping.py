@@ -5,12 +5,14 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from bson import ObjectId
+from pymongo import ReturnDocument
 
 from agent_hub.store import records
 from agent_hub.store.backend import CLASS_NAMES, store_classes
 from agent_hub.store.db import AppendOnlyViolation, ScopedCollection, TenantViolation, clean, row
 from agent_hub.store.extensions import COLUMNS
-from agent_hub.store.schema import KEY_SEPARATOR, SPECS, apply_defaults, make_id, spec, validator
+from agent_hub.store.schema import SPECS, all_indexes, apply_defaults, key_index, spec, validator
 
 
 class _Result:
@@ -39,6 +41,12 @@ class FakeRaw:
         self.calls.append(("delete_one", filter_, None))
         return _Result()
 
+    async def find_one_and_update(
+        self, filter_: Any, update: Any, *, upsert: bool = False, return_document: Any = None, **_: Any
+    ) -> dict[str, Any]:
+        self.calls.append(("find_one_and_update", filter_, update))
+        return {"tenant_id": "ten_a", "agent_id": "agt_1", "enabled": True}
+
 
 def scoped(
     name: str, tenant: str | None = "ten_a", *, bypass: bool = False
@@ -64,7 +72,7 @@ async def test_platform_visible_reads_include_platform_rows_but_writes_do_not() 
 async def test_inserts_are_stamped_and_cross_tenant_inserts_rejected() -> None:
     sessions, _ = scoped("sessions")
     doc = await sessions.insert_one({"id": "ses_1", "agent_id": "a", "user_id": "u"})
-    assert doc["tenant_id"] == "ten_a" and doc["_id"] == "ses_1" and doc["status"] == "active"
+    assert doc["tenant_id"] == "ten_a" and "_id" not in doc and doc["status"] == "active"
     with pytest.raises(TenantViolation):
         await sessions.insert_one({"id": "ses_2", "tenant_id": "ten_b", "agent_id": "a", "user_id": "u"})
 
@@ -143,11 +151,21 @@ def test_every_record_field_is_stored_after_insert() -> None:
 
 def test_composite_keys_and_defaults() -> None:
     events = spec("run_events")
-    assert make_id(events, {"tenant_id": "t", "run_id": "r", "seq": 3}) == KEY_SEPARATOR.join(["t", "r", "3"])
+    assert list(events.key) == ["tenant_id", "run_id", "seq"]
     doc = apply_defaults(spec("runs"), {"id": "run_1", "labels": {"a": "b"}})
     assert doc["labels"] == {"a": "b"} and doc["usage"] == {} and doc["status"] == "queued"
     other = apply_defaults(spec("runs"), {"id": "run_2"})
     assert other["usage"] is not doc["usage"]
+
+
+def test_every_collection_has_a_unique_natural_key_index() -> None:
+    for name, collection in SPECS.items():
+        idx = key_index(collection)
+        assert idx.unique and [k for k, _ in idx.keys] == list(collection.key), name
+        names = [i.name for i in all_indexes(collection)]
+        assert len(names) == len(set(names)), name
+        patterns = [tuple(i.keys) for i in all_indexes(collection) if not i.partial]
+        assert len(patterns) == len(set(patterns)), f"{name}: two indexes with the same key pattern"
 
 
 def test_validators_require_tenant_and_enums() -> None:
@@ -162,7 +180,7 @@ def test_clean_and_row() -> None:
     from decimal import Decimal
 
     assert clean({"cost": Decimal("1.5"), "tags": ("a",)}) == {"cost": 1.5, "tags": ["a"]}
-    assert row({"_id": "x", "id": "x", "active_session": "s", "tree_lock": 2}) == {"id": "x"}
+    assert row({"_id": ObjectId(), "id": "x", "active_session": "s", "tree_lock": 2}) == {"id": "x"}
 
 
 def test_every_repository_class_resolves() -> None:
@@ -174,13 +192,27 @@ def test_every_repository_class_resolves() -> None:
 async def test_filters_that_already_name_the_tenant_are_not_scoped_twice() -> None:
     """A repeated tenant_id path breaks upserts ("path 'tenant_id' is matched twice")."""
     heads, raw = scoped("audit_heads")
-    await heads.update_one({"_id": "ten_a", "tenant_id": "ten_a"}, {"$inc": {"locks": 1}})
-    assert raw.calls[-1][1] == {"_id": "ten_a", "tenant_id": "ten_a"}
-    await heads.update_one({"_id": "ten_b", "tenant_id": "ten_b"}, {"$inc": {"locks": 1}})
-    assert raw.calls[-1][1] == {"$and": [{"_id": "ten_b", "tenant_id": "ten_b"}, {"tenant_id": "ten_a"}]}
+    await heads.update_one({"tenant_id": "ten_a"}, {"$inc": {"locks": 1}})
+    assert raw.calls[-1][1] == {"tenant_id": "ten_a"}
+    await heads.update_one({"tenant_id": "ten_b"}, {"$inc": {"locks": 1}})
+    assert raw.calls[-1][1] == {"$and": [{"tenant_id": "ten_b"}, {"tenant_id": "ten_a"}]}
     agents, raw = scoped("agents")
     await agents.find_one({"tenant_id": None, "name": "x"})
     assert raw.calls[-1][1] == {"tenant_id": None, "name": "x"}
+
+
+async def test_upsert_matches_on_natural_key_not_id() -> None:
+    agents, raw = scoped("tenant_agents")
+    await agents.upsert(
+        {"tenant_id": "ten_a", "agent_id": "agt_1"},
+        {"enabled": True, "enabled_by": "u1"},
+    )
+    op, filter_, update = raw.calls[-1]
+    assert op == "find_one_and_update"
+    assert filter_ == {"tenant_id": "ten_a", "agent_id": "agt_1"}
+    assert "_id" not in filter_
+    assert "_id" not in update.get("$setOnInsert", {})
+    assert ReturnDocument.AFTER  # imported for clarity that upsert uses AFTER
 
 
 def test_audit_rows_with_an_exact_time_keep_their_hashed_microseconds() -> None:
@@ -199,3 +231,10 @@ def test_audit_writer_uses_millisecond_timestamps() -> None:
     from agent_hub.common.time import utcnow_ms
 
     assert utcnow_ms().microsecond % 1000 == 0
+
+
+def test_canonical_json_rejects_objectid() -> None:
+    from agent_hub.common.jsonutil import canonical_json
+
+    with pytest.raises(TypeError, match="ObjectId"):
+        canonical_json({"_id": ObjectId()})

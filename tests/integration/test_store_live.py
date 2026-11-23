@@ -173,6 +173,7 @@ async def test_run_tree_with_real_manager(db: MongoDatabase, redis: Any) -> None
 
 async def test_audit_chain_under_concurrency(db: MongoDatabase) -> None:
     writer = AuditWriter(db.tenant_session)
+    n = 50
     events = [
         AuditEvent(
             action="test.event",
@@ -181,14 +182,35 @@ async def test_audit_chain_under_concurrency(db: MongoDatabase) -> None:
             target_id=str(i),
             outcome="success",
         )
-        for i in range(40)
+        for i in range(n)
     ]
     await asyncio.gather(*(writer.emit(TENANT, e) for e in events))
     check = await verify_tenant(store_classes(db).AuditStore(db), TENANT)
-    assert check.ok and check.checked == 40 and check.last_seq == 40
+    assert check.ok and check.checked == n and check.last_seq == n
     async with db.tenant_session(TENANT) as tx:
         with pytest.raises(AppendOnlyViolation):
             await tx.coll("audit_log").update_one({"seq": 1}, {"$set": {"action": "forged"}})
+
+
+async def test_audit_chain_first_insert_race_for_new_tenant(db: MongoDatabase) -> None:
+    """50 writers on a brand-new tenant: audit_heads_key_uq must stop a forked chain."""
+    tenant = new_id("ten")
+    writer = AuditWriter(db.tenant_session)
+    n = 50
+    events = [
+        AuditEvent(
+            action="test.event",
+            actor=AuditActor(type="user", id=f"u{i}"),
+            target_type="t",
+            target_id=str(i),
+            outcome="success",
+        )
+        for i in range(n)
+    ]
+    await asyncio.gather(*(writer.emit(tenant, e) for e in events))
+    check = await verify_tenant(store_classes(db).AuditStore(db), tenant)
+    assert check.ok and check.checked == n and check.last_seq == n
+    assert await db.platform_db["audit_heads"].count_documents({"tenant_id": tenant}) == 1
 
 
 async def test_approval_resolution_wakes_run_in_one_transaction(db: MongoDatabase) -> None:
@@ -361,3 +383,172 @@ async def test_file_store_chunks_ttl_and_isolation(db: MongoDatabase) -> None:
     assert await files.delete(TENANT, stored.id)
     assert await files.read(TENANT, stored.id) is None
     assert await db.platform_db["file_chunks"].count_documents({"file_id": stored.id}) == 0
+
+
+async def test_natural_keys_are_unique(db: MongoDatabase) -> None:
+    from pymongo.errors import DuplicateKeyError
+
+    now = utcnow()
+    cases = [
+        (
+            "run_events",
+            {"tenant_id": TENANT, "run_id": "run_x", "seq": 1, "type": "x", "payload": {}, "ts": now},
+            "run_events_key_uq",
+        ),
+        (
+            "audit_log",
+            {
+                "id": new_id("aud"),
+                "tenant_id": TENANT,
+                "seq": 1,
+                "action": "a",
+                "actor": {"type": "user", "id": "u"},
+                "target_type": "t",
+                "target_id": "1",
+                "outcome": "success",
+                "hash": b"\x00" * 32,
+                "prev_hash": b"\x00" * 32,
+                "occurred_at": now,
+            },
+            "audit_log_key_uq",
+        ),
+        (
+            "agent_versions",
+            {
+                "agent_id": "agt_x",
+                "version": 1,
+                "spec": {},
+                "spec_hash": "h",
+                "created_by": "test",
+                "created_at": now,
+            },
+            "agent_versions_key_uq",
+        ),
+        (
+            "tenant_settings",
+            {"tenant_id": TENANT, "settings": {}, "version": 1, "updated_by": "t", "updated_at": now},
+            "tenant_settings_key_uq",
+        ),
+    ]
+    for name, base, index_name in cases:
+        a = {**base, "_id": f"string-id-a-{name}"}
+        b = {**base, "_id": f"string-id-b-{name}"}
+        await db.db[name].insert_one(a)
+        with pytest.raises(DuplicateKeyError, match=index_name):
+            await db.db[name].insert_one(b)
+
+
+async def test_run_events_dedupe_on_natural_key(db: MongoDatabase) -> None:
+    from agent_hub.store.records import EventRecord
+
+    S = store_classes(db)
+    run = await S.RunStore(db).insert(run_values())
+    event = EventRecord(
+        tenant_id=TENANT, run_id=run.id, seq=1, type="step", ts=utcnow(), payload={"n": 1}
+    )
+    await S.EventStore(db).insert_many([event])
+    await S.EventStore(db).insert_many([event])  # ON CONFLICT DO NOTHING via unique key
+    assert await db.db["run_events"].count_documents({"run_id": run.id, "seq": 1}) == 1
+
+
+async def test_new_documents_get_objectid(db: MongoDatabase) -> None:
+    from bson import ObjectId
+
+    from agent_hub.store.records import EventRecord
+
+    S = store_classes(db)
+    await S.TenantStore(db).create(external_ref="ext-" + secrets.token_hex(4), name="T")
+    session = await S.SessionStore(db).create(
+        tenant_id=TENANT, agent_id=AGENT, user_id="u1", title=None, metadata={}
+    )
+    run = await S.RunStore(db).insert(run_values(session_id=session.id))
+    await S.EventStore(db).insert_many(
+        [EventRecord(tenant_id=TENANT, run_id=run.id, seq=1, type="step", ts=utcnow(), payload={})]
+    )
+    writer = AuditWriter(db.tenant_session)
+    await writer.emit(
+        TENANT,
+        AuditEvent(
+            action="test.event",
+            actor=AuditActor(type="user", id="u1"),
+            target_type="t",
+            target_id="1",
+            outcome="success",
+        ),
+    )
+    for name in ("tenants", "sessions", "runs", "run_events", "audit_log", "audit_heads"):
+        doc = await db.db[name].find_one()
+        assert doc is not None, name
+        assert isinstance(doc["_id"], ObjectId), name
+
+
+async def test_legacy_string_ids_still_work(db: MongoDatabase) -> None:
+    """Phase 2/3: reads and updates on old string ``_id`` rows keep working."""
+    from agent_hub.operations.migrate_ids import _old_make_id
+    from agent_hub.store.schema import SPECS, apply_defaults
+
+    run_id = new_id("run")
+    values = apply_defaults(SPECS["runs"], run_values(id=run_id))
+    values["_id"] = _old_make_id(SPECS["runs"].key, values)
+    await db.db["runs"].insert_one(values)
+    S = store_classes(db)
+    got = await S.RunStore(db).get(TENANT, run_id)
+    assert got is not None and got.id == run_id
+    updated = await S.RunStore(db).update_fields(TENANT, run_id, {"status": "cancelled"})
+    assert updated is not None and updated.status == "cancelled"
+
+
+async def test_migrate_ids_rewrites_string_ids(db: MongoDatabase) -> None:
+    from bson import ObjectId
+    from agent_hub.operations.migrate_ids import _old_make_id, migrate_ids
+    from agent_hub.store.schema import SPECS, apply_defaults
+
+    now = utcnow()
+    # Seed a few collections the old way (string _id).
+    run_doc = apply_defaults(SPECS["runs"], run_values())
+    run_doc["_id"] = _old_make_id(SPECS["runs"].key, run_doc)
+    await db.db["runs"].insert_one(run_doc)
+
+    event = {
+        "tenant_id": TENANT,
+        "run_id": run_doc["id"],
+        "seq": 1,
+        "type": "step",
+        "payload": {},
+        "ts": now,
+    }
+    event["_id"] = _old_make_id(SPECS["run_events"].key, event)
+    await db.db["run_events"].insert_one(event)
+
+    settings = {"tenant_id": TENANT, "settings": {"a": 1}, "version": 1, "updated_by": "t", "updated_at": now}
+    settings["_id"] = _old_make_id(SPECS["tenant_settings"].key, settings)
+    await db.db["tenant_settings"].insert_one(settings)
+
+    agent_ver = {
+        "agent_id": "agt_legacy",
+        "version": 1,
+        "spec": {},
+        "spec_hash": "h",
+        "created_by": "test",
+        "created_at": now,
+    }
+    agent_ver["_id"] = _old_make_id(SPECS["agent_versions"].key, agent_ver)
+    await db.db["agent_versions"].insert_one(agent_ver)
+
+    changes = await migrate_ids(
+        db, collections=["runs", "run_events", "tenant_settings", "agent_versions"], keep_old=True
+    )
+    assert any("copied" in c for c in changes)
+    for name in ("runs", "run_events", "tenant_settings", "agent_versions"):
+        assert await db.db[name].count_documents({"_id": {"$type": "string"}}) == 0
+        doc = await db.db[name].find_one()
+        assert doc is not None and isinstance(doc["_id"], ObjectId)
+
+    # Resumable: second run is a no-op.
+    again = await migrate_ids(
+        db, collections=["runs", "run_events", "tenant_settings", "agent_versions"], keep_old=True
+    )
+    assert all("skipped" in c for c in again)
+
+    got = await store_classes(db).RunStore(db).get(TENANT, run_doc["id"])
+    assert got is not None and got.id == run_doc["id"]

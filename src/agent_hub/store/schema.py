@@ -1,7 +1,7 @@
 """Collection catalogue: keys, defaults, isolation mode, indexes and validators.
 
-One collection per entity. ``key`` lists the fields of the natural key; ``_id`` is the
-plain ``id`` when the key is ``["id"]`` and a joined string otherwise, so primary-key uniqueness is kept.
+One collection per entity. ``key`` lists the fields of the natural key; ``_id`` is a
+server-assigned ObjectId; natural-key uniqueness comes from ``key_index()``.
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ from typing import Any
 from agent_hub.common.time import utcnow
 
 NOW = object()  # default marker: current UTC time at insert
-KEY_SEPARATOR = "\x1f"
 
 
 @dataclass(frozen=True)
@@ -215,7 +214,6 @@ _SPECS: list[CollectionSpec] = [
         "run_events",
         key=("tenant_id", "run_id", "seq"),
         defaults={"ts": NOW},
-        indexes=(_i("run_events_run_idx", "tenant_id", "run_id", "seq"),),
         required=("tenant_id", "run_id", "seq", "type", "payload"),
     ),
     CollectionSpec(
@@ -647,10 +645,15 @@ def spec(name: str) -> CollectionSpec:
         raise ValueError(f"Unknown collection {name!r}") from None
 
 
-def make_id(collection: CollectionSpec, doc: dict[str, Any]) -> str:
+def key_index(collection: CollectionSpec) -> Index:
+    """Unique index on the natural key, so uniqueness no longer depends on the shape of ``_id``."""
     if collection.key == ("id",):
-        return str(doc["id"])
-    return KEY_SEPARATOR.join("" if doc.get(k) is None else str(doc[k]) for k in collection.key)
+        return _u(f"{collection.name}_id_uq", "id")
+    return _u(f"{collection.name}_key_uq", *collection.key)
+
+
+def all_indexes(collection: CollectionSpec) -> tuple[Index, ...]:
+    return (key_index(collection), *collection.indexes)
 
 
 def apply_defaults(

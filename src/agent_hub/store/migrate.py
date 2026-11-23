@@ -12,11 +12,12 @@ from pymongo.errors import OperationFailure
 
 from agent_hub.common.time import utcnow
 from agent_hub.store.db import MongoDatabase
-from agent_hub.store.schema import SPECS, validator
+from agent_hub.store.schema import SPECS, CollectionSpec, all_indexes, validator
 
-SCHEMA_VERSION = "m001_initial"
+SCHEMA_VERSION = "m002_key_indexes"
 MIGRATIONS = "_migrations"
 EVENT_TTL_COLLECTIONS = {"run_events": "ts", "webhook_deliveries": "created_at"}
+RETIRED_INDEXES = {"run_events": ["run_events_run_idx"]}
 
 # Database roles (Postgres GRANTs + the append-only/immutable triggers). Append-only collections get
 # find+insert only, so even a bug that bypasses ScopedCollection cannot rewrite the audit chain.
@@ -34,52 +35,97 @@ def role_privileges(database: str) -> list[dict[str, Any]]:
     return privileges
 
 
+async def drop_retired_indexes(db: MongoDatabase) -> list[str]:
+    changes: list[str] = []
+    existing = set(await db.platform_db.list_collection_names())
+    for name, retired in RETIRED_INDEXES.items():
+        if name not in existing:
+            continue
+        present = {i["name"] for i in await (await db.platform_db[name].list_indexes()).to_list()}
+        for index in retired:
+            if index in present:
+                await db.platform_db[name].drop_index(index)
+                changes.append(f"drop index {name}.{index}")
+    return changes
+
+
+async def assert_no_duplicate_keys(database: Any, name: str, key: tuple[str, ...]) -> None:
+    pipeline = [
+        {"$group": {"_id": {k: f"${k}" for k in key}, "n": {"$sum": 1}}},
+        {"$match": {"n": {"$gt": 1}}},
+        {"$limit": 5},
+    ]
+    dupes = await (await database[name].aggregate(pipeline, allowDiskUse=True)).to_list()
+    if dupes:
+        raise RuntimeError(f"{name}: duplicate natural keys {dupes}; fix data before migrating")
+
+
+async def ensure_collection(
+    database: Any,
+    name: str,
+    collection: CollectionSpec,
+    *,
+    target: str | None = None,
+    existing: set[str] | None = None,
+) -> list[str]:
+    """Create/refresh one collection's validator and indexes; ``target`` lets migrate-ids build ``<name>__new``."""
+    changes: list[str] = []
+    coll_name = target or name
+    known = existing if existing is not None else set(await database.list_collection_names())
+    rules = validator(collection)
+    options: dict[str, Any] = {"validationLevel": "strict", "validationAction": "error"} if rules else {}
+    if coll_name not in known:
+        await database.create_collection(
+            coll_name, validator=rules, **options
+        ) if rules else await database.create_collection(coll_name)
+        changes.append(f"collection {coll_name}")
+    elif rules:
+        await database.command("collMod", coll_name, validator=rules, **options)
+    indexes = {i["name"] for i in await (await database[coll_name].list_indexes()).to_list()}
+    for index in all_indexes(collection):
+        if index.name in indexes:
+            continue
+        if index.name.endswith(("_key_uq", "_id_uq")):
+            await assert_no_duplicate_keys(database, coll_name, tuple(k for k, _ in index.keys))
+        kwargs: dict[str, Any] = {"name": index.name, "unique": index.unique}
+        if index.partial:
+            kwargs["partialFilterExpression"] = index.partial
+        if index.ttl_s is not None:
+            kwargs["expireAfterSeconds"] = index.ttl_s
+        await database[coll_name].create_index(index.keys, **kwargs)
+        changes.append(f"index {coll_name}.{index.name}")
+    return changes
+
+
 async def ensure_collections(db: MongoDatabase) -> list[str]:
     changes: list[str] = []
     database = db.platform_db
     existing = set(await database.list_collection_names())
     for name, collection in SPECS.items():
-        rules = validator(collection)
-        options: dict[str, Any] = {"validationLevel": "strict", "validationAction": "error"} if rules else {}
-        if name not in existing:
-            await database.create_collection(
-                name, validator=rules, **options
-            ) if rules else await database.create_collection(name)
-            changes.append(f"collection {name}")
-        elif rules:
-            await database.command("collMod", name, validator=rules, **options)
-        indexes = {i["name"] for i in await (await database[name].list_indexes()).to_list()}
-        for index in collection.indexes:
-            if index.name in indexes:
-                continue
-            kwargs: dict[str, Any] = {"name": index.name, "unique": index.unique}
-            if index.partial:
-                kwargs["partialFilterExpression"] = index.partial
-            if index.ttl_s is not None:
-                kwargs["expireAfterSeconds"] = index.ttl_s
-            await database[name].create_index(index.keys, **kwargs)
-            changes.append(f"index {name}.{index.name}")
+        changes += await ensure_collection(database, name, collection, existing=existing)
+        existing.add(name)
     return changes
 
 
-async def ensure_ttl(db: MongoDatabase, days: int | None) -> list[str]:
+async def ensure_ttl(db: MongoDatabase, days: int | None, *, target_suffix: str = "") -> list[str]:
     """Optional retention for high-volume collections (replaces dropping monthly partitions)."""
     if not days:
         return []
     changes = []
     for name, field in EVENT_TTL_COLLECTIONS.items():
+        coll_name = f"{name}{target_suffix}" if target_suffix else name
         index = f"{name}_ttl"
-        current = {i["name"]: i for i in await (await db.platform_db[name].list_indexes()).to_list()}
+        current = {i["name"]: i for i in await (await db.platform_db[coll_name].list_indexes()).to_list()}
         seconds = int(days) * 86400
         if index in current:
             if current[index].get("expireAfterSeconds") != seconds:
                 await db.platform_db.command(
-                    "collMod", name, index={"name": index, "expireAfterSeconds": seconds}
+                    "collMod", coll_name, index={"name": index, "expireAfterSeconds": seconds}
                 )
-                changes.append(f"ttl {name} -> {days}d")
+                changes.append(f"ttl {coll_name} -> {days}d")
             continue
-        await db.platform_db[name].create_index([(field, 1)], name=index, expireAfterSeconds=seconds)
-        changes.append(f"ttl {name} {days}d")
+        await db.platform_db[coll_name].create_index([(field, 1)], name=index, expireAfterSeconds=seconds)
+        changes.append(f"ttl {coll_name} {days}d")
     return changes
 
 
@@ -117,7 +163,8 @@ async def ensure_roles(db: MongoDatabase, users: dict[str, str] | None = None) -
 async def migrate(
     db: MongoDatabase, *, event_ttl_days: int | None = None, users: dict[str, str] | None = None
 ) -> list[str]:
-    changes = await ensure_collections(db)
+    changes = await drop_retired_indexes(db)
+    changes += await ensure_collections(db)
     changes += await ensure_ttl(db, event_ttl_days)
     changes += await ensure_roles(db, users)
     await db.platform_db[MIGRATIONS].update_one(

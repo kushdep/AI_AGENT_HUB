@@ -1,22 +1,12 @@
 # R0 topology (LLD 92). Start LiteLLM first, or run `make network` to create litellm_default.
 name: agent-hub
 
-x-hub-secrets: &hub-secrets
-  - hub_mongo_url
-  - hub_mongo_platform_url
-  - hub_kek
-  - hub_cursor_signing_key
-  - hub_grant_signing_key
-  - hub_gateway_token_hashes
-  - hub_litellm_admin_key
-
 x-hub: &hub
   image: ${HUB_IMAGE:-agent-hub:dev}
   env_file: [.env]
   restart: unless-stopped
   depends_on:
     hub-migrate: { condition: service_completed_successfully }
-  secrets: *hub-secrets
   healthcheck:
     test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9000/healthz')"]
     interval: 10s
@@ -33,18 +23,7 @@ services:
     image: ${HUB_IMAGE:-agent-hub:dev}
     build: { context: ., args: { HUB_EXTRAS: "${HUB_EXTRAS:-}" } }
     env_file: [.env]
-    environment:
-      HUB_MONGO_MIGRATE_URL_FILE: /run/secrets/hub_mongo_migrate_url
     command: ["agent-hub", "migrate"]
-    secrets:
-      - hub_mongo_migrate_url
-      - hub_mongo_url
-      - hub_mongo_platform_url
-      - hub_kek
-      - hub_cursor_signing_key
-      - hub_grant_signing_key
-      - hub_gateway_token_hashes
-      - hub_litellm_admin_key
     networks: [hub]
     depends_on:
       mongo: { condition: service_healthy }
@@ -71,14 +50,13 @@ services:
     command: ["agent-hub", "tool-executor"]
     environment:
       OTEL_SERVICE_NAME: agent-hub-tool-executor
-      HUB_MONGO_EXECUTOR_URL_FILE: /run/secrets/hub_mongo_executor_url
-      # The executor gets only its own database user; blank the inherited .env pointers it does not mount.
-      HUB_MONGO_URL_FILE: ""
-      HUB_MONGO_PLATFORM_URL_FILE: ""
-      HUB_CURSOR_SIGNING_KEY_FILE: ""
-      HUB_GATEWAY_TOKEN_HASHES_FILE: ""
-      HUB_LITELLM_ADMIN_KEY_FILE: ""
-    secrets: [hub_mongo_executor_url, hub_kek, hub_grant_signing_key]
+      # Executor only needs its own Mongo URL; clear the broader DB URLs from .env.
+      HUB_MONGO_URL: ""
+      HUB_MONGO_PLATFORM_URL: ""
+      HUB_MONGO_MIGRATE_URL: ""
+      HUB_CURSOR_SIGNING_KEY: ""
+      HUB_GATEWAY_TOKEN_HASHES: ""
+      HUB_LITELLM_ADMIN_KEY: ""
     networks: [hub, egress, litellm_default]
 
   hub-knowledge-worker:
@@ -167,15 +145,4 @@ networks:
   sandbox: { name: "${HUB_SANDBOX_NETWORK:-agent_hub_sandbox}" }
 
 volumes: { mongo_data: {}, mongo_config: {}, redis_data: {} }
-
-secrets:
-  hub_mongo_url: { file: ./secrets/hub_mongo_url }
-  hub_mongo_platform_url: { file: ./secrets/hub_mongo_platform_url }
-  hub_mongo_executor_url: { file: ./secrets/hub_mongo_executor_url }
-  hub_mongo_migrate_url: { file: ./secrets/hub_mongo_migrate_url }
-  hub_kek: { file: ./secrets/hub_kek }
-  hub_cursor_signing_key: { file: ./secrets/hub_cursor_signing_key }
-  hub_grant_signing_key: { file: ./secrets/hub_grant_signing_key }
-  hub_gateway_token_hashes: { file: ./secrets/hub_gateway_token_hashes }
-  hub_litellm_admin_key: { file: ./secrets/hub_litellm_admin_key }
 

@@ -212,6 +212,44 @@ def migrate(
     asyncio.run(_post_migrate(skip_agents))
 
 
+@app.command("migrate-ids")
+def migrate_ids_cmd(
+    collections: list[str] | None = typer.Option(None, help="Only these collections (default: all)."),
+    keep_old: bool = typer.Option(True, help="Keep <name>__old until sign-off."),
+    drop_old: bool = typer.Option(False, "--drop-old", help="Drop <name>__old collections and exit."),
+    batch: int = typer.Option(1000, help="Insert batch size."),
+) -> None:
+    """Copy each collection so every document gets an ObjectId _id. Writers must be stopped."""
+    settings = get_settings()
+    settings.require("migrate")
+    asyncio.run(_mongo_migrate_ids(collections, keep_old, drop_old, batch))
+
+
+async def _mongo_migrate_ids(
+    collections: list[str] | None, keep_old: bool, drop_old: bool, batch: int
+) -> None:
+    from agent_hub.operations.migrate_ids import drop_old_collections, migrate_ids
+
+    settings = get_settings()
+    db = open_database(settings, "migrate", pool_size=2)
+    try:
+        if drop_old:
+            for change in await drop_old_collections(db, collections=collections):
+                typer.echo(f"mongo: {change}")
+            return
+        for change in await migrate_ids(
+            db,
+            collections=collections,
+            keep_old=keep_old,
+            batch=batch,
+            event_ttl_days=settings.mongo_event_ttl_days,
+        ):
+            typer.echo(f"mongo: {change}")
+    finally:
+        await db.close()
+    typer.echo("mongo: objectid migration done")
+
+
 async def _mongo_migrate() -> None:
     from agent_hub.store.migrate import migrate as apply_schema
 

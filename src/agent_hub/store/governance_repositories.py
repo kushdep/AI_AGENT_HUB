@@ -179,7 +179,7 @@ class AuditStore:
     @staticmethod
     async def lock_head(conn: MongoTx, tenant_id: str) -> tuple[int, bytes]:
         head = await conn.coll("audit_heads").find_one_and_update(
-            {"_id": tenant_id, "tenant_id": tenant_id},
+            {"tenant_id": tenant_id},
             {"$inc": {"locks": 1}, "$setOnInsert": {"seq": 0, "hash": GENESIS}},
             upsert=True,
         )

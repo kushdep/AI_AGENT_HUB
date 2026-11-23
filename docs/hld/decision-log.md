@@ -276,3 +276,9 @@ Each entry records what was decided, the options considered, why, and the conseq
 ## D-047 Deployment progression
 - **Decision:** Compose remains the local and initial production topology. Helm/KEDA and production verification belong to R4.
 - **Basis:** R2–R4 implementation request; proposals P1–P10 in the implementation plan. Product targets and external certifications remain open until measured.
+
+## D-055 ObjectId `_id`, natural keys via unique indexes
+- **Options:** keep natural-key string `_id` (pre-Mongo convention); ObjectId `_id` with unique indexes on `spec.key`; hybrid.
+- **Decision:** New documents use a server-assigned **ObjectId** `_id`. Natural-key uniqueness is enforced by `key_index()` (`*_id_uq` / `*_key_uq`). Public ids (`agt_…`, `run_…`) stay in the `id` field (or composite key fields). Upserts and maintenance match on key fields, not `_id`. Existing string `_id`s are rewritten with `agent-hub migrate-ids` (see [objectid-migration-plan.md](../implementation/objectid-migration-plan.md)).
+- **Rationale:** Aligns with usual Mongo practice while keeping find-or-create semantics through indexes; repositories never expose `_id`.
+- **Consequences:** Phase 0–2 code changes ship independently of the data rewrite; writers must stop for `migrate-ids`; `kb_chunks` vector indexes are recreated after rename.

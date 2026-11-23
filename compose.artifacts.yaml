@@ -1,29 +1,20 @@
 # Optional override: enable document-service artifacts (LLD 92 section 6a).
 # Usage: docker compose -f compose.yaml -f compose.artifacts.yaml up
+# Requires HUB_DOC_SERVICE_API_KEY (and related settings) in .env.
 
 services:
   hub-tool-executor:
     networks: [hub, egress, litellm_default, doc_service]
-    secrets: [hub_doc_service_api_key]
     environment:
       HUB_ARTIFACTS_ENABLED: "true"
-      HUB_DOC_SERVICE_API_KEY_FILE: /run/secrets/hub_doc_service_api_key
 
   hub-api:
     networks: [hub, edge, litellm_default, doc_service]
-    secrets: [hub_doc_service_api_key]
     environment:
       HUB_ARTIFACTS_ENABLED: "true"
-      HUB_DOC_SERVICE_API_KEY_FILE: /run/secrets/hub_doc_service_api_key
 
   hub-knowledge-worker:
     networks: [hub, litellm_default, doc_service]
-    secrets: [hub_doc_service_api_key]
-    environment:
-      HUB_DOC_SERVICE_API_KEY_FILE: /run/secrets/hub_doc_service_api_key
 
 networks:
   doc_service: { name: "${HUB_DOC_SERVICE_NETWORK:-doc_service_default}", external: true }
-
-secrets:
-  hub_doc_service_api_key: { file: ./secrets/hub_doc_service_api_key }

@@ -116,11 +116,10 @@ class SettingsStore:
             await self._db.platform()
             .coll("tenant_settings")
             .find_one_and_update(
-                {"_id": tenant_id},
+                {"tenant_id": tenant_id},
                 {
                     "$set": {"settings": settings, "updated_by": actor},
                     "$inc": {"version": 1},
-                    "$setOnInsert": {"tenant_id": tenant_id},
                 },
                 upsert=True,
             )

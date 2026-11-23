@@ -28,13 +28,13 @@ from pymongo import ASCENDING, AsyncMongoClient, ReturnDocument
 from pymongo.asynchronous.client_session import AsyncClientSession
 from pymongo.asynchronous.collection import AsyncCollection
 from pymongo.asynchronous.database import AsyncDatabase
-from pymongo.errors import PyMongoError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 from pymongo.read_concern import ReadConcern
 from pymongo.write_concern import WriteConcern
 
 from agent_hub.common.errors import DependencyUnavailable
 from agent_hub.common.time import utcnow
-from agent_hub.store.schema import CollectionSpec, apply_defaults, make_id, spec
+from agent_hub.store.schema import CollectionSpec, apply_defaults, spec
 
 T = TypeVar("T")
 Sort = Sequence[tuple[str, int]]
@@ -164,7 +164,6 @@ class ScopedCollection:
                     f"{self.spec.name}: row tenant {stamped!r} outside the transaction tenant"
                 )
             doc["tenant_id"] = self.tenant_id
-        doc["_id"] = make_id(self.spec, doc)
         return doc
 
     # ------------------------------------------------------------------------------- reads
@@ -276,18 +275,29 @@ class ScopedCollection:
         """Insert defaults + ``key_values`` + ``set_`` or apply ``set_`` to the row with the same key."""
         self._guard_mutation()
         fresh = self.prepare({**key_values, **(on_insert or {}), **set_})
+        key_filter = {k: fresh.get(k) for k in self.spec.key}
         update = self._update({"$set": dict(set_)})
         if not update["$set"]:
             del update["$set"]
         assigned = set(update.get("$set", {})) | {k for op, v in update.items() if op != "$set" for k in v}
-        update["$setOnInsert"] = {k: v for k, v in fresh.items() if k not in assigned and k != "_id"}
-        doc = await self.raw.find_one_and_update(
-            self._write({"_id": fresh["_id"]}),
-            update,
-            upsert=True,
-            return_document=ReturnDocument.AFTER,
-            session=self.session,
-        )
+        # Exclude key fields (copied from the filter on insert) and `_id` (server ObjectId).
+        update["$setOnInsert"] = {
+            k: v for k, v in fresh.items() if k not in assigned and k not in key_filter and k != "_id"
+        }
+        doc: dict[str, Any] | None = None
+        for attempt in (1, 2):
+            try:
+                doc = await self.raw.find_one_and_update(
+                    self._write(key_filter),
+                    update,
+                    upsert=True,
+                    return_document=ReturnDocument.AFTER,
+                    session=self.session,
+                )
+                break
+            except DuplicateKeyError:
+                if attempt == 2 or self.session is not None:
+                    raise  # inside a transaction, run_tx's retry handles the conflict
         assert doc is not None
         return doc
 

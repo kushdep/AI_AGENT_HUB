@@ -43,6 +43,7 @@ PREFIXES: Final[dict[str, str]] = {
     "sql_source": "sql",
     "eval_dataset": "eds",
     "eval_report": "evr",
+    "file": "fil",
 }
 
 _ID_RE = re.compile(r"^([a-z]{3})_[0-9a-z]{26}$")

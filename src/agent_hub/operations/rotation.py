@@ -7,6 +7,7 @@ from typing import Any
 from agent_hub.audit.models import AuditEvent, system_actor
 from agent_hub.audit.writer import AuditWriter
 from agent_hub.common.crypto import Encrypted, KeyRing
+from agent_hub.store.schema import spec as collection_spec
 
 FIELDS = {
     "llm_keys": [("key_ciphertext", "kek_id")],
@@ -59,8 +60,9 @@ async def rotate(db: Any, keys: KeyRing, *, apply: bool = False) -> dict[str, in
                         changes: dict[str, Any] = changes,
                         table: str = table,
                     ) -> None:
+                        key = {k: doc[k] for k in collection_spec(table).key}
                         await tx.coll(table).update_one(
-                            {"_id": doc["_id"], "tenant_id": doc["tenant_id"]}, {"$set": changes}
+                            {**key, "tenant_id": doc["tenant_id"]}, {"$set": changes}
                         )
                         await audit.record(
                             tx,

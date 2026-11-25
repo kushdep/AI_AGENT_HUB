@@ -9,6 +9,7 @@ import respx
 from langchain_core.messages import HumanMessage
 
 from agent_hub.common.specs import TenantSettings
+from agent_hub.llm.aliases import AliasResolver
 from agent_hub.llm.client import LiteLLMModelClient, ModelCallCtx
 from agent_hub.llm.errors import (
     BudgetExceeded,
@@ -19,8 +20,9 @@ from agent_hub.llm.errors import (
     ModelRateLimited,
     ModelUnavailable,
 )
+from agent_hub.workflows.llm import schema_model
 from fakes import AGENT, TENANT, FakeSettings, agent_spec
-from llm_stubs import ALIASES, StaticKeys, error_response, stream_response
+from llm_stubs import ALIASES, StaticKeys, completion_response, error_response, stream_response
 
 BASE = "http://litellm:4000"
 URL = f"{BASE}/chat/completions"
@@ -185,3 +187,44 @@ class TestStream:
             with pytest.raises(ModelAliasNotAllowed):
                 await client.stream(ctx(), "smart", MESSAGES)
             assert route.call_count == 0
+
+
+class TestStructured:
+    @respx.mock
+    async def test_sends_correlation_alias_fields_and_reads_cost(self) -> None:
+        aliases = AliasResolver.from_dict(
+            {
+                "aliases": {
+                    "default": {
+                        "model": "gpt-4o",
+                        "max_tokens": 512,
+                        "extra_body": {"top_k": 20, "metadata": {"spoofed": True}},
+                    }
+                }
+            }
+        )
+        client = LiteLLMModelClient(
+            base_url=BASE,
+            aliases=aliases,
+            keys=StaticKeys(),  # type: ignore[arg-type]
+            settings=FakeSettings(allowed_model_aliases=["default"]),
+            http=httpx.AsyncClient(),
+        )
+        route = respx.post(URL).mock(
+            return_value=completion_response(
+                '{"answer": "yes"}', headers={"x-litellm-response-cost": "0.002"}
+            )
+        )
+        schema = schema_model({"type": "object", "properties": {"answer": {"type": "string"}}})
+        parsed, usage = await client.structured(ctx(), "default", MESSAGES, schema)
+        assert parsed.model_dump() == {"answer": "yes"} and usage["cost_usd"] == 0.002
+
+        request = route.calls[0].request
+        assert request.headers["authorization"] == "Bearer sk-agent-1"
+        assert request.headers["x-request-id"] == "req-abc"
+        body = json.loads(request.content)
+        assert body["user"] == "hash16" and body["top_k"] == 20
+        # Hub correlation metadata wins over an alias field of the same name.
+        assert body["metadata"]["tenant_id"] == TENANT and "spoofed" not in body["metadata"]
+        assert body["max_completion_tokens"] == 512 and body["response_format"]["type"] == "json_schema"
+        await client.aclose()

@@ -2,6 +2,9 @@
 
 Keys are stored AES-256-GCM encrypted in ``llm_keys`` with the ``(tenant_id, agent_id)`` pair as
 associated data, so a ciphertext cannot be moved to another row. Keys never go to Redis or logs.
+
+With ``HUB_LLM_BACKEND=direct`` there is no LiteLLM to hold teams or keys (D-056): the service is built
+with ``provisioning=False`` and team/key provisioning, rotation and revocation become no-ops.
 """
 
 from __future__ import annotations
@@ -79,12 +82,19 @@ class LlmKeyService:
         admin: LiteLLMAdmin | None = None,
         *,
         cache_ttl_s: float = 300,
+        provisioning: bool = True,
     ) -> None:
         self._keys = keys
         self._tenants = tenants
         self._keyring = keyring
         self._admin = admin
+        self._provisioning = provisioning
         self._cache: TTLCache[tuple[str, str], tuple[str, str]] = TTLCache(10_000, cache_ttl_s)
+
+    @property
+    def provisioning(self) -> bool:
+        """False when models are called directly: provisioning, rotation and revocation do nothing."""
+        return self._provisioning
 
     def _require_admin(self) -> LiteLLMAdmin:
         if self._admin is None:
@@ -92,6 +102,14 @@ class LlmKeyService:
         return self._admin
 
     async def ensure_team(
+        self, tenant_id: str, *, max_budget: float | None = None, budget_duration: str | None = None
+    ) -> str | None:
+        """The tenant's LiteLLM team id; ``None`` in direct mode."""
+        if not self._provisioning:
+            return None
+        return await self._ensure_team(tenant_id, max_budget=max_budget, budget_duration=budget_duration)
+
+    async def _ensure_team(
         self, tenant_id: str, *, max_budget: float | None = None, budget_duration: str | None = None
     ) -> str:
         tenant = await self._tenants.get(tenant_id)
@@ -127,15 +145,20 @@ class LlmKeyService:
         self._cache.pop((tenant_id, agent_id))
         return _ref(record)
 
-    async def ensure_key(self, tenant_id: str, agent_id: str, *, models: list[str]) -> LlmKeyRef:
-        """Idempotent by alias. Adopts a key that LiteLLM created before a failed insert."""
+    async def ensure_key(self, tenant_id: str, agent_id: str, *, models: list[str]) -> LlmKeyRef | None:
+        """Idempotent by alias. Adopts a key that LiteLLM created before a failed insert.
+
+        Returns ``None`` in direct mode, where no key exists.
+        """
+        if not self._provisioning:
+            return None
         existing = await self._keys.get(tenant_id, agent_id)
         if existing is not None and existing.status == "active":
             return _ref(existing)
         admin = self._require_admin()
         alias = key_alias(tenant_id, agent_id)
         try:
-            team_id = await self.ensure_team(tenant_id)
+            team_id = await self._ensure_team(tenant_id)
             orphan = await admin.find_key_by_alias(alias)
             if orphan is not None:
                 # The original secret was never stored; regenerate to obtain a usable one.
@@ -155,7 +178,10 @@ class LlmKeyService:
         log.info("llm_key_provisioned", tenant_id=tenant_id, agent_id=agent_id, adopted=orphan is not None)
         return ref
 
-    async def rotate_key(self, tenant_id: str, agent_id: str) -> LlmKeyRef:
+    async def rotate_key(self, tenant_id: str, agent_id: str) -> LlmKeyRef | None:
+        """The rotated key; ``None`` in direct mode."""
+        if not self._provisioning:
+            return None
         existing = await self._keys.get(tenant_id, agent_id)
         if existing is None or existing.status != "active":
             raise NotFound("llm_key", key_alias(tenant_id, agent_id))
@@ -165,6 +191,8 @@ class LlmKeyService:
         return await self._store(tenant_id, agent_id, existing.litellm_team_id, secret, rotated=True)
 
     async def revoke_key(self, tenant_id: str, agent_id: str) -> None:
+        if not self._provisioning:
+            return
         existing = await self._keys.get(tenant_id, agent_id)
         if existing is None or existing.status != "active":
             return

@@ -1,0 +1,310 @@
+apiVersion: hub/v1
+kind: Workflow
+metadata:
+  name: vehicle-service-history
+  title: Vehicle service history extraction
+  description: >
+    Upload a vehicle's service documents (dealer DMS exports as XLSX/XLS/CSV, invoices, job cards,
+    estimates as PDF/DOCX, scans or photos) as repeated "documents" form parts. Spreadsheet exports are read
+    by their columns without a model (vehicle.read_table). Other documents are parsed with Docling, poorly
+    read pages are re-read by a vision model, and visits with their labour/part lines are extracted by the
+    model. Every visit is then classified in small batches (service type, billing type, key work,
+    components) and everything is merged and checked into one JSON shaped for the Vahan Service History
+    report (vehicle, service_visits, extras, review, documents). Totals, counts and scores are left to the
+    report; see docs/implementation/vahan-report-field-mapping.md.
+  tags: [vehicle, document, extraction, ocr]
+spec:
+  input:
+    type: object
+    required: [documents]
+    properties:
+      documents:
+        type: array
+        minItems: 1
+        maxItems: 20
+        items:
+          type: object
+          required: [file_id]
+          properties:
+            file_id: {type: string}
+            name: {type: string}
+            kind: {type: string}
+      hints: {type: string, default: "", description: Optional extra instructions for the extractor}
+  steps:
+    # Spreadsheet exports are read by column here; every other document gets parse: [{file_id}].
+    - id: tables
+      tool: vehicle.read_table
+      for_each: "${input.documents}"
+      args:
+        file_id: "${item.file_id}"
+
+    - id: parse
+      tool: doc.parse
+      depends_on: [tables]
+      for_each: "${steps.tables.result.*.parse}"
+      args:
+        file_id: "${item.file_id}"
+        min_page_chars: 40
+
+    - id: vision
+      depends_on: [parse]
+      for_each: "${steps.parse.result.*.low_quality}"
+      llm:
+        agent: platform:document-extractor
+        model: vision
+        system: >
+          You transcribe one page of a vehicle service document (invoice, job card or estimate). Copy every
+          word and number exactly as printed or written, including handwriting you can read. Write tables as
+          Markdown tables with one row per line item. Do not summarise, translate or guess; write [unreadable]
+          for text you cannot read.
+        prompt: |
+          Start your answer with this line exactly:
+          === ${item.document} page ${item.n} (vision) ===
+          Then transcribe the page.
+        images: ["${item.image_file_id}"]
+
+    - id: visits
+      depends_on: [parse, vision]
+      for_each: "${steps.parse.result}"
+      llm:
+        agent: platform:document-extractor
+        model: fast
+        # A 16k-token local model must also fit the JSON answer; longer documents are cut (usage shows it).
+        max_input_chars: 30000
+        system: >
+          You extract vehicle service records from one document. Use only what the document says and return
+          null for anything it does not contain; never guess. Registration-record fields (body type, seating,
+          registration date and state, RTO, RC status, ownership, financer) are usually absent from service
+          documents: leave them null unless the document prints them. One service visit is one workshop
+          visit (one repair order or one invoice). List every labour operation and every part of a visit as
+          its own line, keeping the document's own wording, codes, part numbers and amounts. Dates as
+          YYYY-MM-DD (documents usually write DD/MM/YYYY). Amounts are plain numbers without currency symbols
+          or thousands separators. "page" is the page number from the "--- page N ---" markers or the vision
+          headers.
+        prompt: |
+          ${input.hints}
+          Document: ${item.document}
+
+          Pages re-read by a vision model (use only those headed "${item.document}"; they replace the text
+          of that page below):
+          ${steps.vision.result}
+
+          Document text (Markdown; "--- page N ---" marks where each page starts):
+        documents: ["${item.markdown_file_id?}"]
+        output_schema:
+          type: object
+          properties:
+            document_type: {type: string, description: "invoice, job card, estimate, gate pass, other"}
+            vehicle:
+              type: object
+              properties:
+                vin: {type: string, description: VIN or chassis number}
+                registration_number: {type: string}
+                make: {type: string}
+                model: {type: string}
+                variant: {type: string}
+                model_year: {type: integer, description: Model or manufacture year}
+                engine_number: {type: string}
+                fuel_type: {type: string}
+                body_type: {type: string}
+                transmission: {type: string}
+                engine_capacity_cc: {type: integer}
+                seating_capacity: {type: integer}
+                color: {type: string}
+                vehicle_category: {type: string, description: "e.g. Private Vehicle, Commercial Vehicle"}
+                registration_date: {type: string, description: YYYY-MM-DD}
+                original_delivery_date: {type: string, description: "New car's sale or first delivery, YYYY-MM-DD"}
+                registration_state: {type: string}
+                rto: {type: string}
+                rc_status: {type: string}
+                customer_name: {type: string, description: Owner or customer name}
+                ownership_sequence: {type: integer, description: "Owner number: 1 for first owner"}
+                ownership_type: {type: string, description: "e.g. Individual, Company"}
+                financer_name: {type: string, description: Hypothecation or financer}
+                financing_status: {type: string}
+                loan_type: {type: string}
+                page: {type: integer}
+            service_visits:
+              type: array
+              items:
+                type: object
+                properties:
+                  repair_order_number: {type: string, description: Repair order or job card number}
+                  invoice_number: {type: string}
+                  service_date: {type: string, description: Visit or repair-order date, YYYY-MM-DD}
+                  delivery_date: {type: string, description: Vehicle delivery or invoice date, YYYY-MM-DD}
+                  odometer_reading: {type: integer, description: Kilometres at the visit}
+                  dealer_name: {type: string, description: Dealer or workshop name}
+                  dealer_code: {type: string}
+                  dealer_city: {type: string}
+                  service_advisor: {type: string}
+                  customer_complaint: {type: string, description: Customer's complaint or request as written}
+                  service_package: {type: string, description: "Scheduled service as printed, e.g. 3rd Service"}
+                  service_number: {type: integer, description: "Number of that scheduled service: 3 for 3rd Service"}
+                  total_parts_amount: {type: number}
+                  total_labor_amount: {type: number}
+                  discount_amount: {type: number}
+                  tax_amount: {type: number}
+                  total_invoice_amount: {type: number, description: Final bill amount}
+                  next_service_due_date: {type: string, description: YYYY-MM-DD}
+                  page: {type: integer, description: Page where the visit starts}
+                  lines:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        line_type: {enum: [labour, part, other]}
+                        operation_code: {type: string, description: Labour operation code}
+                        operation_description: {type: string, description: Labour operation as written}
+                        labor_hours: {type: number}
+                        part_number: {type: string}
+                        part_description: {type: string, description: Part name as written}
+                        part_quantity: {type: number}
+                        part_unit_price: {type: number}
+                        amount: {type: number, description: Line amount}
+                        page: {type: integer}
+            extras:
+              type: array
+              description: Other labelled vehicle or service parameters the document gives (OEM-specific)
+              items:
+                type: object
+                properties:
+                  name: {type: string, description: The label as printed}
+                  value: {type: string}
+                  page: {type: integer}
+
+    - id: batches
+      tool: vehicle.plan_classification
+      depends_on: [tables, visits]
+      args:
+        tables: "${steps.tables.result}"
+        extractions: "${steps.visits.result}"
+
+    # A few visits per call, so each call fits an 8k-token local model and answers in well under a minute.
+    - id: classify
+      depends_on: [batches]
+      for_each: "${steps.batches.result.batches}"
+      llm:
+        agent: platform:document-extractor
+        model: fast
+        system: >
+          You classify vehicle service visits into fixed categories. Use only the values the schema allows;
+          null when none fits or the record does not say. service_type: Free Service for a free scheduled
+          service, Regular Service for a paid periodic service or maintenance (oil change, inspection),
+          Accident Repair for collision or insurance body work, Major Repair for other mechanical or
+          electrical repairs, Other for anything else (pre-delivery inspection, recall, a check with no
+          repair). The "workshop service type" and "workshop billing" words come from the dealer's own system:
+          use them as evidence; "Maintenance" or "Periodic" means Regular Service, while "Routine Repair",
+          "General Repair" or "Running Repair" are repairs, never Regular Service. settlement_type: who paid
+          (Warranty when warranty amounts are shown, Insurance Claim when an insurer is billed, Free for a
+          free service, else Customer Paid). service_package: the scheduled service the visit names, copied
+          as written ("3rd Service", "1st Free Service", "30,000 km Service"); null when the visit does not
+          name one. key_work: up to three short phrases naming the main work done,
+          most important first. components: group the visit's lines by the component they work on, give the
+          action (Replaced when a part was fitted, Repaired, Paint Work, Inspected) and, only for body or
+          paint work on the outside of the car, the body panel; "lines" lists the line numbers in the group.
+          Lines marked "(labelled: ...)" are already classified: leave them out of every group, but use them
+          to understand the visit (a part such as SENSOR, PASTE or BOLT belongs with the labelled work it
+          was used for). Each line number goes in at most one group, and only numbers the visit lists.
+          Answer for every visit given, using its visit number as visit_index.
+        prompt: |
+          Service visits from ${item.document}:
+        documents: ["${item.text_file_id}"]
+        output_schema:
+          type: object
+          properties:
+            service_visits:
+              type: array
+              items:
+                type: object
+                properties:
+                  visit_index: {type: integer}
+                  service_type: {enum: [Regular Service, Free Service, Major Repair, Accident Repair, Other]}
+                  settlement_type: {enum: [Customer Paid, Insurance Claim, Free, Warranty]}
+                  service_package: {type: string}
+                  key_work: {type: array, maxItems: 3, items: {type: string}}
+                  components:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        lines: {type: array, items: {type: integer}}
+                        component:
+                          enum:
+                            - Engine Oil
+                            - Oil Filter
+                            - Air Filter
+                            - Cabin / AC Filter
+                            - Fuel Filter
+                            - Spark Plugs
+                            - Brake Pads
+                            - Brake Shoes
+                            - Brake Discs / Drums
+                            - Brake Fluid
+                            - Coolant
+                            - Battery
+                            - Tyres
+                            - Wheel Alignment & Balancing
+                            - Clutch
+                            - Transmission / Gear Oil
+                            - Suspension
+                            - Steering
+                            - AC System
+                            - Wiper Blades
+                            - Lights & Bulbs
+                            - Electrical
+                            - Timing Belt / Chain
+                            - Drive Belt
+                            - Exhaust
+                            - Engine
+                            - Body Panel
+                            - Glass
+                            - Washing & Cleaning
+                            - Other
+                        action: {enum: [Replaced, Repaired, Paint Work, Inspected]}
+                        body_panel:
+                          enum:
+                            - Front Bumper
+                            - Front Grille
+                            - Headlamp LH
+                            - Headlamp RH
+                            - Fog Lamp LH
+                            - Fog Lamp RH
+                            - Windshield
+                            - Rear Bumper
+                            - Tailgate / Boot Lid
+                            - Tail Lamp LH
+                            - Tail Lamp RH
+                            - Rear Windshield
+                            - Front Fender LH
+                            - Front Door LH
+                            - Rear Door LH
+                            - Quarter Panel LH
+                            - ORVM LH
+                            - Running Board LH
+                            - Front Fender RH
+                            - Front Door RH
+                            - Rear Door RH
+                            - Quarter Panel RH
+                            - ORVM RH
+                            - Running Board RH
+                            - Bonnet
+                            - Roof
+                            - Sunroof
+
+    - id: checks
+      tool: vehicle.assemble_history
+      depends_on: [tables, parse, visits, batches, classify]
+      args:
+        tables: "${steps.tables.result}"
+        documents: "${steps.parse.result}"
+        extractions: "${steps.visits.result}"
+        batches: "${steps.batches.result.batches}"
+        classifications: "${steps.classify.result}"
+
+  output: "${steps.checks.result}"
+  # One local model serves one request at a time (OLLAMA_NUM_PARALLEL=1); queued calls would only wait out
+  # their read timeout. 900 s is the cap; long uploads may need an async job (plan, open decision 2).
+  timeout_s: 900
+  max_parallel: 1
+  max_items: 60

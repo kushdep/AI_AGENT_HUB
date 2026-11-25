@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
@@ -27,6 +27,17 @@ ProcessName = Literal[
 ]
 
 _DEV_DEFAULT_MARKERS = ("change-me", "dev-only", "insecure")
+# Processes that build a Model Client (workflow llm steps, runs, embeddings, kb.search).
+_MODEL_CALLERS: tuple[ProcessName, ...] = (
+    "api",
+    "worker",
+    "tool-executor",
+    "knowledge-worker",
+    "protocol-gateway",
+)
+# A local model takes 1-3 minutes per document, so direct mode raises the LLM timeouts unless set.
+DIRECT_LLM_READ_TIMEOUT_S = 300.0
+DIRECT_LLM_STREAM_IDLE_TIMEOUT_S = 120.0
 
 
 class _FileSecretsSource(PydanticBaseSettingsSource):
@@ -88,12 +99,19 @@ class Settings(BaseSettings):
     grant_signing_key: str | None = None
 
     # LiteLLM and models
+    # "litellm": every call goes through LiteLLM with a (tenant, agent) virtual key (D-002, D-028).
+    # "direct": one OpenAI-compatible endpoint such as a local Ollama, with a fixed key; LiteLLM team/key
+    # provisioning is skipped and cost is reported as 0 (D-056).
+    llm_backend: Literal["litellm", "direct"] = "litellm"
+    llm_base_url: str | None = None  # direct only, e.g. http://host.docker.internal:11434/v1
+    llm_api_key: str | None = None  # direct only; Ollama ignores it
     litellm_base_url: str = "http://litellm:4000"
     litellm_admin_key: str | None = None
     model_aliases_path: Path = Path("config/model_aliases.yaml")
     agents_dir: Path = Path("config/agents")
     workflows_dir: Path = Path("config/workflows")
     llm_key_cache_ttl_s: int = 300
+    # Defaults are for LiteLLM; direct mode raises them to 300 / 120 unless set explicitly.
     llm_read_timeout_s: float = 120
     llm_stream_idle_timeout_s: float = 60
 
@@ -128,6 +146,11 @@ class Settings(BaseSettings):
     egress_allow_private: str = ""
     egress_proxy: str | None = None
     egress_max_redirects: int = Field(default=3, ge=0, le=10)
+    # docling-serve for doc.parse (tool executor only). Its host may be private (host.docker.internal):
+    # only doc.parse's own client may reach it; the shared egress policy is unchanged.
+    docling_base_url: str | None = None  # e.g. http://host.docker.internal:5001
+    docling_convert_path: str = "/v1/convert/source"
+    docling_api_key: str | None = None  # sent as X-Api-Key when docling-serve requires one
     artifacts_enabled: bool = False
     doc_service_url: str | None = None
     doc_service_api_key: str | None = None
@@ -182,6 +205,15 @@ class Settings(BaseSettings):
             raise ValueError("must be between 0 and 1")
         return value
 
+    @model_validator(mode="after")
+    def _direct_llm_timeouts(self) -> Settings:
+        if self.llm_backend == "direct":
+            if "llm_read_timeout_s" not in self.model_fields_set:
+                self.llm_read_timeout_s = DIRECT_LLM_READ_TIMEOUT_S
+            if "llm_stream_idle_timeout_s" not in self.model_fields_set:
+                self.llm_stream_idle_timeout_s = DIRECT_LLM_STREAM_IDLE_TIMEOUT_S
+        return self
+
     @property
     def token_hashes(self) -> list[str]:
         return [h.strip().lower() for h in self.gateway_token_hashes.split(",") if h.strip()]
@@ -228,10 +260,18 @@ class Settings(BaseSettings):
             missing.append("HUB_GATEWAY_TOKEN_HASHES")
         if process == "api" and self.identity_verifier == "jwks" and not self.gateway_jwks_url:
             missing.append("HUB_GATEWAY_JWKS_URL")
+        if self.llm_backend == "direct" and process in _MODEL_CALLERS and not self.llm_base_url:
+            missing.append("HUB_LLM_BASE_URL")
         if missing:
             raise RuntimeError(f"missing required settings for {process}: {', '.join(missing)}")
         if self.env == "prod":
-            for name in ("kek", "cursor_signing_key", "litellm_admin_key", "grant_signing_key"):
+            for name in (
+                "kek",
+                "cursor_signing_key",
+                "litellm_admin_key",
+                "grant_signing_key",
+                "llm_api_key",
+            ):
                 value = getattr(self, name) or ""
                 if any(marker in value for marker in _DEV_DEFAULT_MARKERS):
                     raise RuntimeError(f"HUB_{name.upper()} looks like a development default")

@@ -69,6 +69,40 @@ def stream_response(text_parts: list[str], *, cost: str | None = "0.0025", **kw:
     return httpx.Response(200, headers=headers, content=sse_chunks(text_parts, **kw))
 
 
+def completion_response(
+    content: str,
+    *,
+    model: str = "gpt-4o",
+    prompt: int = 11,
+    completion: int = 5,
+    finish_reason: str = "stop",
+    headers: dict[str, str] | None = None,
+) -> httpx.Response:
+    """A non-streaming chat completion, as returned for structured-output requests."""
+    return httpx.Response(
+        200,
+        headers=headers or {},
+        json={
+            "id": "c2",
+            "object": "chat.completion",
+            "created": 1,
+            "model": model,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": content},
+                    "finish_reason": finish_reason,
+                }
+            ],
+            "usage": {
+                "prompt_tokens": prompt,
+                "completion_tokens": completion,
+                "total_tokens": prompt + completion,
+            },
+        },
+    )
+
+
 def error_response(
     status: int, message: str = "error", headers: dict[str, str] | None = None
 ) -> httpx.Response:

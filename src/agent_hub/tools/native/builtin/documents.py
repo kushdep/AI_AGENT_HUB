@@ -1,4 +1,7 @@
-"""``doc.extract`` and ``doc.ocr``: read uploaded documents without an LLM.
+"""``doc.extract``, ``doc.ocr`` and ``doc.parse``: read uploaded documents without an LLM.
+
+``doc.parse`` sends the file to docling-serve (``ctx.services["docling"]``) and keeps tables as Markdown;
+``doc.extract`` and ``doc.ocr`` remain as fallbacks that need no extra service.
 
 Both read the file from the tenant's file store (``ctx.files``) by ``file_id``. Full text is written back to
 the file store and returned as ``text_file_id`` because tool results are capped at a few tens of KB; the
@@ -8,16 +11,20 @@ result itself carries counts, a preview and what still needs OCR.
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+import io
+from typing import Any, Literal
 
+import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent_hub.common.egress import EgressBlocked
 from agent_hub.common.tool_specs import SideEffect
+from agent_hub.documents import docling
 from agent_hub.documents import ocr as ocr_engine
 from agent_hub.documents.extract import DocumentError, extract
-from agent_hub.documents.filetypes import detect
-from agent_hub.tools.context import ToolExecContext
-from agent_hub.tools.errors import ToolFailure
+from agent_hub.documents.filetypes import Kind, detect
+from agent_hub.tools.context import InternalService, ToolExecContext
+from agent_hub.tools.errors import ToolFailure, unavailable
 from agent_hub.tools.native.decorator import hub_tool
 
 MAX_FILE_BYTES = 50 * 1024 * 1024
@@ -184,4 +191,231 @@ async def ocr_document(args: OcrArgs, ctx: ToolExecContext) -> OcrResult:
         text_file_id=await _save_text(ctx, f"{stored.name}.ocr.txt", text),
         preview=text[:PREVIEW_CHARS],
         low_confidence=low,
+    )
+
+
+# --- doc.parse: docling-serve -----------------------------------------------------------------------
+PARSE_TIMEOUT_S = 300
+VISION_IMAGE_TYPES = frozenset({"image/png", "image/jpeg", "image/webp"})
+PAGED_KINDS = frozenset({"pdf", "image"})
+
+
+class ParseArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    file_id: str = Field(min_length=3, max_length=64, description="An uploaded file's ID")
+    min_page_chars: int = Field(
+        default=40, ge=0, le=5000, description="Scanned pages with fewer characters read are flagged low"
+    )
+    do_ocr: bool = Field(default=True, description="OCR scanned pages and images")
+    force_ocr: bool = Field(default=False, description="OCR every page, even with a text layer")
+    ocr_lang: list[str] = Field(default_factory=list, max_length=8, description="OCR languages, e.g. ['en']")
+    max_chars: int = Field(default=400_000, ge=1000, le=2_000_000, description="Cap on the stored Markdown")
+
+
+class ParsedPage(BaseModel):
+    n: int
+    chars: int
+    tables: int
+    quality: Literal["ok", "low"]
+
+
+class LowQualityParsedPage(BaseModel):
+    document: str
+    file_id: str
+    n: int
+    chars: int
+    image_file_id: str
+
+
+class ParseResult(BaseModel):
+    document: str
+    file_id: str
+    kind: str
+    status: str
+    pages: list[ParsedPage]
+    tables: int
+    chars: int
+    markdown_file_id: str | None
+    preview: str
+    low_quality: list[LowQualityParsedPage]
+    warnings: list[str]
+    truncated: bool
+    processing_time_s: float | None
+
+
+def _page_count(data: bytes, kind: str) -> int:
+    if kind == "image":
+        return 1
+    if kind != "pdf":
+        return 0
+    import pypdfium2 as pdfium
+
+    try:
+        pdf = pdfium.PdfDocument(data)
+    except Exception as exc:
+        raise DocumentError("DOCUMENT_INVALID", f"Could not open the PDF: {exc}") from exc
+    try:
+        return len(pdf)
+    finally:
+        pdf.close()
+
+
+def _png_pages(data: bytes, kind: Kind, pages: list[int]) -> list[tuple[int, bytes]]:
+    rendered = []
+    for n, image in ocr_engine.page_images(data, kind, pages):
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG", optimize=True)
+        rendered.append((n, buffer.getvalue()))
+    return rendered
+
+
+async def _convert(
+    ctx: ToolExecContext, service: InternalService, data: bytes, name: str, args: ParseArgs, page_count: int
+) -> docling.Conversion:
+    url = service.base_url + service.paths.get("convert", "/v1/convert/source")
+    timeout = max(5.0, min(float(PARSE_TIMEOUT_S), ctx.remaining() - 2)) if ctx.deadline else PARSE_TIMEOUT_S
+    headers = {"Accept": "application/json", **service.headers}
+    async with service.http(timeout_s=timeout) as http:
+        for page_breaks in (True, False):
+            body = docling.request_body(
+                data,
+                name,
+                do_ocr=args.do_ocr,
+                force_ocr=args.force_ocr,
+                ocr_lang=args.ocr_lang,
+                page_breaks=page_breaks,
+            )
+            try:
+                response = await http.post(url, json=body, headers=headers)
+            except EgressBlocked as exc:
+                raise ToolFailure(
+                    "TOOL_TARGET_BLOCKED", f"docling-serve is not reachable: {exc.reason}."
+                ) from exc
+            except (httpx.TimeoutException, TimeoutError) as exc:
+                raise ToolFailure(
+                    "TOOL_TIMEOUT", "docling-serve did not answer in time.", retryable=True
+                ) from exc
+            except httpx.HTTPError as exc:
+                raise ToolFailure(
+                    "TOOL_REMOTE_ERROR",
+                    f"docling-serve request failed: {type(exc).__name__}.",
+                    retryable=True,
+                ) from exc
+            # Servers without the page-break option reject it; retry once without page markers.
+            if response.status == 422 and page_breaks:
+                continue
+            break
+    if response.status >= 500:
+        raise ToolFailure(
+            "TOOL_REMOTE_ERROR", f"docling-serve returned HTTP {response.status}.", retryable=True
+        )
+    if response.status >= 400:
+        raise ToolFailure("PARSE_FAILED", f"docling-serve rejected the document (HTTP {response.status}).")
+    try:
+        return docling.parse_response(response.json(), page_count=page_count)
+    except ValueError as exc:
+        code = exc.code if isinstance(exc, docling.DoclingError) else "PARSE_FAILED"
+        raise ToolFailure(code, str(exc)) from exc
+
+
+@hub_tool(
+    "doc.parse",
+    title="Document parser (Docling)",
+    description=(
+        "Convert an uploaded PDF, DOCX, XLSX or image (scan or photo) to Markdown with tables kept as "
+        "tables, using OCR for scanned pages. Stores the Markdown as a file and flags pages that were read "
+        "poorly, with a page image for a vision model."
+    ),
+    side_effect=SideEffect.READ,
+    timeout_ms=PARSE_TIMEOUT_S * 1000,
+    sync_timeout_ms=28_000,
+    idempotent=True,
+    tags=["document", "extraction", "ocr"],
+)
+async def parse_document(args: ParseArgs, ctx: ToolExecContext) -> ParseResult:
+    service = ctx.services.get("docling")
+    if service is None:
+        raise unavailable("doc.parse needs docling-serve: set HUB_DOCLING_BASE_URL on the tool executor.")
+    data, stored = await _load(ctx, args.file_id)
+    kind, content_type = detect(data, stored.name)
+    if kind not in ("pdf", "docx", "xlsx", "image"):
+        raise ToolFailure("UNSUPPORTED_TYPE", f"doc.parse reads PDF, DOCX, XLSX and images, not {kind}.")
+    try:
+        page_count = await asyncio.to_thread(_page_count, data, kind)
+    except DocumentError as exc:
+        raise ToolFailure(exc.code, str(exc)) from exc
+    conversion = await _convert(ctx, service, data, stored.name, args, page_count)
+
+    paged = kind in PAGED_KINDS
+    pages = [
+        ParsedPage(
+            n=p.n,
+            chars=p.chars,
+            tables=p.tables,
+            quality="low" if paged and p.chars < args.min_page_chars else "ok",
+        )
+        for p in conversion.pages
+    ]
+    low_numbers = [p.n for p in pages if p.quality == "low"]
+    if paged and not pages and len(conversion.markdown) < args.min_page_chars:
+        low_numbers = list(range(1, max(page_count, 1) + 1))
+    low: list[LowQualityParsedPage] = []
+    if low_numbers and ctx.files is not None:
+        if kind == "image" and content_type in VISION_IMAGE_TYPES:
+            images = [(1, b"")]  # the upload itself goes to the vision model
+        else:
+            try:
+                images = await asyncio.to_thread(_png_pages, data, kind, low_numbers)
+            except DocumentError as exc:
+                raise ToolFailure(exc.code, str(exc)) from exc
+        chars = {p.n: p.chars for p in pages}
+        for n, png in images:
+            image_id = args.file_id
+            if png:
+                image = await ctx.files.put(
+                    ctx.tenant_id, f"{stored.name}.page-{n}.png", "image/png", png, ttl_s=PAGE_IMAGE_TTL_S
+                )
+                image_id = str(image.id)
+            low.append(
+                LowQualityParsedPage(
+                    document=stored.name,
+                    file_id=args.file_id,
+                    n=n,
+                    chars=chars.get(n, 0),
+                    image_file_id=image_id,
+                )
+            )
+
+    markdown = conversion.markdown
+    truncated = len(markdown) > args.max_chars
+    markdown = markdown[: args.max_chars]
+    header = f"# Document: {stored.name}\n\n"
+    markdown_file_id = None
+    if markdown and ctx.files is not None:
+        saved = await ctx.files.put(
+            ctx.tenant_id,
+            f"{stored.name}.parse.md",
+            "text/markdown; charset=utf-8",
+            (header + markdown).encode(),
+            ttl_s=TEXT_TTL_S,
+        )
+        markdown_file_id = str(saved.id)
+    ctx.report(
+        kind=kind, pages=len(pages), chars=len(markdown), low_quality=len(low), status=conversion.status
+    )
+    return ParseResult(
+        document=stored.name,
+        file_id=args.file_id,
+        kind=kind,
+        status=conversion.status,
+        pages=pages,
+        tables=conversion.tables,
+        chars=len(markdown),
+        markdown_file_id=markdown_file_id,
+        preview=markdown[:PREVIEW_CHARS],
+        low_quality=low,
+        warnings=conversion.errors,
+        truncated=truncated,
+        processing_time_s=conversion.processing_time_s,
     )

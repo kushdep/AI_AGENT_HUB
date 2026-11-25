@@ -43,6 +43,12 @@ class ModelBadRequest(ModelError):
     status = 400
 
 
+class ModelContextExceeded(ModelBadRequest):
+    """The prompt (plus requested output) does not fit the model's context window."""
+
+    code = "MODEL_CONTEXT_EXCEEDED"
+
+
 class ModelAliasNotAllowed(ModelError):
     code = "MODEL_ALIAS_NOT_ALLOWED"
     status = 400
@@ -50,6 +56,22 @@ class ModelAliasNotAllowed(ModelError):
 
 _BUDGET_MARKERS = ("budget", "exceededbudget", "max_budget")
 _CONTENT_MARKERS = ("content_policy", "content_filter", "contentpolicyviolation", "content management policy")
+# OpenAI, LiteLLM, vLLM, llama.cpp / LM Studio and Ollama wordings for a prompt that is too long.
+_CONTEXT_MARKERS = (
+    "context length",
+    "context_length",
+    "context window",
+    "contextwindowexceeded",
+    "maximum context",
+    "context size",
+    "exceeds the available context",
+    "prompt is too long",
+)
+
+
+def is_context_error(message: str) -> bool:
+    lowered = message.lower()
+    return any(marker in lowered for marker in _CONTEXT_MARKERS)
 
 
 def is_budget_error(message: str) -> bool:

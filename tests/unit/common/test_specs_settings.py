@@ -134,6 +134,37 @@ class TestSettings:
             grant_signing_key="g1:b",
         ).require("tool-executor")
 
+    def test_direct_backend_raises_llm_timeouts_unless_set(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        for name in ("HUB_LLM_BACKEND", "HUB_LLM_READ_TIMEOUT_S", "HUB_LLM_STREAM_IDLE_TIMEOUT_S"):
+            monkeypatch.delenv(name, raising=False)
+        litellm = Settings()
+        assert (litellm.llm_backend, litellm.llm_read_timeout_s, litellm.llm_stream_idle_timeout_s) == (
+            "litellm",
+            120,
+            60,
+        )
+        direct = Settings(llm_backend="direct")
+        assert (direct.llm_read_timeout_s, direct.llm_stream_idle_timeout_s) == (300, 120)
+        monkeypatch.setenv("HUB_LLM_READ_TIMEOUT_S", "45")
+        explicit = Settings(llm_backend="direct", llm_stream_idle_timeout_s=30)
+        assert (explicit.llm_read_timeout_s, explicit.llm_stream_idle_timeout_s) == (45, 30)
+
+    def test_direct_backend_requires_base_url(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        for name in ("HUB_LLM_BACKEND", "HUB_LLM_BASE_URL"):
+            monkeypatch.delenv(name, raising=False)
+        base = {
+            "mongo_url": "mongodb://x",
+            "redis_url": "redis://z",
+            "kek": "k1:a",
+            "grant_signing_key": "g1:b",
+        }
+        with pytest.raises(RuntimeError, match="HUB_LLM_BASE_URL"):
+            Settings(llm_backend="direct", **base).require("worker")
+        Settings(llm_backend="direct", llm_base_url="http://ollama:11434/v1", **base).require("worker")
+        Settings(**base).require("worker")  # LiteLLM mode does not use it
+        # Processes that never build a Model Client do not need it either.
+        Settings(llm_backend="direct", mongo_url="mongodb://x", redis_url="redis://z").require("scheduler")
+
     def test_artifacts_need_doc_service(self) -> None:
         settings = Settings(
             mongo_executor_url="mongodb://x",

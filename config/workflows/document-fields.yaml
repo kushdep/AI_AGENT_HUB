@@ -5,9 +5,10 @@ metadata:
   title: Document field extraction
   description: >
     Upload any document (PDF, DOCX, XLSX, XLS, CSV, TXT, scanned PDF or image) as the "document" form part.
-    Text and tables are extracted, scanned pages are OCR'd (Tesseract, then a vision model for pages it
-    reads poorly), and an LLM returns exactly the fields in the fields step's output_schema (null when
-    absent). Copy this file and change output_schema to extract your own keys.
+    Text and tables are extracted; OCR (Tesseract) runs only when the file has pages without a text layer,
+    and a vision model only re-reads the pages OCR reads poorly. An LLM then returns exactly the fields in
+    the fields step's output_schema (null when absent). Spreadsheets, Word files and text PDFs never call
+    doc.ocr. Copy this file and change output_schema to extract your own keys.
   tags: [document, extraction, ocr, sample]
 spec:
   input:
@@ -30,6 +31,8 @@ spec:
     - id: ocr
       tool: doc.ocr
       depends_on: [extract]
+      # Only when doc.extract found pages without a text layer (scans, photos). Skipped otherwise.
+      if: "${steps.extract.result.ocr_pages}"
       args:
         file_id: "${input.document.file_id}"
         pages: "${steps.extract.result.ocr_pages}"
@@ -38,6 +41,8 @@ spec:
 
     - id: vision
       depends_on: [ocr]
+      # Only when OCR ran and read some pages poorly.
+      if: "${steps.ocr.result.low_confidence?}"
       for_each: "${steps.ocr.result.low_confidence}"
       llm:
         agent: platform:document-extractor
@@ -57,10 +62,10 @@ spec:
         prompt: |
           ${input.hints}
           Document text (text layer, then OCR and vision transcriptions of scanned pages):
-          ${steps.vision.result}
+          ${steps.vision.result?}
         documents:
           - "${steps.extract.result.text_file_id}"
-          - "${steps.ocr.result.text_file_id}"
+          - "${steps.ocr.result.text_file_id?}"
         output_schema:
           type: object
           properties:

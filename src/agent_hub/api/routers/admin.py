@@ -17,11 +17,19 @@ from agent_hub.common.jsonutil import request_hash
 from agent_hub.identity.principal import Principal
 from agent_hub.observability.logging import get_logger
 from agent_hub.store.records import TenantRecord
+from agent_hub.tenancy.llm_keys import LlmKeyRef
 
 router = APIRouter(prefix="/admin/v1/tenants", tags=["admin"])
 log = get_logger(__name__)
 
 PLATFORM_SCOPE = "platform"
+
+
+def _key_view(ref: LlmKeyRef | None) -> dict[str, Any] | None:
+    """``None`` in direct mode (``HUB_LLM_BACKEND=direct``), where agents have no LiteLLM key."""
+    if ref is None:
+        return None
+    return {"id": ref.key_id, "key_alias": ref.key_alias, "status": ref.status}
 
 
 async def _tenant(services: Services, tenant_id: str) -> TenantRecord:
@@ -42,7 +50,10 @@ async def create_tenant(
     services: Services = Depends(get_services),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> JSONResponse:
-    """Creates the tenant row, default settings, then the LiteLLM team; retry resumes ``provisioning``."""
+    """Creates the tenant row, default settings, then the LiteLLM team; retry resumes ``provisioning``.
+
+    In direct mode there is no LiteLLM team; the tenant becomes active after its settings are stored.
+    """
     key = validate_key(idempotency_key)
     body_hash = request_hash(body.model_dump(mode="json"))
     if key:
@@ -117,12 +128,7 @@ async def enable_agent(
         tenant_id, agent_id, models=services.aliases.models(settings.allowed_model_aliases)
     )
     log.info("agent_enabled", tenant_id=tenant_id, agent_id=agent_id, actor=_actor(principal))
-    return {
-        "tenant_id": tenant_id,
-        "agent_id": agent_id,
-        "enabled": True,
-        "llm_key": {"id": ref.key_id, "key_alias": ref.key_alias, "status": ref.status},
-    }
+    return {"tenant_id": tenant_id, "agent_id": agent_id, "enabled": True, "llm_key": _key_view(ref)}
 
 
 @router.post("/{tenant_id}/agents/{agent_id}/disable")
@@ -148,9 +154,6 @@ async def rotate_key(
 ) -> dict[str, Any]:
     await _tenant(services, tenant_id)
     ref = await services.llm_keys.rotate_key(tenant_id, agent_id)
-    log.info("llm_key_rotated", tenant_id=tenant_id, agent_id=agent_id, actor=_actor(principal))
-    return {
-        "tenant_id": tenant_id,
-        "agent_id": agent_id,
-        "llm_key": {"id": ref.key_id, "key_alias": ref.key_alias, "status": ref.status},
-    }
+    if ref is not None:
+        log.info("llm_key_rotated", tenant_id=tenant_id, agent_id=agent_id, actor=_actor(principal))
+    return {"tenant_id": tenant_id, "agent_id": agent_id, "llm_key": _key_view(ref)}

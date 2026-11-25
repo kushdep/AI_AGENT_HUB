@@ -352,8 +352,11 @@ All variables use the `HUB_` prefix. "Procs" lists which processes read each one
 | `HUB_LITELLM_ADMIN_KEY` | - | A | Master key, admin calls only |
 | `HUB_MODEL_ALIASES_PATH` | `config/model_aliases.yaml` | A W | Alias map |
 | `HUB_LLM_KEY_CACHE_TTL_S` | 300 | W | Decrypted key cache |
-| `HUB_LLM_READ_TIMEOUT_S` | 120 | W | Non-streaming read timeout |
-| `HUB_LLM_STREAM_IDLE_TIMEOUT_S` | 60 | W | Max gap between chunks |
+| `HUB_LLM_READ_TIMEOUT_S` | 120 | W | Non-streaming read timeout (300 in direct mode unless set) |
+| `HUB_LLM_STREAM_IDLE_TIMEOUT_S` | 60 | W | Max gap between chunks (120 in direct mode unless set) |
+| `HUB_LLM_BACKEND` | `litellm` | A W X | `direct` calls one OpenAI-compatible endpoint with a fixed key, skipping LiteLLM provisioning (D-056) |
+| `HUB_LLM_BASE_URL` | - | A W X | Direct endpoint, e.g. `http://host.docker.internal:11434/v1`; required in direct mode |
+| `HUB_LLM_API_KEY` (`_FILE`) | - | A W X | Direct endpoint key, when the runtime checks one |
 
 ### 7.4 Runs, events and streaming
 
@@ -386,6 +389,9 @@ All variables use the `HUB_` prefix. "Procs" lists which processes read each one
 | `HUB_EGRESS_ALLOW_PRIVATE` | empty | X D | Private hosts / CIDRs allowed |
 | `HUB_EGRESS_PROXY` | empty | X D | Outbound proxy |
 | `HUB_EGRESS_MAX_REDIRECTS` | 3 | X | Redirect hops, each re-checked |
+| `HUB_DOCLING_BASE_URL` | - | X | docling-serve for `doc.parse`, e.g. `http://host.docker.internal:5001`; reached through its own pinned client (D-057) |
+| `HUB_DOCLING_CONVERT_PATH` | `/v1/convert/source` | X | Conversion endpoint of the installed docling-serve |
+| `HUB_DOCLING_API_KEY` (`_FILE`) | - | X | Sent as `X-Api-Key` when docling-serve requires one |
 | `HUB_ARTIFACTS_ENABLED` | false | A X | Enables document-service artifacts and audit exports |
 | `HUB_DOC_SERVICE_URL` | - | A X | Internal base URL of the existing document service (required when enabled) |
 | `HUB_DOC_SERVICE_API_KEY` (`_FILE`) | - | A X | Agent Hub's own document-service key (required when enabled) |

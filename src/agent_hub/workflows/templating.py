@@ -4,6 +4,11 @@
 path segment indexes a list. A value that is exactly one reference keeps its type; a reference inside a
 longer string is interpolated as text (JSON for non-strings).
 
+A ``*`` segment maps the rest of the path over every element of a list and concatenates the results, so
+``${steps.parse.result.*.low_quality}`` is one flat list of every document's low-quality pages and
+``${steps.parse.result.*.markdown_file_id}`` a list of IDs. With ``?``, elements missing the path are
+left out.
+
 ``${path?}`` resolves to null when the path is missing (a skipped step's result is null), instead of failing.
 ``${a ?? b}`` takes ``b`` when ``a`` is missing or null; the last alternative fails unless it ends in ``?``.
 
@@ -19,7 +24,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-_PATH = r"[A-Za-z_][\w.-]*"
+_PATH = r"[A-Za-z_][\w-]*(?:\.(?:[\w-]+|\*))*"
 _EXPR = rf"{_PATH}\??(?:\s*\?\?\s*{_PATH}\??)*"
 REFERENCE = re.compile(rf"\$\{{\s*({_EXPR})\s*\}}")
 _COALESCE = re.compile(r"\?\?(?=\s*[A-Za-z_])")
@@ -41,9 +46,24 @@ def lookup(path: str, scope: Mapping[str, Any], *, optional: bool = False) -> An
         raise TemplateError(f"${{{path}}}: unknown root {root!r} (use input, steps, item or index)")
     if root not in scope:
         raise TemplateError(f"${{{path}}}: {root!r} is not available here")
-    value: Any = scope[root]
-    walked = root
-    for part in rest:
+    return _walk(scope[root], rest, root, path, optional)
+
+
+def _walk(value: Any, parts: list[str], walked: str, path: str, optional: bool) -> Any:
+    for i, part in enumerate(parts):
+        if part == "*":
+            if not isinstance(value, list):
+                if optional:
+                    return None
+                raise TemplateError(f"${{{path}}}: '*' needs a list at {walked!r}")
+            found: list[Any] = []
+            for element in value:
+                each = _walk(element, parts[i + 1 :], f"{walked}.*", path, optional)
+                if isinstance(each, list):
+                    found.extend(each)
+                elif each is not None or not optional:
+                    found.append(each)
+            return found
         if isinstance(value, Mapping) and part in value:
             value = value[part]
         elif isinstance(value, list) and part.isdigit() and int(part) < len(value):

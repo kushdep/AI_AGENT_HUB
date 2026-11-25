@@ -12,6 +12,7 @@ from agent_hub.api.app import create_app, create_internal_app
 from agent_hub.api.idempotency import IdempotencyStore
 from agent_hub.api.routers.common import MAX_MESSAGE_CHARS
 from agent_hub.api.services import Services
+from agent_hub.common.crypto import KeyRing
 from agent_hub.common.ids import new_id
 from agent_hub.common.pagination import CursorCodec
 from agent_hub.common.run_types import RunMode
@@ -28,7 +29,7 @@ from agent_hub.identity.verifiers import SharedSecretVerifier
 from agent_hub.runs.manager import RunManager
 from agent_hub.runs.queue import RunQueue
 from agent_hub.store.records import TenantRecord
-from agent_hub.tenancy.llm_keys import LlmKeyRef
+from agent_hub.tenancy.llm_keys import LlmKeyRef, LlmKeyService
 from agent_hub.tenancy.resolver import CachedTenantResolver
 from fakes import (
     AGENT,
@@ -543,6 +544,31 @@ class TestAdmin:
         assert rotated.json()["llm_key"]["id"] == "key-1"
         missing = await client.post(f"/admin/v1/tenants/{TENANT}/agents/agt_missing/enable", headers=PLATFORM)
         assert missing.status_code == 404
+
+    async def test_direct_mode_skips_litellm_provisioning(self, client: httpx.AsyncClient, env: Env) -> None:
+        class UntouchedKeyStore:
+            def __getattr__(self, name: str) -> Any:
+                raise AssertionError(f"direct mode must not read or write llm_keys ({name})")
+
+        env.services.llm_keys = LlmKeyService(
+            UntouchedKeyStore(),  # type: ignore[arg-type]
+            env.tenants,  # type: ignore[arg-type]
+            KeyRing.parse(KeyRing.generate_spec()),
+            provisioning=False,
+        )
+        created = await client.post(
+            "/admin/v1/tenants", json={"external_ref": "globex", "name": "Globex"}, headers=PLATFORM
+        )
+        assert created.status_code == 201, created.text
+        assert created.json()["status"] == "active" and created.json()["litellm_team_id"] is None
+        enabled = await client.post(f"/admin/v1/tenants/{TENANT}/agents/{AGENT}/enable", headers=PLATFORM)
+        assert enabled.status_code == 200 and enabled.json()["llm_key"] is None
+        rotated = await client.post(
+            f"/admin/v1/tenants/{TENANT}/agents/{AGENT}/keys/rotate", headers=PLATFORM
+        )
+        assert rotated.status_code == 200 and rotated.json()["llm_key"] is None
+        disabled = await client.post(f"/admin/v1/tenants/{TENANT}/agents/{AGENT}/disable", headers=PLATFORM)
+        assert disabled.status_code == 200 and disabled.json()["enabled"] is False
 
 
 class TestJobs:

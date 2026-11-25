@@ -1,0 +1,56 @@
+{
+  "id": "vehicle-service-history",
+  "revision": 2,
+  "description": "Hand-checked service documents for the vehicle-service-history workflow (plan Phase 4). Add one case per upload: list its files under documents (paths under this dataset's folder) and the values a person read from them under expected. Field names are the output contract (docs/implementation/vahan-report-field-mapping.md). Only non-null expected values are scored. Score with: agent-hub eval-extraction config/evals/vehicle-service-history.json <responses dir> <report.json>",
+  "kinds": [
+    "clean_pdf",
+    "docx",
+    "xlsx",
+    "scanned_pdf",
+    "photo"
+  ],
+  "cases": [
+    {
+      "id": "example-template",
+      "kind": "clean_pdf",
+      "documents": [
+        "vehicle-service-history/example-template/invoice.pdf"
+      ],
+      "expected": {
+        "vehicle": {
+          "vin": null,
+          "registration_number": null,
+          "make": null,
+          "model": null,
+          "variant": null,
+          "model_year": null,
+          "fuel_type": null
+        },
+        "service_visits": [
+          {
+            "repair_order_number": null,
+            "invoice_number": null,
+            "service_date": null,
+            "odometer_reading": null,
+            "dealer_name": null,
+            "service_type": null,
+            "settlement_type": null,
+            "total_invoice_amount": null,
+            "lines": [
+              {
+                "line_type": null,
+                "operation_description": null,
+                "part_number": null,
+                "part_description": null,
+                "amount": null,
+                "component": null,
+                "action": null,
+                "body_panel": null
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

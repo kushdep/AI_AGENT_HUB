@@ -1,0 +1,23 @@
+# Hub model aliases -> local models served by Ollama (D-056). Select with:
+#   HUB_LLM_BACKEND=direct
+#   HUB_LLM_BASE_URL=http://host.docker.internal:11434/v1   (http://localhost:11434/v1 outside Docker)
+#   HUB_MODEL_ALIASES_PATH=config/model_aliases.local.yaml
+#
+# hub-qwen is built from a Modelfile (num_ctx 16384, temperature 0, repeat_penalty 1.0, num_predict 8192);
+# see docs/implementation/local-llm-vehicle-service-history-plan.md, Phase 0. Swapping the model (for
+# example to Gemma 3 12B, or qwen3-vl:8b for scans) is a change to `model:` here.
+#
+# extra_body is sent with every request to the alias. On Ollama's OpenAI-compatible API,
+# reasoning_effort "none" turns thinking off for models whose thinking is on/off; check it against the
+# installed Ollama version and model (`ollama show hub-qwen`).
+#
+# structured: json_schema sends response_format json_schema; switch an alias to `structured: tool_calling`
+# if the runtime rejects it.
+#
+# No embedding aliases: knowledge ingestion and kb.search stay off in the local setup until an embedding
+# model is chosen (plan open decision 1). Keep the default cl100k_base tokenizer: it is the one baked
+# into the image for offline token estimates.
+aliases:
+  default: { model: "hub-qwen", max_tokens: 8192, temperature: 0, extra_body: { reasoning_effort: "none" } }
+  fast:    { model: "hub-qwen", max_tokens: 8192, temperature: 0, extra_body: { reasoning_effort: "none" } }
+  vision:  { model: "hub-qwen", max_tokens: 8192, temperature: 0, extra_body: { reasoning_effort: "none" } }

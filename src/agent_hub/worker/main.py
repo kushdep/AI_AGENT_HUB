@@ -18,9 +18,7 @@ from agent_hub.common.settings import Settings
 from agent_hub.events.archiver import EventArchiver
 from agent_hub.events.publisher import RedisEventPublisher
 from agent_hub.graphs.registry import GraphRegistry
-from agent_hub.llm.aliases import AliasResolver
-from agent_hub.llm.client import LiteLLMModelClient
-from agent_hub.llm.keys import KeyCache
+from agent_hub.llm.factory import build_model_client
 from agent_hub.observability.health_server import HealthServer
 from agent_hub.observability.langfuse import LangfuseCallbacks
 from agent_hub.observability.logging import configure_logging, get_logger
@@ -97,14 +95,7 @@ async def run_worker(settings: Settings) -> None:
     keys = LlmKeyService(
         S.LlmKeyStore(db), tenants, KeyRing.parse(settings.kek), cache_ttl_s=settings.llm_key_cache_ttl_s
     )
-    models = LiteLLMModelClient(
-        base_url=settings.litellm_base_url,
-        aliases=AliasResolver.load(settings.model_aliases_path),
-        keys=KeyCache(keys),
-        settings=tenant_settings,
-        read_timeout_s=settings.llm_read_timeout_s,
-        stream_idle_timeout_s=settings.llm_stream_idle_timeout_s,
-    )
+    models = build_model_client(settings, tenant_settings, keys=keys)
     registry = GraphRegistry(checkpointer.saver, cache_size=settings.graph_cache_size)
     registry.load_plugins()
     audit = AuditWriter(db.tenant_session)
@@ -154,17 +145,19 @@ async def run_worker(settings: Settings) -> None:
         worker_id=worker_id,
     )
     probe = httpx.AsyncClient(timeout=1)
+    # LiteLLM: /health/liveliness ("litellm"); direct: {HUB_LLM_BASE_URL}/models ("llm").
+    model_probe = models.readiness_probe()
 
     async def readiness() -> dict[str, bool]:
-        checks = {"mongo": False, "redis": False, "litellm": False, "consumer": consumer.running}
+        checks = {"mongo": False, "redis": False, model_probe.name: False, "consumer": consumer.running}
         with contextlib.suppress(Exception):
             await asyncio.wait_for(db.ping(), 1)
             checks["mongo"] = True
         with contextlib.suppress(Exception):
             checks["redis"] = bool(await asyncio.wait_for(redis.ping(), 1))
         with contextlib.suppress(Exception):
-            response = await probe.get(f"{settings.litellm_base_url.rstrip('/')}/health/liveliness")
-            checks["litellm"] = response.status_code == 200
+            response = await probe.get(model_probe.url, headers=model_probe.headers)
+            checks[model_probe.name] = response.status_code == 200
         return checks
 
     health = HealthServer(settings.internal_port, readiness)

@@ -89,7 +89,7 @@ async def publish_version(
     version = await services.agent_registry.publish(
         principal.tenant_id, agent_id, spec, principal.user_id, tools
     )
-    # Provision the agent key before admitting runs through enablement.
+    # Provision the agent key before admitting runs through enablement (a no-op in direct mode).
     await services.llm_keys.ensure_key(
         principal.tenant_id, agent_id, models=services.aliases.models(settings.allowed_model_aliases)
     )

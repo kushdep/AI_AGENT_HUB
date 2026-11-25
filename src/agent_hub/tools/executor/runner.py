@@ -15,7 +15,7 @@ from agent_hub.common.tool_specs import ExecContext, SideEffect, ToolSource, Too
 from agent_hub.observability.logging import get_logger
 from agent_hub.policy.grant_token import GrantClaims, GrantInvalid, GrantSigner
 from agent_hub.store.records import CredentialMeta, ToolCallRecord
-from agent_hub.tools.context import ArtifactStore, ToolExecContext
+from agent_hub.tools.context import ArtifactStore, InternalService, ToolExecContext
 from agent_hub.tools.errors import TRANSIENT, ToolError, ToolFailure
 from agent_hub.tools.executor.adapters import ToolAdapter
 from agent_hub.tools.executor.breaker import CircuitBreaker, UpstreamBreaker, tool_key
@@ -99,6 +99,7 @@ class RunnerDeps:
     knowledge: Any | None = None
     extensions: Any | None = None
     files: Any | None = None
+    services: Mapping[str, InternalService] = field(default_factory=dict)
 
 
 class _Abandon(Exception):
@@ -303,6 +304,7 @@ class ToolRunner:
             artifacts=d.artifacts(row) if d.artifacts is not None else None,
             tenant_settings=settings,
             upstream=UpstreamBreaker(d.breaker),
+            services=d.services,
         )
         return ctx, cache
 

@@ -1,0 +1,18 @@
+# Hub model aliases -> models served by LM Studio (D-056). Select with:
+#   HUB_LLM_BACKEND=direct
+#   HUB_LLM_BASE_URL=http://host.docker.internal:1234/v1   (http://localhost:1234/v1 outside Docker)
+#   HUB_MODEL_ALIASES_PATH=config/model_aliases.lmstudio.yaml
+#
+# model: is the id from `curl http://localhost:1234/v1/models`. LM Studio has no Modelfile, so set these on
+# the loaded model instead (UI or `lms load <id> --context-length 16384`): context length 16384, repeat
+# penalty 1.0. Temperature and max_tokens are sent by the Hub on every request.
+#
+# reasoning_effort "none" is required for Qwen 3.5: with thinking on, LM Studio returns the whole answer,
+# JSON included, in reasoning_content and leaves content empty (checked on 2026-11-25).
+#
+# No embedding aliases, as in model_aliases.local.yaml (plan open decision 1). Keep the default
+# cl100k_base tokenizer.
+aliases:
+  default: { model: "qwen/qwen3.5-9b", max_tokens: 8192, temperature: 0, extra_body: { reasoning_effort: "none" } }
+  fast:    { model: "qwen/qwen3.5-9b", max_tokens: 8192, temperature: 0, extra_body: { reasoning_effort: "none" } }
+  vision:  { model: "qwen/qwen3.5-9b", max_tokens: 8192, temperature: 0, extra_body: { reasoning_effort: "none" } }

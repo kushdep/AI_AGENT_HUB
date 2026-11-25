@@ -57,6 +57,8 @@ Each entry records what was decided, the options considered, why, and the conseq
 | D-051 | 2026-11-17 | Sandbox | Production default gVisor runsc; Kata optional |
 | D-052 | 2026-11-17 | Tenancy | No dedicated DB tier in v1 |
 | D-053 | 2026-11-17 | Recovery | RPO ≤ 15 min; RTO ≤ 2 h |
+| D-056 | 2026-11-25 | Models | Optional direct backend for local models (LiteLLM stays the default) |
+| D-057 | 2026-11-25 | Egress | Internal services (docling-serve) get their own pinned client |
 
 ---
 
@@ -282,3 +284,15 @@ Each entry records what was decided, the options considered, why, and the conseq
 - **Decision:** New documents use a server-assigned **ObjectId** `_id`. Natural-key uniqueness is enforced by `key_index()` (`*_id_uq` / `*_key_uq`). Public ids (`agt_…`, `run_…`) stay in the `id` field (or composite key fields). Upserts and maintenance match on key fields, not `_id`. Existing string `_id`s are rewritten with `agent-hub migrate-ids` (see [objectid-migration-plan.md](../implementation/objectid-migration-plan.md)).
 - **Rationale:** Aligns with usual Mongo practice while keeping find-or-create semantics through indexes; repositories never expose `_id`.
 - **Consequences:** Phase 0–2 code changes ship independently of the data rewrite; writers must stop for `migrate-ids`; `kb_chunks` vector indexes are recreated after rename.
+
+## D-056 Models: optional direct backend for local models
+- **Options:** keep LiteLLM in front of the local runtime; call the local runtime's OpenAI-compatible API directly from the Hub.
+- **Decision:** `HUB_LLM_BACKEND=direct` makes the Model Client call one OpenAI-compatible endpoint (`HUB_LLM_BASE_URL`, for example Ollama) with one fixed key (`HUB_LLM_API_KEY`). `litellm` remains the default, so D-002 and D-028 still hold for every deployment that does not opt in.
+- **Rationale:** the local document-extraction setup runs with no LiteLLM and no hosted provider ([plan](../implementation/local-llm-vehicle-service-history-plan.md)); both backends speak the same API, so one shared call path serves both.
+- **Consequences:** in direct mode there are no per-agent keys: LiteLLM team/key provisioning, rotation and revocation are no-ops and admin responses return `llm_key: null`. Requests carry no LiteLLM `metadata` or `user`; `cost_usd` is 0, so dollar budgets stop applying while token budgets remain. Per-alias `extra_body` fields (such as `reasoning_effort: none`) are sent with every call, aliases live in `config/model_aliases.local.yaml`, LLM timeouts default to 300 s read and 120 s stream idle, and worker readiness checks `{HUB_LLM_BASE_URL}/models` as `llm`. See [LLD 06](../lld/r0/06-model-client.md#direct-backend-amendment-d-056).
+
+## D-057 Egress: internal services get their own pinned client
+- **Options:** add the docling host (`host.docker.internal`) to `HUB_EGRESS_ALLOW_PRIVATE`; give `doc.parse` a client that may reach only that host.
+- **Decision:** the tool executor builds a named internal service (`ctx.services["docling"]`) from `HUB_DOCLING_BASE_URL`: its own egress policy allows only that host to resolve to a private address, every request is pinned to it, redirects are refused and no outbound proxy is used. The shared egress policy is unchanged.
+- **Rationale:** the shared policy also serves `web.fetch` and other tools whose URLs a model chooses; allow-listing the Docker host there would expose every service on the developer machine (Ollama included).
+- **Consequences:** `ToolExecContext.services` and `RunnerDeps.services`; native tools reach deployment services only through it. Plan: [local-llm-vehicle-service-history-plan](../implementation/local-llm-vehicle-service-history-plan.md).

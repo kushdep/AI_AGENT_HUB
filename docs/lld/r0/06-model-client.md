@@ -210,6 +210,8 @@ Used by nodes (`nodes/model_call.py`). With tools (R1), `stream(..., tools=regis
 | 429 budget | `TENANT_BUDGET_EXCEEDED` | none | non-retryable |
 | 429 rate | `MODEL_RATE_LIMITED` | 1 retry within 10 s | retryable |
 | 400 content policy | `MODEL_CONTENT_FILTERED` | none | non-retryable |
+| 400 prompt longer than the context window | `MODEL_CONTEXT_EXCEEDED` | none | non-retryable; message names the alias and model and quotes the server |
+| Other 400 / 4xx | `MODEL_BAD_REQUEST` | none | non-retryable; message quotes the server's reason (first 300 characters) |
 | Alias not allowed | `MODEL_ALIAS_NOT_ALLOWED` | none | non-retryable |
 | Structured output invalid | `STRUCTURED_OUTPUT_INVALID` | 1 repair attempt | non-retryable |
 
@@ -231,3 +233,29 @@ Provider-level retries and fallbacks happen inside LiteLLM; the Hub retries only
 **Open questions**
 1. The local LiteLLM checkout (`LLM_AI_GW/litellm`) exposes the `x-litellm-response-cost` header and the `/team/new`, `/key/generate`, `/key/regenerate` endpoints. Confirm the production deployment runs the same version or newer.
 2. Should budget exhaustion fail the run, or fall back to a cheaper alias when the agent spec allows it?
+
+## Direct backend amendment (D-056)
+
+`HUB_LLM_BACKEND` picks the client in `llm/factory.py` for the worker, the knowledge service and therefore the api process's workflow `llm:` steps (`ModelLlmCaller`), the tool executor and the knowledge worker. Both clients subclass `OpenAICompatibleModelClient`, which owns alias resolution, the retry policy (section 5.2), streaming, structured output and embeddings.
+
+| Concern | `litellm` (default) | `direct` |
+|---------|---------------------|----------|
+| Endpoint | `HUB_LITELLM_BASE_URL` | `HUB_LLM_BASE_URL`, e.g. `http://host.docker.internal:11434/v1` for Ollama |
+| Key | Per (tenant, agent) virtual key through `KeyCache`; 401 drops it and retries once | `HUB_LLM_API_KEY` (a placeholder when unset); 401 fails at once with `LLM_KEY_INVALID` |
+| Request fields | `user`, `metadata` (section 3.3), `X-Request-Id` | `X-Request-Id` only; `max_tokens` instead of `max_completion_tokens`, which local servers do not document |
+| Cost | `x-litellm-response-cost` | Always 0: dollar budgets stop applying, token budgets remain |
+| Provisioning | Teams and keys (LLD 01 section 4.6) | `LlmKeyService(provisioning=False)`: ensure, rotate and revoke are no-ops; admin responses carry `llm_key: null` |
+| Worker readiness | `/health/liveliness` as `litellm` | `{HUB_LLM_BASE_URL}/models` as `llm` |
+| Span `gen_ai.system` | `litellm` | `direct` |
+
+**Alias extra fields.** An alias may carry `extra_body`, a mapping merged into every request body for that alias; the local alias file uses it to send `reasoning_effort: "none"`, which turns thinking off on Ollama's OpenAI-compatible API for models with on/off thinking. On the LiteLLM backend the Hub's `metadata` wins over an alias field of the same name.
+
+**Structured output.** Request fields are bound through `with_structured_output(..., **request)`, because keyword arguments given to the `ainvoke` of the sequence it returns never reach the model. With a Pydantic schema the OpenAI SDK parses the JSON itself, so an invalid reply raises inside the call; the client turns that into the section 3.4 repair attempt (the error is appended even when the raw reply is unavailable). A reply cut off at `max_tokens` (`finish_reason: length`) fails with `STRUCTURED_OUTPUT_INVALID` without a second attempt.
+
+| Env var | Default | Purpose |
+|---------|---------|---------|
+| `HUB_LLM_BACKEND` | `litellm` | `litellm` or `direct` |
+| `HUB_LLM_BASE_URL` | - | Direct endpoint; required in direct mode by api, worker, tool-executor, knowledge-worker and protocol-gateway |
+| `HUB_LLM_API_KEY` (`_FILE`) | - | Direct endpoint key, when the runtime checks one |
+| `HUB_LLM_READ_TIMEOUT_S` / `HUB_LLM_STREAM_IDLE_TIMEOUT_S` | 120 / 60 | Direct mode defaults to 300 / 120 unless set |
+| `HUB_MODEL_ALIASES_PATH` | `config/model_aliases.yaml` | `config/model_aliases.local.yaml` points `default`, `fast` and `vision` at `hub-qwen` |

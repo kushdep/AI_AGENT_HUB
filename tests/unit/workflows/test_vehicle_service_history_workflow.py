@@ -1,0 +1,296 @@
+"""The real vehicle-service-history workflow, run with fake tools, files and model."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+from agent_hub.audit.models import NullAudit
+from agent_hub.policy.models import PolicySubject
+from agent_hub.tools.direct import InvokeRequest
+from agent_hub.tools.gateway import ToolCallResult
+from agent_hub.workflows.library.vehicle_service_history import batches as batching
+from agent_hub.workflows.library.vehicle_service_history.assemble import combine
+from agent_hub.workflows.llm import LlmAnswer, LlmRequest
+from agent_hub.workflows.runner import WorkflowRunner
+from agent_hub.workflows.spec import load_workflows
+from fakes import principal
+
+ROOT = Path(__file__).resolve().parents[3]
+PARSED = {
+    "fil_inv": {
+        "document": "invoice.pdf",
+        "file_id": "fil_inv",
+        "kind": "pdf",
+        "status": "success",
+        "pages": [{"n": 1, "chars": 900, "tables": 1, "quality": "ok"}],
+        "markdown_file_id": "fil_inv_md",
+        "low_quality": [],
+        "truncated": False,
+    },
+    "fil_photo": {
+        "document": "job-card.jpg",
+        "file_id": "fil_photo",
+        "kind": "image",
+        "status": "success",
+        "pages": [{"n": 1, "chars": 3, "tables": 0, "quality": "low"}],
+        "markdown_file_id": None,
+        "low_quality": [
+            {
+                "document": "job-card.jpg",
+                "file_id": "fil_photo",
+                "n": 1,
+                "chars": 3,
+                "image_file_id": "fil_photo",
+            }
+        ],
+        "truncated": False,
+    },
+}
+EXTRACTIONS = {
+    "invoice.pdf": {
+        "document_type": "invoice",
+        "vehicle": {
+            "vin": "1M8GDM9AXKP042788",
+            "registration_number": "DL01AB1234",
+            "make": "Example",
+            "model": "Hatch",
+            "page": 1,
+        },
+        "service_visits": [
+            {
+                "service_date": "2025-03-14",
+                "odometer_reading": 20500,
+                "repair_order_number": "RO-77",
+                "invoice_number": "INV-2041",
+                "total_invoice_amount": 2600,
+                "page": 1,
+                "lines": [{"line_type": "part", "part_description": "Engine oil", "amount": 2600, "page": 1}],
+            }
+        ],
+        "extras": [],
+    },
+    "job-card.jpg": {
+        "document_type": "job card",
+        "vehicle": {"registration_number": "DL 01 AB 1234", "page": 1},
+        "service_visits": [
+            {
+                "service_date": "2025-03-14",
+                "odometer_reading": 20500,
+                "repair_order_number": "RO-77",
+                "customer_complaint": "Brake noise",
+                "page": 1,
+                "lines": [],
+            }
+        ],
+        "extras": [],
+    },
+}
+
+
+# What vehicle.read_table saves for the spreadsheet upload (read by columns, no model).
+DMS = {
+    "document_type": "service history export",
+    "vehicle": {"vin": "1M8GDM9AXKP042788", "registration_number": "DL01AB1234", "make": "Example"},
+    "service_visits": [
+        {
+            "repair_order_number": "RO-90",
+            "service_date": "02/02/2026",
+            "odometer_reading": "25010",
+            "total_invoice_amount": 4100.0,
+            "hints": {"service_category": "Maintenance"},
+            "lines": [
+                {"line_type": "labour", "operation_description": "Inspection with oil change"},
+                {"line_type": "part", "part_description": "OIL FILTER", "part_number": "OF-1"},
+            ],
+        }
+    ],
+    "extras": [{"name": "Sold Dealer Name", "value": "EXAMPLE MOTORS"}],
+}
+
+
+class Tools:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def invoke(
+        self,
+        subject: PolicySubject,
+        name: str,
+        request: InvokeRequest,
+        *,
+        idempotency_key: str | None,
+        request_id: str | None,
+    ) -> ToolCallResult:
+        self.calls.append((name, request.args))
+        tcl = f"tcl_{len(self.calls)}"
+        args = request.args
+        if name == "vehicle.read_table":
+            if args["file_id"] == "fil_dms":
+                result: Any = {
+                    "document": "dms.xlsx",
+                    "file_id": "fil_dms",
+                    "kind": "xlsx",
+                    "tabular": True,
+                    "extraction_file_id": "fil_dms_json",
+                    "notes": ["make was taken from the VIN's manufacturer code."],
+                    "unused_columns": ["Mileage Out"],
+                    "parse": [],
+                }
+            else:
+                found = PARSED[args["file_id"]]
+                result = {
+                    "document": found["document"],
+                    "file_id": args["file_id"],
+                    "kind": found["kind"],
+                    "tabular": False,
+                    "parse": [{"file_id": args["file_id"]}],
+                }
+        elif name == "doc.parse":
+            result = PARSED[args["file_id"]]
+        elif name == "vehicle.plan_classification":
+            pending = iter(args["extractions"])
+            documents = [
+                (i, t["document"], DMS if t["tabular"] else next(pending))
+                for i, t in enumerate(args["tables"])
+            ]
+            planned = batching.plan(documents)
+            for n, batch in enumerate(planned):
+                batch["text_file_id"] = f"fil_batch_{n}"
+                Files.content[f"fil_batch_{n}"] = batch.pop("text").encode()
+            result = {"batches": planned}
+        elif name == "vehicle.assemble_history":
+            result = combine(
+                args["tables"],
+                args["documents"],
+                args["extractions"],
+                {"fil_dms_json": DMS},
+                args["batches"],
+                args["classifications"],
+            ).model_dump(mode="json")
+        else:
+            raise AssertionError(name)
+        return ToolCallResult(tool_call_id=tcl, status="succeeded", result=result)
+
+    async def get_call(self, subject: PolicySubject, tool_call_id: str, *, is_admin: bool) -> Any:
+        raise AssertionError("every call finishes synchronously")
+
+
+class Files:
+    content = {
+        "fil_inv_md": b"# Document: invoice.pdf\n\n--- page 1 ---\n| Engine oil | 2600 |",
+        "fil_photo": b"\xff\xd8\xffjpeg",
+    }
+
+    async def get(self, tenant_id: str, file_id: str) -> Any:
+        return SimpleNamespace(content_type="image/jpeg" if file_id == "fil_photo" else "text/markdown")
+
+    async def read(self, tenant_id: str, file_id: str, *, max_bytes: int | None = None) -> bytes | None:
+        return self.content.get(file_id)
+
+
+class Model:
+    def __init__(self) -> None:
+        self.requests: list[LlmRequest] = []
+
+    async def call(self, principal: Any, request: LlmRequest) -> LlmAnswer:
+        self.requests.append(request)
+        usage = {"input_tokens": 10, "output_tokens": 5, "llm_calls": 1, "cost_usd": 0.0}
+        if request.model == "vision":
+            return LlmAnswer("=== job-card.jpg page 1 (vision) ===\nRO-77 Brake noise", usage)
+        assert request.output_schema is not None
+        if "vehicle" in request.output_schema["properties"]:
+            name = "invoice.pdf" if "Document: invoice.pdf" in request.prompt else "job-card.jpg"
+            result = EXTRACTIONS[name]
+        elif "Service visits from dms.xlsx" in request.prompt:
+            result = {
+                "service_visits": [
+                    {
+                        "visit_index": 0,
+                        "service_type": "Regular Service",
+                        "settlement_type": "Customer Paid",
+                        "key_work": ["Periodic service", "Oil filter replaced"],
+                        "components": [{"component": "Oil Filter", "action": "Replaced", "lines": [1]}],
+                    }
+                ]
+            }
+        elif "Service visits from invoice.pdf" in request.prompt:
+            result = {
+                "service_visits": [
+                    {
+                        "visit_index": 0,
+                        "service_type": "Regular Service",
+                        "settlement_type": None,
+                        "key_work": ["Oil change"],
+                        "components": [{"component": "Engine Oil", "action": "Replaced", "lines": [0]}],
+                    }
+                ]
+            }
+        else:
+            result = {"service_visits": []}
+        return LlmAnswer(result, usage)
+
+
+async def test_vehicle_service_history_workflow_end_to_end() -> None:
+    workflows = load_workflows(ROOT / "config/workflows")
+    tools, model = Tools(), Model()
+    runner = WorkflowRunner(workflows, tools=tools, audit=NullAudit(), llm=model, files=Files())
+    documents = [
+        {"file_id": "fil_inv", "name": "invoice.pdf", "kind": "pdf"},
+        {"file_id": "fil_dms", "name": "dms.xlsx", "kind": "xlsx"},
+        {"file_id": "fil_photo", "name": "job-card.jpg", "kind": "image"},
+    ]
+    result = await runner.invoke(
+        principal(), "vehicle-service-history", {"documents": documents}, idempotency_key=None
+    )
+    assert result.status == "succeeded", result.view()
+    # The spreadsheet is read by columns: it is never sent to Docling or to the extraction model.
+    assert [(name, args.get("file_id")) for name, args in tools.calls] == [
+        ("vehicle.read_table", "fil_inv"),
+        ("vehicle.read_table", "fil_dms"),
+        ("vehicle.read_table", "fil_photo"),
+        ("doc.parse", "fil_inv"),
+        ("doc.parse", "fil_photo"),
+        ("vehicle.plan_classification", None),
+        ("vehicle.assemble_history", None),
+    ]
+
+    vision, invoice_visits, photo_visits, *classify = model.requests
+    assert vision.model == "vision" and vision.images == ["data:image/jpeg;base64,/9j/anBlZw=="]
+    assert "=== job-card.jpg page 1 (vision) ===" in vision.prompt
+    assert "| Engine oil | 2600 |" in invoice_visits.prompt  # the stored Markdown is appended
+    assert "RO-77 Brake noise" in photo_visits.prompt  # the vision transcription reaches the extractor
+    # One small batch per document; the batch text file is appended to the classify prompt.
+    assert len(classify) == 3
+    dms_batch = next(r for r in classify if "dms.xlsx" in r.prompt)
+    assert "workshop service type: Maintenance" in dms_batch.prompt
+    assert "line 1 part: OIL FILTER [OF-1]" in dms_batch.prompt
+
+    output = result.output
+    assert set(output) == {"vehicle", "service_visits", "extras", "review", "documents"}
+    first, second = output["service_visits"]  # sorted by service date
+    # The invoice and the job card describe one visit.
+    assert (first["repair_order_number"], first["customer_complaint"], first["service_type"]) == (
+        "RO-77",
+        "Brake noise",
+        "Regular Service",
+    )
+    assert first["lines"][0]["component"] == "Engine Oil" and first["key_work"] == ["Oil change"]
+    assert [s["document"] for s in first["source"]] == ["invoice.pdf", "job-card.jpg"]
+    # The spreadsheet visit, with its classification mapped back onto its lines.
+    assert (second["repair_order_number"], second["service_date"], second["odometer_reading"]) == (
+        "RO-90",
+        "2026-02-02",
+        25010,
+    )
+    assert second["settlement_type"] == "Customer Paid"
+    assert [(line["component"], line["action"]) for line in second["lines"]] == [
+        ("Engine Oil", "Replaced"),  # named by its wording ("oil change"), see rules.py
+        ("Oil Filter", "Replaced"),
+    ]
+    assert [d["document"] for d in output["documents"]] == ["invoice.pdf", "dms.xlsx", "job-card.jpg"]
+    assert output["documents"][2]["low_quality_pages"] == [1]
+    assert output["extras"]["Sold Dealer Name"]["value"] == "EXAMPLE MOTORS"
+    codes = {(r["code"], r["path"]) for r in output["review"]}
+    assert ("TABLE_READ", "documents[1]") in codes and ("PAGES_RE_READ", "documents[2]") in codes

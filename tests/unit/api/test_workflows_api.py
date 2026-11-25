@@ -54,6 +54,16 @@ WORKFLOWS = {
             [{"id": "seen", "tool": "hub.echo", "args": {"text": "${input.document.file_id}"}}],
             output={"file": "${input.document}", "note": "${input.note}"},
         ),
+        workflow(
+            "docs-echo",
+            [{"id": "seen", "tool": "hub.echo", "args": {"text": "names: ${input.documents.*.name}"}}],
+            input={
+                "type": "object",
+                "required": ["documents"],
+                "properties": {"documents": {"type": "array", "minItems": 1, "items": {"type": "object"}}},
+            },
+            output={"documents": "${input.documents}", "extra": "${input.extra?}"},
+        ),
     )
 }
 
@@ -103,6 +113,7 @@ async def test_list_and_describe(client: httpx.AsyncClient) -> None:
     assert [w["name"] for w in listed.json()["data"]] == [
         "denied",
         "doc-echo",
+        "docs-echo",
         "echo-chain",
         "needs-approval",
         "writes",
@@ -202,6 +213,31 @@ async def test_multipart_rejects_unsupported_and_conflicting_parts(client: httpx
     assert twice.status_code == 400
     not_json = await upload(client, {"document": ("a.pdf", PDF, "application/pdf")}, {"input": "{oops"})
     assert not_json.status_code == 400
+
+
+async def test_several_files_under_one_part_become_a_list(client: httpx.AsyncClient) -> None:
+    files = [
+        ("documents", ("invoice.pdf", PDF, "application/pdf")),
+        ("documents", ("job-card.pdf", PDF, "application/pdf")),
+        ("extra", ("a.pdf", PDF, "application/pdf")),
+        ("extra", ("b.pdf", PDF, "application/pdf")),
+    ]
+    response = await client.post("/v1/workflows/docs-echo/invoke", files=files, headers=identity())
+    assert response.status_code == 200, response.text
+    output = response.json()["output"]
+    assert [d["name"] for d in output["documents"]] == ["invoice.pdf", "job-card.pdf"]
+    assert [d["name"] for d in output["extra"]] == ["a.pdf", "b.pdf"]  # repeated part, no array schema
+    assert response.json()["steps"]["seen"]["result"] == {
+        "echo": {"text": 'names: ["invoice.pdf", "job-card.pdf"]'}
+    }
+    # A single file still becomes a one-item list when the property is an array.
+    single = await client.post(
+        "/v1/workflows/docs-echo/invoke",
+        files={"documents": ("only.pdf", PDF, "application/pdf")},
+        headers=identity(),
+    )
+    assert single.status_code == 200, single.text
+    assert [d["name"] for d in single.json()["output"]["documents"]] == ["only.pdf"]
 
 
 async def test_large_json_body_is_still_limited(client: httpx.AsyncClient) -> None:

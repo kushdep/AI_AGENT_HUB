@@ -7,7 +7,7 @@ and no access to credentials outside their ``credential_refs``.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
@@ -88,6 +88,21 @@ class UpstreamHealth(Protocol):
     async def record(self, host: str, *, ok: bool, transient: bool = True) -> None: ...
 
 
+@dataclass(frozen=True)
+class InternalService:
+    """A deployment-configured internal endpoint (such as docling-serve) and the client that reaches it.
+
+    ``http`` may connect to the service's host even when it resolves to a private address; callers pin it
+    to ``host``, so the exception never extends to other hosts or to model-chosen URLs.
+    """
+
+    base_url: str
+    host: str
+    http: HttpFactory
+    headers: dict[str, str] = field(default_factory=dict)
+    paths: dict[str, str] = field(default_factory=dict)  # named endpoint paths, e.g. {"convert": ...}
+
+
 class _NeverCancelled:
     def is_set(self) -> bool:
         return False
@@ -126,6 +141,7 @@ class ToolExecContext:
     artifacts: ArtifactStore | None = None
     tenant_settings: TenantSettings = field(default_factory=TenantSettings)
     upstream: UpstreamHealth = field(default_factory=_AlwaysHealthy)
+    services: Mapping[str, InternalService] = field(default_factory=dict)
     audit_details: dict[str, Any] = field(default_factory=dict)
 
     def remaining(self) -> float:

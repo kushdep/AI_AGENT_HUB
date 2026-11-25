@@ -189,6 +189,25 @@ def eval_gate(candidate: Path, baseline: Path) -> None:
     typer.echo("Evaluation regression gate passed.")
 
 
+@app.command("eval-extraction")
+def eval_extraction(dataset: Path, responses: Path, output: Path) -> None:
+    """Score saved workflow responses (``<responses>/<case id>.json``) against a labelled dataset."""
+    import json
+
+    from agent_hub.workflows.library.vehicle_service_history.evaluation import report
+
+    data = json.loads(dataset.read_text())
+    saved = {p.stem: json.loads(p.read_text()) for p in sorted(responses.glob("*.json"))}
+    result = report(data, saved)
+    output.write_text(json.dumps(result, indent=2) + "\n")
+    timing = result["duration_ms"]
+    typer.echo(
+        f"accuracy={result['accuracy']} visit_recall={result['visit_recall']} "
+        f"visit_precision={result['visit_precision']} median_ms={timing['median']} max_ms={timing['max']} "
+        f"cases={len(result['cases'])} report={output}"
+    )
+
+
 @app.command("eval-import-langfuse")
 def eval_import_langfuse(name: str, output: Path) -> None:
     """Export bounded Langfuse dataset cases with metadata.hub replay recordings."""

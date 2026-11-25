@@ -1,8 +1,9 @@
-"""Hub model aliases to LiteLLM model groups (LLD 06 section 3.1)."""
+"""Hub model aliases to LiteLLM model groups, or to local model names in direct mode (LLD 06 section 3.1)."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -21,6 +22,13 @@ class AliasConfig:
     max_tokens: int | None = None
     temperature: float | None = None
     structured: Literal["json_schema", "tool_calling"] = "json_schema"
+    # Extra request-body fields sent on every call to this alias, such as Ollama's
+    # ``reasoning_effort: none`` to turn model thinking off.
+    extra_body: Mapping[str, Any] = field(default_factory=dict, hash=False)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.extra_body, Mapping):
+            raise ValueError(f"alias {self.name}: extra_body must be a mapping")
 
 
 @dataclass(frozen=True)
@@ -30,6 +38,7 @@ class ResolvedModel:
     max_tokens: int | None
     temperature: float | None
     structured: str
+    extra_body: Mapping[str, Any] = field(default_factory=dict, hash=False)
 
 
 class AliasResolver:
@@ -94,4 +103,5 @@ class AliasResolver:
             max_tokens=resolved_max_tokens,
             temperature=resolved_temperature,
             structured=config.structured,
+            extra_body=config.extra_body,
         )

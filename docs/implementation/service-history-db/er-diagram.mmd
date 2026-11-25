@@ -1,0 +1,189 @@
+erDiagram
+    vehicles ||--o{ service_visits : "vehicle_id"
+    vehicles ||--o{ source_documents : "vehicle_id"
+    vehicles ||--o{ vehicle_reports : "vehicle_id"
+    vehicle_reports }o--o{ service_visits : "visit_ids"
+    service_visits }o--o{ source_documents : "sources[].document_id"
+    service_schedules ||--o{ vehicles : "make + model + fuel_type (lookup)"
+    service_visits ||..o{ service_line : "embeds lines[]"
+    service_visits ||..o{ visit_extra : "embeds extras[]"
+    service_visits ||..o{ source_ref : "embeds sources[]"
+    source_documents ||..o{ review_item : "embeds review[]"
+    vehicle_reports ||..|| report_summary : "embeds summary"
+    vehicle_reports ||..|| health_score : "embeds health_score"
+    vehicles {
+        objectId _id PK
+        string tenant_id
+        string vin UK
+        string registration_number
+        string make
+        string model
+        string variant
+        int model_year
+        string engine_number
+        enum fuel_type
+        string body_type
+        string transmission
+        int engine_capacity_cc
+        int seating_capacity
+        string color
+        string vehicle_category
+        string registration_country
+        date registration_date
+        date original_delivery_date
+        string registration_state
+        string rto
+        string rc_status
+        string customer_name
+        int ownership_sequence
+        string ownership_type
+        string financer_name
+        string financing_status
+        string loan_type
+        object field_origins
+        date vahan_fetched_at
+        date created_at
+        date updated_at
+    }
+    service_visits {
+        objectId _id PK
+        string tenant_id
+        objectId vehicle_id FK
+        string repair_order_number
+        date service_date
+        date delivery_date
+        int odometer_reading
+        enum service_type
+        enum service_category
+        string oem_service_type
+        string service_package
+        int service_number
+        string service_advisor
+        string customer_complaint
+        array_string key_work
+        string dealer_code
+        string dealer_name
+        string dealer_city
+        string technician_id
+        string technician_notes
+        enum qc_status
+        string invoice_number
+        decimal total_parts_amount
+        decimal total_labor_amount
+        decimal discount_amount
+        decimal tax_amount
+        decimal total_invoice_amount
+        enum currency
+        enum settlement_type
+        enum settlement_category
+        decimal warranty_parts_amount
+        decimal warranty_labor_amount
+        decimal battery_state_of_health
+        array_string diagnostic_trouble_codes
+        string ecu_software_version
+        date next_service_due_date
+        array lines
+        array extras
+        array sources
+        date created_at
+        date updated_at
+    }
+    service_line {
+        enum line_type
+        string operation_code
+        string operation_description
+        decimal labor_hours
+        string part_number
+        string part_description
+        decimal part_quantity
+        decimal part_unit_price
+        enum part_category
+        bool is_oem_genuine
+        decimal amount
+        enum component
+        enum position
+        enum action
+        enum body_panel
+        enum view
+    }
+    visit_extra {
+        string name
+        mixed value
+    }
+    source_ref {
+        objectId document_id FK
+        string document_name
+        int page
+        enum source_type
+    }
+    source_documents {
+        objectId _id PK
+        string tenant_id
+        objectId vehicle_id FK
+        string file_name
+        string content_type
+        int size_bytes
+        string storage_key
+        string sha256
+        enum status
+        string kind
+        string ai_request_id
+        string ai_workflow
+        int visits_found
+        array review
+        object error
+        date uploaded_at
+        date processed_at
+    }
+    review_item {
+        enum severity
+        string code
+        string path
+        string message
+        bool resolved
+        string resolved_by
+    }
+    vehicle_reports {
+        objectId _id PK
+        string tenant_id
+        string report_id UK
+        objectId vehicle_id FK
+        array_objectId visit_ids FK
+        object summary
+        object health_score
+        string pdf_storage_key
+        date generated_at
+    }
+    report_summary {
+        int total_services
+        int first_odometer
+        int latest_odometer
+        int average_service_interval_km
+        int average_service_interval_days
+        int history_span_days
+        int total_distance_km
+        decimal total_service_cost
+        decimal average_service_cost
+        decimal cost_per_km
+        int total_parts_replaced
+        int unique_components_replaced
+        int distinct_service_centres
+        object services_by_type
+    }
+    health_score {
+        decimal overall
+        decimal maintenance_consistency
+        decimal odometer_consistency
+        decimal repair_indicators
+        string method_version
+    }
+    service_schedules {
+        objectId _id PK
+        string make
+        string model
+        enum fuel_type
+        int interval_km
+        int interval_months
+        int free_services
+        string source_note
+    }

@@ -95,9 +95,11 @@ def build_services(settings: Settings, *, partner_only: bool = False) -> Service
     webhook_queue = WebhookQueue(redis)
     webhook_outbox = WebhookOutbox(webhook_queue)
     run_store, sessions, agents = S.RunStore(db), S.SessionStore(db), S.AgentStore(db)
+    # Direct mode (D-056) has no LiteLLM: team/key provisioning, rotation and revocation are no-ops.
+    litellm = settings.llm_backend == "litellm"
     admin = (
         LiteLLMAdmin(settings.litellm_base_url, settings.litellm_admin_key, http=http)
-        if settings.litellm_admin_key and not partner_only
+        if litellm and settings.litellm_admin_key and not partner_only
         else None
     )
     llm_keys = LlmKeyService(
@@ -106,6 +108,7 @@ def build_services(settings: Settings, *, partner_only: bool = False) -> Service
         KeyRing.parse(settings.kek),
         admin=admin,
         cache_ttl_s=settings.llm_key_cache_ttl_s,
+        provisioning=litellm,
     )
     audit = AuditWriter(db.tenant_session)
     tool_stack = build_tool_stack(settings, db, redis, tenant_settings, audit)
@@ -225,6 +228,7 @@ def build_services(settings: Settings, *, partner_only: bool = False) -> Service
             audit=audit,
             runs=run_manager,
             run_store=run_store,
+            # The knowledge Model Client follows HUB_LLM_BACKEND, so llm: steps can run on a local model.
             llm=ModelLlmCaller(knowledge_service.models, agents),
             files=files,
         ),

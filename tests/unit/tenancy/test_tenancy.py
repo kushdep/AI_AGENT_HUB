@@ -233,3 +233,16 @@ class TestLlmKeyService:
         svc = LlmKeyService(FakeKeys(), FakeTenants(tenant_record()), KeyRing.parse(KeyRing.generate_spec()))
         with pytest.raises(LlmProvisioningFailed):
             await svc.ensure_key(TENANT, AGENT, models=[])
+
+    async def test_direct_mode_skips_provisioning(self) -> None:
+        keys = FakeKeys()
+        tenants = FakeTenants(dataclasses.replace(tenant_record(), litellm_team_id=None))
+        admin = LiteLLMAdmin(BASE, "sk-master", retry_delays=())
+        svc = LlmKeyService(keys, tenants, KeyRing.parse(KeyRing.generate_spec()), admin, provisioning=False)
+        assert svc.provisioning is False
+        with respx.mock:  # no routes: any LiteLLM request would fail the test
+            assert await svc.ensure_team(TENANT, max_budget=50) is None
+            assert await svc.ensure_key(TENANT, AGENT, models=["hub-qwen"]) is None
+            assert await svc.rotate_key(TENANT, AGENT) is None
+            await svc.revoke_key(TENANT, AGENT)
+        assert keys.rows == {} and tenants.rows[TENANT].litellm_team_id is None

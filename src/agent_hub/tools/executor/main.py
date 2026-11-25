@@ -39,7 +39,7 @@ from agent_hub.tools.executor.breaker import CircuitBreaker
 from agent_hub.tools.executor.cache import CacheStore
 from agent_hub.tools.executor.cancel import CancelRegistry
 from agent_hub.tools.executor.consumer import ToolConsumer
-from agent_hub.tools.executor.egress import EgressFactory
+from agent_hub.tools.executor.egress import EgressFactory, internal_services
 from agent_hub.tools.executor.limits import ToolLimits
 from agent_hub.tools.executor.mcp_sync import McpSyncHandler
 from agent_hub.tools.executor.runner import RunnerConfig, RunnerDeps, TerminalHook, ToolRunner
@@ -161,6 +161,7 @@ async def run_tool_executor(
             knowledge=knowledge_service,
             extensions=extension_services,
             files=S.FileStore(db),
+            services=internal_services(settings),
         ),
         RunnerConfig(
             executor_id=executor_id,

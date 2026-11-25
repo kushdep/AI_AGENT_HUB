@@ -14,6 +14,8 @@ from agent_hub.tools.spec import validate_spec
 
 ENTRY_POINT_GROUP = "agent_hub.tools"
 BUILTIN_PACKAGE = "agent_hub.tools.native.builtin"
+# Tools that belong to one workflow live with it; importing the package registers them.
+WORKFLOW_TOOLS_PACKAGE = "agent_hub.workflows.library"
 
 log = get_logger(__name__)
 
@@ -30,8 +32,9 @@ class SyncedTool:
 
 
 def load_native_tools(*, entry_points: bool = True) -> dict[str, NativeTool]:
-    """Import built-ins and every ``agent_hub.tools`` entry point, then validate all specs."""
+    """Import built-ins, workflow tools and every ``agent_hub.tools`` entry point, then validate all specs."""
     importlib.import_module(BUILTIN_PACKAGE)
+    importlib.import_module(WORKFLOW_TOOLS_PACKAGE)
     if entry_points:
         for entry in importlib.metadata.entry_points(group=ENTRY_POINT_GROUP):
             if entry.value.split(":")[0] == BUILTIN_PACKAGE:

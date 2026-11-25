@@ -59,6 +59,33 @@ def test_optional_reference_becomes_null() -> None:
         render("${secret.x?}", SCOPE)
 
 
+PARSED = {
+    "steps": {
+        "parse": {
+            "status": "succeeded",
+            "result": [
+                {"id": "fil_a", "low": [{"n": 2}, {"n": 3}]},
+                {"id": "fil_b", "low": []},
+                {"low": [{"n": 1}]},
+            ],
+            "error": None,
+        }
+    }
+}
+
+
+def test_wildcard_maps_and_flattens_lists() -> None:
+    assert render("${steps.parse.result.*.low}", PARSED) == [{"n": 2}, {"n": 3}, {"n": 1}]
+    assert render("${steps.parse.result.*.low.*.n}", PARSED) == [2, 3, 1]
+    assert render("${steps.parse.result.*.id?}", PARSED) == ["fil_a", "fil_b"]
+    assert render("ids=${steps.parse.result.*.id?}", PARSED) == 'ids=["fil_a", "fil_b"]'
+    assert step_references("${steps.parse.result.*.low}") == {"parse"}
+    with pytest.raises(TemplateError, match="nothing at 'id'"):
+        render("${steps.parse.result.*.id}", PARSED)
+    with pytest.raises(TemplateError, match="needs a list"):
+        render("${input.name.*}", SCOPE)
+
+
 def test_fallback_takes_the_first_present_value() -> None:
     assert render("${steps.s.result.lat ?? input.n}", SKIPPED) == 2
     assert render("${input.name ?? input.n}", SCOPE) == "x"

@@ -1,6 +1,6 @@
 # Format profile for Tata Motors: built by scripts/build_format_profile.py from the
 # "TATA" sheet of the service-history data dictionary. Rebuild instead of
-# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+# editing fields by hand; the signature (signature_checked: true) and value_maps are curated.
 id: tata_pdf_v1
 brand: Tata Motors
 title: TATA MOTORS OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
@@ -286,3 +286,11 @@ fields:
   maps_to: null
   targets:
     remarks: null
+value_maps:
+- field: Billing Type
+  target: visit.settlement_type
+  values:
+    Customer Billing: Customer Paid
+    Warranty Claim: Warranty
+    Insurance Settlement: Insurance Claim
+    Internal / FOC: Free

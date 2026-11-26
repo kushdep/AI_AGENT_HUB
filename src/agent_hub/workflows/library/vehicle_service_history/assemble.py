@@ -322,7 +322,9 @@ def _build_visit(
         source=[source],
         **values,
     )
-    _apply_classes(visit, label, VISIT_CLASSIFIED, review, path)
+    # Step T10: a value the export's own words gave (through the format's value map) wins over the classifier.
+    known = {f: raw[f] for f in VISIT_CLASSIFIED if _text(raw.get(f))}
+    _apply_classes(visit, {**label, **known}, VISIT_CLASSIFIED, review, path)
     raw_lines = raw.get("lines") or []
     ruled = {j: rl for j, line in enumerate(raw_lines) if isinstance(line, dict) and (rl := rule_label(line))}
     line_labels = _by_index(label.get("lines"), "line_index")

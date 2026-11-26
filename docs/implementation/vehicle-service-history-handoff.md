@@ -51,7 +51,7 @@ Reference inputs (on the user's machine, not in the repo):
 
 ## 4. Status
 
-Built: S1, S2, T1–T9 (T4 marked **to reconsider**; T5 profile-first), T11 (partly), D1–D3, rule labels + classify, assemble.
+Built: S1, S2, T1–T11 (T4, T10, T11 marked **to reconsider**; T5 profile-first), D1–D3, rule labels + classify, assemble.
 
 Recently built:
 - **T1**: per-sheet `rows_read` / `truncated` / `hidden`; blank rows not counted toward the limit; CSV
@@ -107,8 +107,13 @@ Recently built:
    target, `fields[].targets`), then `columns.py`. Built per raw name, not from the field's `maps_to` (Audi
    groups "Service Dealer Name" and "Service Dealer" = code in one field). Rebuilt all 20 profiles (only
    `targets` added). Brand-specific readings go in `TARGET_OVERRIDES` (build script; empty for now).
-4. **T10** value maps (`value_maps` section, seeded from "Dropdown / List" fields' `rules`), used by C2.
-5. **T11** make from the profile's brand. 6. Stage **E** (E2 tiers, E4 value maps, E8 profile rules).
+4. ✅ **T10** value maps: `FormatProfile.value_maps` (`formats.ValueMap`), seeded by hand for 13 profiles /
+   16 fields (service type, settlement type); null = left to the classifier; new words → note +
+   `values_unmapped`. Assemble: the mapped value wins over the classifier. Drafts copy the closest maps.
+5. ✅ **T11** make: column → trusted profile brand (`hint_matched` not false, `FormatProfile.make`; the VIN's
+   name when it agrees) → VIN; conflict note. Fuel from the model name (`table.fuel_of`). Monitor
+   `vehicle_make_source`, `vehicle_make_conflict`, `vehicle_fuel_source`.
+6. Stage **E** (E2 tiers, E4 value maps, E8 profile rules); C2's other rules (warranty > 0 → Warranty, …).
 7. Trim the 19 unchecked signatures once real exports arrive. 8. D4/D5a document layouts later (14
    document profiles exist, untrimmed).
 
@@ -146,7 +151,7 @@ Already broken before this work (not ours): lint-imports "Only the storage layer
 (`common/jsonutil` imports `bson`); ruff errors in `operations/migrate_ids.py`, `store/migrate.py`,
 `tests/integration/test_store_live.py`.
 
-Baseline: 984 passed, 1 skipped (the live-Mongo store test needs `HUB_TEST_MONGO_URL`).
+Baseline: 1001 passed, 1 skipped (the live-Mongo store test needs `HUB_TEST_MONGO_URL`).
 
 ## 7. Running the workflow locally
 

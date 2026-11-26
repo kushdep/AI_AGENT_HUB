@@ -1,6 +1,6 @@
 # Format profile for BYD: built by scripts/build_format_profile.py from the
 # "BYD" sheet of the service-history data dictionary. Rebuild instead of
-# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+# editing fields by hand; the signature (signature_checked: true) and value_maps are curated.
 id: byd_pdf_v1
 brand: BYD
 title: BYD OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
@@ -483,3 +483,11 @@ fields:
   maps_to: null
   targets:
     Claim Number: null
+value_maps:
+- field: Part Settlement Party (Bill To)
+  target: visit.settlement_type
+  values:
+    Customer Paid: Customer Paid
+    OEM Warranty: Warranty
+    Extended Warranty: Warranty
+    Insurance: Insurance Claim

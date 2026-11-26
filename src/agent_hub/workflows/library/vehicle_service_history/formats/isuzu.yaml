@@ -1,6 +1,6 @@
 # Format profile for Isuzu: built by scripts/build_format_profile.py from the
 # "ISUZU" sheet of the service-history data dictionary. Rebuild instead of
-# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+# editing fields by hand; the signature (signature_checked: true) and value_maps are curated.
 id: isuzu_raw_v1
 brand: Isuzu
 title: ISUZU OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
@@ -275,3 +275,12 @@ fields:
   maps_to: null
   targets:
     Technical Advice: null
+value_maps:
+- field: Repair Type
+  target: visit.service_type
+  values:
+    Periodic Maintenance: Regular Service
+    Running Repair: Major Repair
+    Warranty Claim: null
+    Accidental Repair: Accident Repair
+    Recall Campaign: Other

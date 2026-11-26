@@ -14,7 +14,8 @@ TO RECONSIDER (decided for now, open for review):
 - a draft is used before review (the sheet is read with it at once, with a note saying so);
 - sheets that step T2 skipped (no header row with 3 known columns) never reach T4;
 - a format the brand hint chose under 0.8 (``reason: weak_match``) also goes to T4; its draft (whole header,
-  so it scores 1.0 next time) then replaces that packaged profile for this export, value maps included (T10);
+  so it scores 1.0 next time) then replaces that packaged profile for this export. The draft copies the
+  closest profile's value maps (T10) for the headers it has; later changes to those maps do not reach it;
 - a draft is made only when the sheet has unknown columns with data.
 """
 
@@ -35,6 +36,7 @@ from agent_hub.workflows.library.vehicle_service_history.columns import (
 from agent_hub.workflows.library.vehicle_service_history.formats import (
     FormatProfile,
     ProfileField,
+    ValueMap,
     load_profiles,
 )
 
@@ -135,6 +137,23 @@ def _field(header: str, target: str | None, note: str) -> ProfileField:
     )
 
 
+def _value_maps(request: dict[str, Any]) -> tuple[ValueMap, ...]:
+    """Step T10: the closest profile's value maps for the headers this sheet has (its words carry over)."""
+    profile = _closest(request)
+    if profile is None:
+        return ()
+    have = {normalise_header(h): h for h in request["header"]}
+    raw = {f.name: f.raw_names for f in profile.fields}
+    maps = []
+    for vm in profile.value_maps:
+        headers = tuple(
+            have[k] for h in vm.headers or raw.get(vm.field, ()) if (k := normalise_header(h)) in have
+        )
+        if headers:
+            maps.append(vm.model_copy(update={"headers": headers}))
+    return tuple(maps)
+
+
 def draft_profile(
     document: str, request: dict[str, Any], mapped: dict[str, str], unmapped: list[str]
 ) -> FormatProfile:
@@ -166,4 +185,5 @@ def draft_profile(
         signature=tuple(signature),
         fields=tuple(fields),
         approval="pending",
+        value_maps=_value_maps(request),
     )

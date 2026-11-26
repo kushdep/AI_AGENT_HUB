@@ -161,6 +161,26 @@ class SheetVisits(BaseModel):
     summed: list[str] = Field(
         default_factory=list, description="T8/T9: visit amount columns read per line and summed per visit"
     )
+    values_mapped: dict[str, int] = Field(
+        default_factory=dict, description="T10: visits per field filled by the format's value maps"
+    )
+    values_left: int = Field(0, description="T10: known words that say nothing certain, left to classify")
+    values_unmapped: dict[str, dict[str, int]] = Field(
+        default_factory=dict, description="T10: header -> new word -> visits (words to add to the map)"
+    )
+
+
+class VehicleRead(BaseModel):
+    """Step T11: where the vehicle's make and fuel type came from."""
+
+    make_source: str | None = Field(
+        default=None, description="column, profile, vin_and_profile (they agree) or vin; null: not found"
+    )
+    profile_brand: str | None = Field(default=None, description="The trusted format brand, if any")
+    make_conflict: str | None = Field(
+        default=None, description="The VIN's make when it disagrees with the make read"
+    )
+    fuel_source: str | None = Field(default=None, description="column or model_name; null: not found")
 
 
 class SkippedSheet(BaseModel):
@@ -231,7 +251,8 @@ class ReadTableResult(BaseModel):
         default_factory=list, description="Step T2: sheets with no usable header row, with the reason"
     )
     formats: list[SheetFormat] = Field(default_factory=list, description="Step T3: format per sheet used")
-    visit_reads: list[SheetVisits] = Field(default_factory=list, description="Steps T7-T9 per sheet used")
+    visit_reads: list[SheetVisits] = Field(default_factory=list, description="Steps T7-T10 per sheet used")
+    vehicle_read: VehicleRead = Field(default_factory=VehicleRead, description="Step T11")
     rows: int = 0
     visits: int = 0
     lines: int = 0
@@ -355,6 +376,7 @@ async def _read_document(
             skipped_sheets=[SkippedSheet(**k) for k in reading.skipped],
             formats=[SheetFormat(**f) for f in reading.formats],
             visit_reads=[SheetVisits(**v) for v in reading.visit_reads],
+            vehicle_read=VehicleRead(**reading.vehicle_read),
         )
         result = ReadTableResult(**intake, tabular=False)
         if reading.tabular and reading.extraction is not None:
@@ -467,6 +489,14 @@ async def read_table(args: ReadTableArgs, ctx: ToolExecContext) -> ReadTableResu
         visits_tax_added=sum(v.tax_added for v in result.visit_reads),
         visits_tax_from_lines=sum(v.tax_from_lines for v in result.visit_reads),
         amounts_summed_from_lines={v.sheet: v.summed for v in result.visit_reads if v.summed},
+        # T10 event: visits filled by value maps, known words left to classify, new words per header.
+        values_mapped={v.sheet: v.values_mapped for v in result.visit_reads if v.values_mapped},
+        values_left=sum(v.values_left for v in result.visit_reads),
+        values_unmapped={v.sheet: v.values_unmapped for v in result.visit_reads if v.values_unmapped},
+        # T11 event: where make and fuel type came from, and a VIN that disagrees with the make.
+        vehicle_make_source=result.vehicle_read.make_source,
+        vehicle_make_conflict=result.vehicle_read.make_conflict,
+        vehicle_fuel_source=result.vehicle_read.fuel_source,
         # T4 event (request side): sheets sent to the columns model step and how many columns each.
         column_map_requests={r.sheet: len(r.columns) for r in result.column_maps},
         column_map_reasons={r.sheet: r.reason for r in result.column_maps},  # unknown_format / weak_match

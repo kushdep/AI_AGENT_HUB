@@ -39,6 +39,7 @@ from agent_hub.workflows.library.vehicle_service_history.formats import (
     FormatProfile,
     detect_format,
     load_profiles,
+    same_brand,
 )
 
 HEADER_SCAN_ROWS = 15
@@ -75,6 +76,30 @@ VISIT_NUMBERS = {
     "total_invoice_amount",
 }
 LINE_NUMBERS = {"labor_hours", "part_quantity", "part_unit_price", "amount"}
+# Step T11: fuel type from the model / variant name when no column gives it (canonical.yaml's fuel_type
+# values). Checked in this order; TO RECONSIDER as real exports arrive (e.g. "e-tron" was also a plug-in).
+FUEL_WORDS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("PHEV", re.compile(r"\bphev\b|plug[- ]?in hybrid", re.I)),
+    ("HYBRID", re.compile(r"\bhybrid\b|\bhev\b|\be:hev\b", re.I)),
+    ("CNG", re.compile(r"\bcng\b", re.I)),
+    ("BEV", re.compile(r"\bbev\b|\bev\b|\belectric\b|\be-?tron\b", re.I)),
+    (
+        "DIESEL",
+        re.compile(
+            r"\bdiesel\b|\b(?:tdi|crdi|crde|dci|ddis|cdi|tdci|d-?4d|multijet|m-?hawk|revotorq|dicor|bluehdi|"
+            r"kryotec|ecoblue)\b|\b\d{3} ?d\b",
+            re.I,
+        ),
+    ),
+    (
+        "PETROL",
+        re.compile(
+            r"\bpetrol\b|\b(?:tsi|tfsi|fsi|i-?vtec|vtec|revotron|mpi|t-?gdi|gdi|vvt|turbojet|ecoboost)\b|"
+            r"\b\d{3} ?i\b",
+            re.I,
+        ),
+    ),
+)
 LABOUR_WORDS = {"l", "lab", "labor", "labour", "service", "operation", "job"}
 PART_WORDS = {"p", "part", "parts", "spare", "spares", "material", "item"}
 
@@ -90,7 +115,8 @@ class TableReading:
     formats: list[dict[str, Any]] = field(default_factory=list)  # T3: detected format per sheet used
     # T4: sheets of an unknown format that still have unknown columns with data, for the model to map.
     unmapped: list[dict[str, Any]] = field(default_factory=list)
-    visit_reads: list[dict[str, Any]] = field(default_factory=list)  # T7-T9: per sheet used
+    visit_reads: list[dict[str, Any]] = field(default_factory=list)  # T7-T10: per sheet used
+    vehicle_read: dict[str, Any] = field(default_factory=dict)  # T11: where make and fuel type came from
     unused: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     extraction: dict[str, Any] | None = None
@@ -495,7 +521,20 @@ def _build_visit(
     return visit
 
 
-def _vehicle(rows: list[dict[tuple[str | None, str], str | None]], notes: Counter[str]) -> dict[str, Any]:
+def fuel_of(text: str | None) -> str | None:
+    """T11: the fuel type a model or variant name names ("Q3 quattro 35 TDI" -> DIESEL), if any."""
+    return next((fuel for fuel, words in FUEL_WORDS if text and words.search(text)), None)
+
+
+def _vehicle(
+    rows: list[dict[tuple[str | None, str], str | None]], notes: Counter[str], brand: str | None = None
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """T11: the vehicle block (most frequent value per field) and where make and fuel type came from.
+
+    Make: a make column; else the trusted profile ``brand`` (the VIN's own name for it when the VIN agrees,
+    e.g. "Land Rover" for the "Jaguar Land Rover" format); else the VIN's manufacturer code. Fuel type: a
+    fuel column; else the variant or model name (``FUEL_WORDS``).
+    """
     vehicle: dict[str, Any] = {}
     names = {name for row in rows for (role, name) in row if role == VEHICLE}
     for name in sorted(names):
@@ -506,10 +545,75 @@ def _vehicle(rows: list[dict[tuple[str | None, str], str | None]], notes: Counte
         if len({re.sub(r"\W", "", v).upper() for v in counts}) > 1:
             notes[f"The sheet has more than one {name}; the most frequent value was used."] += 1
     vin = re.sub(r"\W", "", vehicle.get("vin") or "").upper()
-    if not vehicle.get("make") and (make := WMI_MAKES.get(vin[:3])):
-        vehicle["make"] = make
+    vin_make = WMI_MAKES.get(vin[:3])
+    read: dict[str, Any] = {"make_source": None, "fuel_source": None, "make_conflict": None}
+    if vehicle.get("make"):
+        read["make_source"] = "column"
+    elif brand and vin_make and same_brand(brand, vin_make):
+        vehicle["make"], read["make_source"] = vin_make, "vin_and_profile"
+        notes["make was taken from the VIN's manufacturer code, which agrees with the export format."] += 1
+    elif brand:
+        vehicle["make"], read["make_source"] = brand, "profile"
+        notes[f"make was taken from the export format's brand ({brand})."] += 1
+    elif vin_make:
+        vehicle["make"], read["make_source"] = vin_make, "vin"
         notes["make was taken from the VIN's manufacturer code (first three characters)."] += 1
-    return vehicle
+    if vin_make and vehicle.get("make") and not same_brand(vin_make, vehicle["make"]):
+        read["make_conflict"] = vin_make
+        notes[
+            f"The VIN's manufacturer code names {vin_make}, but the make read is {vehicle['make']}; "
+            "check the VIN and the make."
+        ] += 1
+    if vehicle.get("fuel_type"):
+        read["fuel_source"] = "column"
+    elif fuel := fuel_of(vehicle.get("variant")) or fuel_of(vehicle.get("model")):
+        vehicle["fuel_type"], read["fuel_source"] = fuel, "model_name"
+        notes[f"fuel type {fuel} was read from the model name."] += 1
+    return vehicle, read
+
+
+def _apply_value_maps(
+    profile: FormatProfile,
+    columns: list[_Column],
+    groups: list[list[Row]],
+    visits: list[dict[str, Any]],
+    notes: Counter[str],
+) -> dict[str, Any]:
+    """T10: fill each visit's contract fields from the workshop's own words, with the profile's value maps.
+
+    A visit takes the first value its rows give in a mapped column; the first map that fills a field wins.
+    Returns ``{values_mapped: {field: visits}, values_left: visits,
+    values_unmapped: {header: {word: visits}}}``.
+    """
+    lookup = profile.value_lookup
+    mapped: Counter[str] = Counter()
+    unmapped: dict[str, Counter[str]] = {}
+    left = 0
+    used = [(c, lookup[k]) for c in columns if (k := normalise_header(c.header)) in lookup]
+    for group, visit in zip(groups, visits, strict=True):
+        for column, vm in used:
+            word = next((v for row in group if (v := row.get((column.role, column.name))) is not None), None)
+            if word is None:
+                continue
+            name = vm.target.split(".", 1)[1]
+            known, value = vm.lookup(word)
+            if not known:
+                unmapped.setdefault(column.header, Counter())[word] += 1
+                notes[
+                    f'"{column.header}" value "{word}" is not in the {profile.id} value map; the classifier '
+                    "decides."
+                ] += 1
+            elif value is None:
+                left += 1
+            elif not visit.get(name):
+                visit[name] = value
+                mapped[name] += 1
+                notes[f'{name} was taken from "{column.header}" with the {profile.id} value map.'] += 1
+    return {
+        "values_mapped": dict(mapped),
+        "values_left": left,
+        "values_unmapped": {h: dict(c) for h, c in unmapped.items()},
+    }
 
 
 def _unmapped(
@@ -569,6 +673,7 @@ def read_sheets(
     visits: list[dict[str, Any]] = []
     extras: dict[str, str] = {}
     notes: Counter[str] = Counter()
+    brands: Counter[str] = Counter()  # T11: trusted profile brand -> visits read with it
     for n, sheet in enumerate(sheets, 1):
         rows = [list(r) for r in sheet.get("rows") or []]
         name = str(sheet.get("name") or f"sheet {n}")
@@ -641,6 +746,16 @@ def read_sheets(
         built = [
             _build_visit(group, per_line, notes, stats, line_fields, line_tax) for group in groups.values()
         ]
+        # T10: the workshop's own words -> contract values, with the chosen profile's value maps.
+        values = (
+            _apply_value_maps(profile, columns, list(groups.values()), built, notes)
+            if profile is not None and profile.value_maps
+            else {"values_mapped": {}, "values_left": 0, "values_unmapped": {}}
+        )
+        # T11: the profile's brand may name the make, unless the hint disagreed with the export or the
+        # brand is not one make ("Unknown" draft, "Nissan & Datsun").
+        if profile is not None and match.hint_matched is not False and profile.make:
+            brands[profile.make] += len(built)
         visits.extend(built)
         kinds = Counter(str(line.get("line_type")) for v in built for line in v["lines"])
         reading.visit_reads.append(
@@ -655,6 +770,7 @@ def read_sheets(
                 "tax_added": stats["tax_added"],  # T9
                 "tax_from_lines": stats["tax_from_lines"],  # T9
                 "summed": sorted(k.split(":", 1)[1] for k in stats if k.startswith("summed:")),  # T8/T9
+                **values,  # T10
             }
         )
         all_rows.extend(body)
@@ -671,9 +787,12 @@ def read_sheets(
     if not visits:
         return reading
     reading.tabular = True
+    brand = brands.most_common(1)[0][0] if brands else None
+    vehicle, reading.vehicle_read = _vehicle(all_rows, notes, brand)
+    reading.vehicle_read["profile_brand"] = brand
     reading.extraction = {
         "document_type": "service history export",
-        "vehicle": _vehicle(all_rows, notes),
+        "vehicle": vehicle,
         "service_visits": visits,
         "extras": [{"name": name, "value": value} for name, value in extras.items()],
     }

@@ -179,7 +179,7 @@ of the design sketch). **Built (T3):** 20 profiles, one per brand sheet, in
 | Fields: every parameter of the brand sheet (section, type, rules, description, extraction note, raw names, canonical field + tier, `columns.py` field) | `Mileage In` → canonical `odometer_reading`, tier 1, `visit.odometer_reading` | ✅ |
 | Column map | each raw name's own target (`fields[].targets`, `raw name → role.field`) | ✅ T5 reads profile-first: profile, then `columns.py`; brand-specific readings via `TARGET_OVERRIDES` in the build script |
 | Layout | one row per visit; labour and parts as comma-separated lists | planned (today detected per sheet in `table.py`) |
-| Value maps | RO Type "Maintenance" → Regular Service / PERIODIC_MAINTENANCE; "PDI" → Other / PRE_DELIVERY_INSPECTION | planned (T10); the words are already in the fields' `rules` |
+| Value maps | RO Type "Maintenance" → Regular Service; "PDI" → Other; "Others" → null (left to the classifier) | ✅ T10 (to reconsider): `value_maps`, seeded by hand for 13 profiles from the fields' `rules`; service and settlement type; the mapped value wins over the classifier; OEM-level values (PERIODIC_MAINTENANCE) not yet a target |
 | Quirks | `Amount` is before tax, so tax is added; codes are sorted separately from descriptions | planned (today in `table.py`) |
 | Required fields | repair order number, service date, odometer, total | tiers ✅ in `canonical.yaml` and on each field; enforced by E2 (planned) |
 

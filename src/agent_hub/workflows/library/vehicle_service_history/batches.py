@@ -49,6 +49,10 @@ def visit_text(index: int, visit: dict[str, Any]) -> str:
         facts.append(f"odometer {visit['odometer_reading']} km")
     raw_hints = visit.get("hints")
     hints: dict[str, Any] = raw_hints if isinstance(raw_hints, dict) else {}
+    known = [f"{label} {visit[key]}" for key, label in (("service_type", "service type"),
+             ("settlement_type", "settlement type")) if visit.get(key)]  # fmt: skip
+    if known:  # step T10: already read from the workshop's own words; the answer for these is not used
+        facts.append("known: " + ", ".join(known))
     if hints.get("service_category"):
         facts.append(f"workshop service type: {hints['service_category']}")
     if hints.get("billing"):

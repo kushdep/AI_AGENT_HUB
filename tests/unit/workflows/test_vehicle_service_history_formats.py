@@ -226,3 +226,36 @@ def test_read_sheets_takes_the_hint_from_the_vin() -> None:
     )
     given = read_sheets([{"name": "Sheet1", "rows": [AUDI_PART, *rows]}], brand="BMW")
     assert given.formats[0]["profile"] is None and given.formats[0]["hint_source"] == "input"
+
+
+def test_t10_value_maps_are_checked_and_cover_their_words() -> None:
+    from agent_hub.workflows.library.vehicle_service_history.formats import VALUE_TARGETS, ValueMap
+
+    audi = next(p for p in load_profiles() if p.id == "audi_dms_v1")
+    vm = audi.value_lookup["ro type"]
+    assert vm.lookup("pdi") == (True, "Other") and vm.lookup("  MAINTENANCE ") == (True, "Regular Service")
+    assert vm.lookup("Others") == (True, None) and vm.lookup("Bodyshop") == (False, None)
+    # Every seeded map lists exactly its field's dictionary words, with values the classify enums allow.
+    fields = {(p.id, f.name): f for p in load_profiles() for f in p.fields}
+    seeded = [(p.id, m) for p in load_profiles() for m in p.value_maps]
+    assert len(seeded) == 16
+    for pid, m in seeded:
+        assert set(m.values) == {w.strip() for w in fields[(pid, m.field)].rules.split("|")}
+        assert {v for v in m.values.values() if v} <= set(VALUE_TARGETS[m.target])
+    base = {"field": "RO Type", "target": "visit.service_type", "values": {"PDI": "Other"}}
+    with pytest.raises(ValidationError, match="not a value-map target"):
+        ValueMap.model_validate({**base, "target": "visit.dealer_name"})
+    with pytest.raises(ValidationError, match="not allowed"):
+        ValueMap.model_validate({**base, "values": {"PDI": "Pre Delivery"}})
+    with pytest.raises(ValidationError, match="listed twice"):
+        ValueMap.model_validate({**base, "values": {"PDI": "Other", "pdi": "Other"}})
+    with pytest.raises(ValidationError, match="no such field"):
+        FormatProfile.model_validate({"id": "x", "brand": "X", "signature": ["a"], "value_maps": [base]})
+
+
+def test_t11_profile_brand_as_make() -> None:
+    makes = {p.brand: p.make for p in load_profiles()}
+    assert makes["Audi"] == "Audi" and makes["Tata Motors"] == "Tata Motors"
+    assert makes["Jaguar Land Rover"] is None and makes["Nissan & Datsun"] is None
+    unknown = FormatProfile.model_validate({"id": "t4_x", "brand": "Unknown", "signature": ["a"]})
+    assert unknown.make is None

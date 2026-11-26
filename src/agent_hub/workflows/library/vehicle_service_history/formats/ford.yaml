@@ -1,6 +1,6 @@
 # Format profile for Ford: built by scripts/build_format_profile.py from the
 # "Ford" sheet of the service-history data dictionary. Rebuild instead of
-# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+# editing fields by hand; the signature (signature_checked: true) and value_maps are curated.
 id: ford_dms_v1
 brand: Ford
 title: FORD OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
@@ -464,3 +464,12 @@ fields:
   maps_to: visit.total_invoice_amount
   targets:
     Amount: visit.total_invoice_amount
+value_maps:
+- field: Repair Category
+  target: visit.service_type
+  values:
+    Periodic Maintenance: Regular Service
+    Running Repair: Major Repair
+    Warranty: null
+    Body Shop: Accident Repair
+    Recall: Other

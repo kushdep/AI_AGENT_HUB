@@ -221,6 +221,9 @@ def test_weak_hinted_match_still_sends_unknown_columns_to_the_model() -> None:
     # The draft has the whole header, so the next read picks it at 1.0 and asks nothing.
     draft = draft_profile("audi.csv", request, {"Odo Reading X": "visit.odometer_reading"}, [])
     assert draft.brand == "Audi"
+    # T10: the draft carries the Audi value map for the "RO Type" header it has.
+    (vm,) = draft.value_maps
+    assert (vm.headers, vm.target, vm.lookup("PDI")) == (("RO Type",), "visit.service_type", (True, "Other"))
     again = read_sheets(sheet, [*load_profiles(), draft], brand="Audi")
     assert (again.formats[0]["profile"], again.formats[0]["score"], again.unmapped) == (draft.id, 1.0, [])
     # Another brand's hint: no profile is chosen, so it is an unknown format (as before).

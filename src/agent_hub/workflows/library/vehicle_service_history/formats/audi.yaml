@@ -1,6 +1,6 @@
 # Format profile for Audi: built by scripts/build_format_profile.py from the
 # "Audi" sheet of the service-history data dictionary. Rebuild instead of
-# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+# editing fields by hand; the signature (signature_checked: true) and value_maps are curated.
 id: audi_dms_v1
 brand: Audi
 title: AUDI OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
@@ -566,3 +566,13 @@ fields:
   maps_to: tax.gst_total
   targets:
     GST Total: tax.gst_total
+value_maps:
+- field: Repair Order Type (RO Type)
+  target: visit.service_type
+  values:
+    Maintenance: Regular Service
+    Routine Repair: Major Repair
+    General Repair: Major Repair
+    PDI: Other
+    Running Repair: Major Repair
+    Others: null

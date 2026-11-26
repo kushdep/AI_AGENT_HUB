@@ -1,6 +1,6 @@
 # Format profile for Maruti Suzuki: built by scripts/build_format_profile.py from the
 # "Maruti" sheet of the service-history data dictionary. Rebuild instead of
-# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+# editing fields by hand; the signature (signature_checked: true) and value_maps are curated.
 id: maruti_suzuki_dms_v1
 brand: Maruti Suzuki
 title: MARUTI SUZUKI OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
@@ -310,3 +310,12 @@ fields:
   maps_to: null
   targets:
     Bill Amount: null
+value_maps:
+- field: Service Type
+  target: visit.service_type
+  values:
+    Free Service: Free Service
+    Paid Service: Regular Service
+    Running Repair: Major Repair
+    Bodyshop: Accident Repair
+    Accidental: Accident Repair

@@ -585,3 +585,111 @@ async def test_read_table_reports_the_brand_hint() -> None:
         True,
     )
     assert not any("says" in n for n in table.notes)
+
+
+def _audi(**cells: Any) -> list[str]:
+    row = dict(zip(AUDI_HEADER, AUDI_ROWS[1], strict=True))
+    row.update({k.replace("_", " "): v for k, v in cells.items()})
+    return [row[h] for h in AUDI_HEADER]
+
+
+def test_t10_value_maps_fill_service_type() -> None:
+    rows = [AUDI_ROWS[0], AUDI_ROWS[1], _audi(**{"RO No": "R3", "RO Type": "Bodyshop"})]
+    reading = read_sheets([{"name": "Sheet1", "rows": [AUDI_HEADER, *rows]}])
+    visits = reading.extraction["service_visits"]
+    assert [(v["hints"]["service_category"], v.get("service_type")) for v in visits] == [
+        ("PDI", "Other"),
+        ("Routine Repair", "Major Repair"),
+        ("Bodyshop", None),  # a new word: left to the classifier, and reported
+    ]
+    (read,) = reading.visit_reads
+    assert read["values_mapped"] == {"service_type": 2} and read["values_unmapped"] == {
+        "RO Type": {"Bodyshop": 1}
+    }
+    assert any('"RO Type" value "Bodyshop" is not in the audi_dms_v1 value map' in n for n in reading.notes)
+    # The classify text says what is already known.
+    assert "known: service type Other" in batching.visit_text(0, visits[0])
+    # Without a profile (unknown format) nothing is mapped.
+    plain = read_sheets([{"name": "S", "rows": [["RO No", "Service Date", "Reg No", "RO Type"],
+                                                 ["R1", "01/01/2024", "KA01AB1234", "PDI"]]}])  # fmt: skip
+    assert "service_type" not in plain.extraction["service_visits"][0]
+
+
+def test_t10_mapped_value_wins_over_the_classifier() -> None:
+    from agent_hub.workflows.library.vehicle_service_history.assemble import assemble
+    from unit.workflows.test_vehicle_service_history_assemble import doc
+
+    visits = [
+        {"repair_order_number": "R1", "service_date": "2024-01-01", "service_type": "Other", "lines": []},
+        {"repair_order_number": "R2", "service_date": "2024-02-01", "lines": []},
+    ]
+    extraction = {"service_visits": visits}
+    labels = {"service_visits": [{"visit_index": i, "service_type": "Major Repair"} for i in (0, 1)]}
+    history = assemble([doc("a.xlsx")], [extraction], [labels], today=date(2026, 1, 1))
+    assert [v.service_type for v in history.service_visits] == ["Other", "Major Repair"]
+
+
+@pytest.mark.parametrize(
+    ("name", "fuel"),
+    [
+        ("Audi Q3 quattro 35 TDI", "DIESEL"),
+        ("Creta 1.5 CRDi SX", "DIESEL"),
+        ("BMW 320d Luxury", "DIESEL"),
+        ("Octavia 1.4 TSI", "PETROL"),
+        ("City i-VTEC", "PETROL"),
+        ("Nexon EV Max", "BEV"),
+        ("Q8 e-tron", "BEV"),
+        ("Ertiga CNG", "CNG"),
+        ("Camry Hybrid", "HYBRID"),
+        ("XC90 PHEV", "PHEV"),
+        ("Q3", None),
+    ],
+)
+def test_t11_fuel_from_the_model_name(name: str, fuel: str | None) -> None:
+    from agent_hub.workflows.library.vehicle_service_history.table import fuel_of
+
+    assert fuel_of(name) == fuel
+
+
+def test_t11_make_from_column_profile_or_vin() -> None:
+    def read(rows: list[list[str]], brand: str | None = None) -> tuple[Any, dict[str, Any]]:
+        reading = read_sheets([{"name": "Sheet1", "rows": [AUDI_HEADER, *rows]}], brand=brand)
+        return reading.extraction["vehicle"], reading.vehicle_read
+
+    # The VIN agrees with the Audi format: the VIN's name, from both.
+    vehicle, how = read(AUDI_ROWS)
+    assert (vehicle["make"], how["make_source"], vehicle["fuel_type"], how["fuel_source"]) == (
+        "Audi",
+        "vin_and_profile",
+        "DIESEL",
+        "model_name",
+    )
+    # No VIN: the format's brand.
+    no_vin = [_audi(VIN="")]
+    vehicle, how = read(no_vin)
+    assert (vehicle["make"], how["make_source"], how["profile_brand"]) == ("Audi", "profile", "Audi")
+    # The brand given disagrees with the export (hint_matched false): the brand is not used, the VIN is.
+    vehicle, how = read(AUDI_ROWS, brand="Maruti")
+    assert (vehicle["make"], how["make_source"], how["profile_brand"]) == ("Audi", "vin", None)
+    # Brand given and format agree, the VIN names another make: the format's brand, with a conflict note.
+    skoda = [_audi(VIN="TMBJJ7NE0L0000001")]
+    reading = read_sheets([{"name": "Sheet1", "rows": [AUDI_HEADER, *skoda]}], brand="Audi")
+    assert reading.extraction["vehicle"]["make"] == "Audi"
+    assert reading.vehicle_read["make_conflict"] == "Skoda"
+    assert any("The VIN's manufacturer code names Skoda" in n for n in reading.notes)
+
+
+async def test_t10_t11_events() -> None:
+    audi_csv = "\n".join(",".join(f'"{c}"' for c in row) for row in [AUDI_HEADER, *AUDI_ROWS]).encode()
+    files = _Files({"fil_audi": ("Audi.csv", audi_csv)})
+    ctx = ToolExecContext(tenant_id="t1", user_id="u1", tool_call_id="tcl_1", files=files)
+    table = await read_table(ReadTableArgs(file_id="fil_audi", kind="csv"), ctx)
+    assert table.visit_reads[0].values_mapped == {"service_type": len(AUDI_ROWS)}
+    details = ctx.audit_details
+    assert details["values_mapped"] == {"csv": {"service_type": len(AUDI_ROWS)}}
+    assert details["values_left"] == 0 and details["values_unmapped"] == {}
+    assert (details["vehicle_make_source"], details["vehicle_fuel_source"]) == (
+        "vin_and_profile",
+        "model_name",
+    )
+    assert details["vehicle_make_conflict"] is None

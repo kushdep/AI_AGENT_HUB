@@ -1,6 +1,6 @@
 # Format profile for Volvo: built by scripts/build_format_profile.py from the
 # "Volvo" sheet of the service-history data dictionary. Rebuild instead of
-# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+# editing fields by hand; the signature (signature_checked: true) and value_maps are curated.
 id: volvo_pdf_v1
 brand: Volvo
 title: VOLVO OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
@@ -607,3 +607,19 @@ fields:
   maps_to: null
   targets:
     Repeat Repairs: null
+value_maps:
+- field: Repair Category
+  target: visit.service_type
+  values:
+    Accident: Accident Repair
+    Periodic Maintenance: Regular Service
+    Mechanical Repair: Major Repair
+    Pre Delivery Inspection: Other
+    Warranty Repair: Major Repair
+- field: Bill Type
+  target: visit.settlement_type
+  values:
+    Customer Paid: Customer Paid
+    Dealer: null
+    Insurance: Insurance Claim
+    Warranty: Warranty

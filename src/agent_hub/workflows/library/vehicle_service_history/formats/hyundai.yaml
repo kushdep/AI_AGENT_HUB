@@ -1,6 +1,6 @@
 # Format profile for Hyundai: built by scripts/build_format_profile.py from the
 # "Hyundai" sheet of the service-history data dictionary. Rebuild instead of
-# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+# editing fields by hand; the signature (signature_checked: true) and value_maps are curated.
 id: hyundai_doc_v1
 brand: Hyundai
 title: HYUNDAI OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
@@ -446,3 +446,21 @@ fields:
   maps_to: null
   targets:
     HSN Code: null
+value_maps:
+- field: Service History Classification
+  target: visit.service_type
+  values:
+    Periodic Maintenance: Regular Service
+    Running Repair: Major Repair
+    Body & Paint: Accident Repair
+    Campaign: Other
+    Recall: Other
+- field: Warranty & Claim Classification
+  target: visit.settlement_type
+  values:
+    Paid: Customer Paid
+    Warranty: Warranty
+    Extended Warranty: Warranty
+    Insurance: Insurance Claim
+    Service Campaign: null
+    Goodwill: null

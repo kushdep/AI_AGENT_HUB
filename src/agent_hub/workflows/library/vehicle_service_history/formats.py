@@ -17,6 +17,11 @@ match from ``HINT_THRESHOLD``: 19 of the 20 signatures still hold every raw name
 real export of that brand may score well under 0.8. The hint never overrides: another brand scoring at least
 ``MATCH_THRESHOLD`` and higher still wins, and the answer says the hint did not match (a review note).
 
+Step T10: a profile's ``value_maps`` turn the workshop's own words in a list column (Audi "RO Type":
+Maintenance, PDI, ...) into contract values (service type, settlement type), so a visit the map covers needs
+no model to say what kind of visit it was. Step T11 takes the vehicle's make from the profile's brand when the
+sheet has no make column (``FormatProfile.make``; the reader decides when the brand can be trusted).
+
 Step T4 drafts a profile for a sheet whose format is unknown (a model maps its unknown columns); drafts are
 stored per tenant (``store.format_profiles``) with ``approval: pending`` and passed to ``detect_format`` with
 the packaged ones. Step T5 reads a matched sheet **profile-first**: a header a profile field lists in
@@ -39,6 +44,7 @@ from agent_hub.workflows.library.vehicle_service_history.columns import (
     normalise_header,
     parse_target,
 )
+from agent_hub.workflows.library.vehicle_service_history.taxonomy import BILLING_TYPES, SERVICE_TYPES
 
 FORMATS_DIR = Path(__file__).with_name("formats")
 MATCH_THRESHOLD = 0.8
@@ -54,6 +60,13 @@ BRAND_ALIASES = {
     "maruti": "maruti suzuki",
 }
 
+# Step T10: the contract fields a value map may fill, with the values each allows (the classify step's enums).
+VALUE_TARGETS: dict[str, tuple[str, ...]] = {
+    "visit.service_type": SERVICE_TYPES,
+    "visit.settlement_type": BILLING_TYPES,
+}
+# Step T11: brands that cover more than one make, so the brand alone does not name the vehicle's make.
+MULTI_MAKE_BRANDS = {"jaguar land rover"}
 
 SourceKind = Literal["spreadsheet", "pdf", "word", "document", "unknown"]
 # Packaged profiles are approved; T4 drafts start pending until an admin approves or rejects them.
@@ -105,6 +118,46 @@ class ProfileField(BaseModel):
         return self
 
 
+class ValueMap(BaseModel):
+    """Step T10: one profile field's workshop words -> a contract value.
+
+    ``values`` keys are the words the export writes (compared as ``columns.normalise_header`` does, so case
+    and punctuation do not matter); a null value is a known word that says nothing certain (Audi "Others",
+    "Warranty" as a visit type), left to the classifier. A word not listed is new: it stays a hint for the
+    classifier and is reported, to be added. ``headers`` defaults to the field's ``raw_names``; a T4 draft
+    copies its closest profile's maps with the headers it actually has.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    field: str = Field(min_length=1)
+    target: str
+    headers: tuple[str, ...] = ()
+    values: dict[str, str | None] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> ValueMap:
+        allowed = VALUE_TARGETS.get(self.target)
+        if allowed is None:
+            raise ValueError(
+                f"{self.field}: {self.target!r} is not a value-map target {sorted(VALUE_TARGETS)}"
+            )
+        if bad := sorted(v for v in self.values.values() if v is not None and v not in allowed):
+            raise ValueError(f"{self.field}: {bad} not allowed for {self.target} (allowed: {list(allowed)})")
+        words = [normalise_header(w) for w in self.values]
+        if not all(words) or len(set(words)) != len(words):
+            raise ValueError(f"{self.field}: a word is empty or listed twice")
+        return self
+
+    def lookup(self, word: str) -> tuple[bool, str | None]:
+        """``(known, value)`` for one cell; known with a null value = left to the classifier."""
+        key = normalise_header(word)
+        for listed, value in self.values.items():
+            if normalise_header(listed) == key:
+                return True, value
+        return False, None
+
+
 class FormatProfile(BaseModel):
     """One export format: who produces it, the headers that identify it and every parameter it carries."""
 
@@ -126,6 +179,7 @@ class FormatProfile(BaseModel):
     signature: tuple[str, ...] = Field(min_length=1)
     fields: tuple[ProfileField, ...] = ()
     approval: Approval = "approved"
+    value_maps: tuple[ValueMap, ...] = ()  # step T10
 
     @field_validator("signature")
     @classmethod
@@ -136,6 +190,31 @@ class FormatProfile(BaseModel):
         if len(set(keys)) != len(keys):
             raise ValueError("the signature repeats a header")
         return value
+
+    @model_validator(mode="after")
+    def _value_maps(self) -> FormatProfile:
+        names = {f.name for f in self.fields}
+        for vm in self.value_maps:
+            if not vm.headers and vm.field not in names:
+                raise ValueError(f"value map {vm.field!r}: no such field and no headers")
+        return self
+
+    @property
+    def value_lookup(self) -> dict[str, ValueMap]:
+        """Step T10: normalised header -> its value map (first wins)."""
+        raw = {f.name: f.raw_names for f in self.fields}
+        found: dict[str, ValueMap] = {}
+        for vm in self.value_maps:
+            for header in vm.headers or raw.get(vm.field, ()):
+                found.setdefault(normalise_header(header), vm)
+        return found
+
+    @property
+    def make(self) -> str | None:
+        """Step T11: the brand as a vehicle make; None for "Unknown" or a brand of several makes."""
+        if self.brand == "Unknown" or "&" in self.brand or normalise_header(self.brand) in MULTI_MAKE_BRANDS:
+            return None
+        return self.brand
 
     @property
     def keys(self) -> frozenset[str]:

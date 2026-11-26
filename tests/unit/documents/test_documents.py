@@ -12,6 +12,7 @@ import openpyxl
 import pytest
 from PIL import Image
 
+from agent_hub.documents import extract as extract_module
 from agent_hub.documents import ocr as ocr_engine
 from agent_hub.documents.extract import DocumentError, extract
 from agent_hub.documents.filetypes import detect, extension, extension_mismatch
@@ -151,7 +152,61 @@ def test_docx_paragraphs_and_tables() -> None:
 
 def test_xlsx_sheets_drop_empty_rows() -> None:
     result = extract(xlsx_bytes(), "xlsx")
-    assert result.sheets == [{"name": "Invoice", "rows": [["Total", "1200"], ["GSTIN", "29ABCDE1234F1Z5"]]}]
+    assert result.sheets == [
+        {
+            "name": "Invoice",
+            "rows": [["Total", "1200"], ["GSTIN", "29ABCDE1234F1Z5"]],
+            "rows_read": 2,
+            "truncated": False,
+            "hidden": False,
+        }
+    ]
+
+
+def test_sheet_row_limit_counts_only_rows_with_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(extract_module, "MAX_ROWS", 3)
+    workbook = openpyxl.Workbook()
+    full = workbook.active
+    full.title = "Visits"
+    for n in range(3):
+        full.append([f"RO-{n}", n])
+    for _ in range(20):  # blank, formatted rows at the end of an export
+        full.append([None, None])
+    cut = workbook.create_sheet("Long")
+    for n in range(5):
+        cut.append([f"RO-{n}"])
+    workbook.create_sheet("Lookup").sheet_state = "hidden"
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+
+    result = extract(buffer.getvalue(), "xlsx")
+    by_name = {s["name"]: s for s in result.sheets}
+    assert (by_name["Visits"]["rows_read"], by_name["Visits"]["truncated"]) == (3, False)
+    assert (by_name["Long"]["rows_read"], by_name["Long"]["truncated"]) == (3, True)
+    assert by_name["Lookup"]["hidden"] and not by_name["Visits"]["hidden"]
+    assert result.truncated
+
+    exact = extract(b"a,b\n1,2\n3,4\n", "csv")  # exactly the limit: not cut
+    assert (exact.sheets[0]["rows_read"], exact.truncated) == (3, False)
+    over = extract(b"a,b\n1,2\n3,4\n5,6\n", "csv")
+    assert (over.sheets[0]["rows_read"], over.truncated) == (3, True)
+
+
+def test_xls_dates_read_as_dates() -> None:
+    xlrd = pytest.importorskip("xlrd")
+    from agent_hub.documents.extract import _xls_row
+
+    book = SimpleNamespace(datemode=0)
+    cells = [
+        SimpleNamespace(ctype=xlrd.XL_CELL_DATE, value=41758.0),  # 29/04/2014 in Excel's day numbers
+        SimpleNamespace(ctype=xlrd.XL_CELL_NUMBER, value=19856.0),
+        SimpleNamespace(ctype=xlrd.XL_CELL_TEXT, value="CHE198384"),
+    ]
+    assert [extract_module._cell(v) for v in _xls_row(book, cells)] == [
+        "2014-04-29 00:00:00",
+        "19856",
+        "CHE198384",
+    ]
 
 
 def test_csv_and_txt() -> None:

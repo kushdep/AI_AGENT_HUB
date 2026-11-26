@@ -29,7 +29,7 @@ class Extraction:
     kind: str
     pages: list[dict[str, Any]] = field(default_factory=list)  # {n, text}
     tables: list[dict[str, Any]] = field(default_factory=list)  # {source, rows}
-    sheets: list[dict[str, Any]] = field(default_factory=list)  # {name, rows}
+    sheets: list[dict[str, Any]] = field(default_factory=list)  # {name, rows, rows_read, truncated, hidden}
     ocr_pages: list[int] = field(default_factory=list)
     truncated: bool = False
 
@@ -67,6 +67,35 @@ def _trim_rows(rows: list[list[str]]) -> list[list[str]]:
         if row:
             out.append(row)
     return out
+
+
+def _take_rows(raw: Any) -> tuple[list[list[str]], bool]:
+    """Up to ``MAX_ROWS`` non-empty rows as text cells, and whether a non-empty row was left after them.
+
+    Empty rows do not count against the limit: exports often carry blank, formatted rows at the end, which
+    would otherwise use up the limit or mark a complete sheet as cut.
+    """
+    rows: list[list[str]] = []
+    for row in raw:
+        cells = [_cell(v) for v in row]
+        if not any(cells):
+            continue
+        if len(rows) >= MAX_ROWS:
+            return rows, True
+        rows.append(cells)
+    return rows, False
+
+
+def _sheet(name: str, rows: list[list[str]], *, truncated: bool, hidden: bool = False) -> dict[str, Any]:
+    """One sheet or table: its rows plus what was read (``truncated``: rows past ``MAX_ROWS`` were left)."""
+    trimmed = _trim_rows(rows)
+    return {
+        "name": name,
+        "rows": trimmed,
+        "rows_read": len(trimmed),
+        "truncated": truncated,
+        "hidden": hidden,
+    }
 
 
 def extract(data: bytes, kind: Kind) -> Extraction:
@@ -150,16 +179,30 @@ def _xlsx(data: bytes) -> Extraction:
     result = Extraction(kind="xlsx")
     try:
         for sheet in workbook.worksheets:
-            rows: list[list[str]] = []
-            for row in sheet.iter_rows(values_only=True):
-                if len(rows) >= MAX_ROWS:
-                    result.truncated = True
-                    break
-                rows.append([_cell(v) for v in row])
-            result.sheets.append({"name": sheet.title, "rows": _trim_rows(rows)})
+            rows, cut = _take_rows(sheet.iter_rows(values_only=True))
+            result.truncated = result.truncated or cut
+            hidden = getattr(sheet, "sheet_state", "visible") != "visible"
+            result.sheets.append(_sheet(sheet.title, rows, truncated=cut, hidden=hidden))
     finally:
         workbook.close()
     return result
+
+
+def _xls_row(book: Any, cells: list[Any]) -> list[Any]:
+    """Cell values of one legacy-Excel row. Dates are stored as day numbers (41758.0): convert them to the
+    datetime openpyxl gives for XLSX, so both formats read alike."""
+    import xlrd
+
+    values: list[Any] = []
+    for c in cells:
+        if c.ctype == xlrd.XL_CELL_DATE:
+            try:
+                values.append(xlrd.xldate_as_datetime(c.value, book.datemode))
+                continue
+            except (ValueError, OverflowError, xlrd.xldate.XLDateError):
+                pass
+        values.append(c.value)
+    return values
 
 
 def _xls(data: bytes) -> Extraction:
@@ -171,10 +214,10 @@ def _xls(data: bytes) -> Extraction:
         raise DocumentError("DOCUMENT_INVALID", f"Could not open the XLS: {exc}") from exc
     result = Extraction(kind="xls")
     for sheet in book.sheets():
-        count = min(sheet.nrows, MAX_ROWS)
-        result.truncated = result.truncated or sheet.nrows > MAX_ROWS
-        rows = [[_cell(v) for v in sheet.row_values(r)] for r in range(count)]
-        result.sheets.append({"name": sheet.name, "rows": _trim_rows(rows)})
+        rows, cut = _take_rows(_xls_row(book, sheet.row(r)) for r in range(sheet.nrows))
+        result.truncated = result.truncated or cut
+        hidden = getattr(sheet, "visibility", 0) != 0
+        result.sheets.append(_sheet(sheet.name, rows, truncated=cut, hidden=hidden))
     return result
 
 
@@ -197,14 +240,8 @@ def _csv(data: bytes) -> Extraction:
         if found is None
         else csv.reader(io.StringIO(text), delimiter=found)
     )
-    rows: list[list[str]] = []
-    for row in reader:
-        if len(rows) >= MAX_ROWS:
-            break
-        rows.append([_cell(v) for v in row])
-    return Extraction(
-        kind="csv", sheets=[{"name": "csv", "rows": _trim_rows(rows)}], truncated=len(rows) >= MAX_ROWS
-    )
+    rows, cut = _take_rows(reader)
+    return Extraction(kind="csv", sheets=[_sheet("csv", rows, truncated=cut)], truncated=cut)
 
 
 class _Tables(HTMLParser):
@@ -259,7 +296,8 @@ def _html(data: bytes) -> Extraction:
     parser.feed(_text(data))
     parser.close()
     result = Extraction(kind="html")
-    for i, rows in enumerate(parser.tables, 1):
-        result.truncated = result.truncated or len(rows) > MAX_ROWS
-        result.sheets.append({"name": f"table {i}", "rows": _trim_rows(rows[:MAX_ROWS])})
+    for i, table in enumerate(parser.tables, 1):
+        rows, cut = _take_rows(table)
+        result.truncated = result.truncated or cut
+        result.sheets.append(_sheet(f"table {i}", rows, truncated=cut))
     return result

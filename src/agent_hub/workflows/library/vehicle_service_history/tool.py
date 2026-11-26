@@ -18,7 +18,7 @@ from typing import Any, cast
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_hub.common.tool_specs import SideEffect
-from agent_hub.documents.extract import DocumentError, extract
+from agent_hub.documents.extract import MAX_ROWS, DocumentError, extract
 from agent_hub.documents.filetypes import UNUSABLE, Kind, detect, extension, extension_mismatch
 from agent_hub.tools.context import ToolExecContext
 from agent_hub.tools.errors import ToolFailure
@@ -98,6 +98,30 @@ class ParseItem(BaseModel):
     file_id: str
 
 
+class SheetRead(BaseModel):
+    """What step T1 read from one sheet (or HTML table / CSV file)."""
+
+    name: str
+    rows: int = Field(description="Non-empty rows read")
+    truncated: bool = Field(default=False, description="Rows past the per-sheet limit were not read")
+    hidden: bool = False
+
+
+class SheetHeader(BaseModel):
+    """Step T2: where a used sheet's header row is."""
+
+    sheet: str
+    row: int = Field(description="0-based, counting only rows with data")
+    known: int = Field(description="Distinct known fields the header names")
+    anchors: list[str] = Field(default_factory=list, description="Visit keys the header names")
+    repeated: int = Field(0, description="Copies of the header found further down and dropped")
+
+
+class SkippedSheet(BaseModel):
+    sheet: str
+    reason: str
+
+
 class ReadTableResult(BaseModel):
     document: str
     file_id: str
@@ -109,6 +133,12 @@ class ReadTableResult(BaseModel):
     extension_mismatch: bool = False
     path: str = Field(default="D", description='"T" when read here as a spreadsheet, "D" for doc.parse')
     sheets: list[str] = Field(default_factory=list)
+    sheet_reads: list[SheetRead] = Field(default_factory=list, description="Step T1: every sheet read")
+    truncated: bool = False
+    headers: list[SheetHeader] = Field(default_factory=list, description="Step T2: header row per sheet used")
+    skipped_sheets: list[SkippedSheet] = Field(
+        default_factory=list, description="Step T2: sheets with no usable header row, with the reason"
+    )
     rows: int = 0
     visits: int = 0
     lines: int = 0
@@ -160,16 +190,35 @@ async def read_table(args: ReadTableArgs, ctx: ToolExecContext) -> ReadTableResu
     }
     result = ReadTableResult(**intake, tabular=False)
     if kind in TABLE_KINDS:
+        # T1: read every sheet as text cells.
         try:
             extraction = await asyncio.to_thread(extract, data, kind)
         except DocumentError as exc:
             raise ToolFailure(exc.code, str(exc)) from exc
+        sheet_reads = [
+            SheetRead(
+                name=str(sheet.get("name") or f"sheet {n}"),
+                rows=int(sheet.get("rows_read") or len(sheet.get("rows") or [])),
+                truncated=bool(sheet.get("truncated")),
+                hidden=bool(sheet.get("hidden")),
+            )
+            for n, sheet in enumerate(extraction.sheets, 1)
+        ]
+        intake.update(sheet_reads=sheet_reads, truncated=extraction.truncated)
+        result = ReadTableResult(**intake, tabular=False)
+        # T2 onwards: header, columns, visits, lines.
         reading = await asyncio.to_thread(read_sheets, extraction.sheets)
+        intake.update(
+            headers=[SheetHeader(**h) for h in reading.headers],
+            skipped_sheets=[SkippedSheet(**k) for k in reading.skipped],
+        )
+        result = ReadTableResult(**intake, tabular=False)
         if reading.tabular and reading.extraction is not None:
             body = json.dumps(reading.extraction, ensure_ascii=False).encode()
             notes = list(reading.notes)
-            if extraction.truncated:
-                notes.append("Rows past the extractor's limit were not read.")
+            if cut := [r.name for r in sheet_reads if r.truncated]:
+                notes.append(f"Only the first {MAX_ROWS:,} rows were read from: {', '.join(cut)}.")
+            notes.extend(f"Sheet {k['sheet']} was not read: {k['reason']}." for k in reading.skipped)
             result = ReadTableResult(
                 **intake,
                 tabular=True,
@@ -187,6 +236,16 @@ async def read_table(args: ReadTableArgs, ctx: ToolExecContext) -> ReadTableResu
         result.parse = [ParseItem(file_id=args.file_id)]
     # The S1/S2 (intake) and T events of this document, in the step's audit details.
     ctx.report(
+        # T1 event: sheets, rows per sheet, truncated.
+        sheets_read=len(result.sheet_reads),
+        rows_read=sum(r.rows for r in result.sheet_reads),
+        truncated_sheets=[r.name for r in result.sheet_reads if r.truncated],
+        hidden_sheets=[r.name for r in result.sheet_reads if r.hidden],
+        # T2 event: header row, known-column count, skipped sheets.
+        header_rows={h.sheet: h.row for h in result.headers},
+        known_columns={h.sheet: h.known for h in result.headers},
+        repeated_headers=sum(h.repeated for h in result.headers),
+        skipped_sheets=[k.model_dump() for k in result.skipped_sheets],
         kind=kind,
         detected_by="router" if args.kind in KNOWN_KINDS else "read_table",
         size=result.size,

@@ -14,7 +14,12 @@ from agent_hub.tools.errors import ToolFailure
 from agent_hub.workflows.library.vehicle_service_history import batches as batching
 from agent_hub.workflows.library.vehicle_service_history.assemble import combine, labels_for
 from agent_hub.workflows.library.vehicle_service_history.columns import role_of
-from agent_hub.workflows.library.vehicle_service_history.table import pair, read_sheets, split_items
+from agent_hub.workflows.library.vehicle_service_history.table import (
+    find_header,
+    pair,
+    read_sheets,
+    split_items,
+)
 from agent_hub.workflows.library.vehicle_service_history.tool import ReadTableArgs, read_table
 
 # An Audi-style export: one row per visit, labour and parts as comma-separated lists sorted separately.
@@ -302,3 +307,71 @@ def test_combine_reports_skipped_uploads_and_intake_facts() -> None:
     assert ("UPLOAD_DUPLICATE", "documents[1]", "info") in found
     assert ("UPLOAD_SKIPPED", "documents[2]", "warning") in found
     assert not any(r.code == "EXTRACTION_MISSING" for r in history.review)  # skipped uploads are not read
+
+
+def test_t1_sheet_reads_and_truncation_reach_review() -> None:
+    table = {
+        "document": "Audi.xlsx",
+        "file_id": "fil_dms",
+        "kind": "xlsx",
+        "tabular": True,
+        "extraction_file_id": "fil_json",
+        "path": "T",
+        "truncated": True,
+        "sheet_reads": [
+            {"name": "Sheet1", "rows": 2000, "truncated": True, "hidden": False},
+            {"name": "Lookup", "rows": 4, "truncated": False, "hidden": True},
+        ],
+    }
+    dms = {"service_visits": [{"repair_order_number": "RO-1", "service_date": "2024-01-01"}]}
+    history = combine([table], [], [], {"fil_json": dms}, today=date(2026, 1, 1))
+    cut = [r for r in history.review if r.code == "DOCUMENT_TRUNCATED"]
+    assert len(cut) == 1 and cut[0].severity == "warning" and "Sheet1" in cut[0].message
+
+
+async def test_read_table_reports_the_t1_event() -> None:
+    csv_text = "\n".join(",".join(f'"{c}"' for c in row) for row in [AUDI_HEADER, *AUDI_ROWS]).encode()
+    files = _Files({"fil_csv": ("Audi.csv", csv_text)})
+    ctx = ToolExecContext(tenant_id="t1", user_id="u1", tool_call_id="tcl_1", files=files)
+    table = await read_table(ReadTableArgs(file_id="fil_csv", kind="csv"), ctx)
+    assert [(r.name, r.rows, r.truncated) for r in table.sheet_reads] == [("csv", 3, False)]
+    assert not table.truncated
+    assert (ctx.audit_details["sheets_read"], ctx.audit_details["rows_read"]) == (1, 3)
+    assert ctx.audit_details["truncated_sheets"] == [] and ctx.audit_details["hidden_sheets"] == []
+
+
+def test_t2_header_row_is_the_best_row_with_a_visit_key() -> None:
+    # Title rows above; a vehicle-only row (no RO, invoice or date) does not count however many fields it has.
+    rows = [["Audi Chennai service history"], ["VIN", "Model", "Reg. No.", "Colour"], AUDI_HEADER, *AUDI_ROWS]
+    found = find_header(rows)
+    assert (found.row, found.reason) == (2, None)
+    assert found.known >= 20 and found.anchors == ["repair_order_number", "service_date"]
+    # Contact columns do not make a row look like a header.
+    weak = find_header([["RO No", "Mobile No", "E-Mail id", "Address"], ["RO-1", "98", "x@y", "z"]])
+    assert weak.row is None and "only 1 known column" in (weak.reason or "")
+    assert "no row in the first 15" in (find_header([["VIN", "Model", "Reg. No."]]).reason or "")
+    assert find_header([]).reason == "the sheet is empty"
+    # Beyond the 15 scanned rows a header is not found.
+    assert find_header([["title"]] * 15 + [AUDI_HEADER]).row is None
+
+
+def test_t2_skipped_sheets_and_repeated_headers() -> None:
+    lookup = {"name": "Lookup", "rows": [["Code", "Meaning"], ["PDI", "Pre-delivery"]]}
+    empty_body = {"name": "Template", "rows": [AUDI_HEADER]}
+    paged = {"name": "Sheet1", "rows": [AUDI_HEADER, AUDI_ROWS[0], AUDI_HEADER, AUDI_ROWS[1]]}
+    reading = read_sheets([lookup, empty_body, paged])
+    assert reading.visits == 2 and reading.rows == 2  # the repeated header is not read as a visit
+    assert [(h["sheet"], h["row"], h["repeated"]) for h in reading.headers] == [("Sheet1", 0, 1)]
+    assert [k["sheet"] for k in reading.skipped] == ["Lookup", "Template"]
+    assert reading.skipped[1]["reason"] == "no data rows under the header row"
+
+
+async def test_read_table_reports_the_t2_event() -> None:
+    csv_text = "\n".join(",".join(f'"{c}"' for c in row) for row in [AUDI_HEADER, *AUDI_ROWS]).encode()
+    files = _Files({"fil_csv": ("Audi.csv", csv_text)})
+    ctx = ToolExecContext(tenant_id="t1", user_id="u1", tool_call_id="tcl_1", files=files)
+    table = await read_table(ReadTableArgs(file_id="fil_csv", kind="csv"), ctx)
+    assert [(h.sheet, h.row) for h in table.headers] == [("csv", 0)] and table.skipped_sheets == []
+    assert ctx.audit_details["header_rows"] == {"csv": 0}
+    assert ctx.audit_details["known_columns"]["csv"] == table.headers[0].known
+    assert ctx.audit_details["skipped_sheets"] == [] and ctx.audit_details["repeated_headers"] == 0

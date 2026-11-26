@@ -641,9 +641,14 @@ def _coverage(documents: Sequence[dict[str, Any]], review: _Review) -> list[Docu
         if doc.get("status") == "partial_success":
             review.add("warning", "DOCUMENT_PARTIAL", f"documents[{i}]", f"{name} was only partly converted.")
         if doc.get("truncated"):
-            review.add(
-                "warning", "DOCUMENT_TRUNCATED", f"documents[{i}]", f"{name} was cut to the size limit."
+            sheets = [str(n) for n in doc.get("truncated_sheets") or []]
+            message = (
+                f"{name}: only the first rows of {', '.join(sheets)} were read (row limit per sheet); "
+                "visits in later rows are missing."
+                if sheets
+                else f"{name} was cut to the size limit."
             )
+            review.add("warning", "DOCUMENT_TRUNCATED", f"documents[{i}]", message)
         if low:
             review.add(
                 "info",
@@ -837,7 +842,12 @@ def combine(
                     "status": "success",
                     "pages": [],
                     "low_quality": [],
-                    "truncated": False,
+                    "truncated": bool(table.get("truncated")),
+                    "truncated_sheets": [
+                        str(r.get("name"))
+                        for r in table.get("sheet_reads") or []
+                        if isinstance(r, dict) and r.get("truncated")
+                    ],
                     **intake,
                 }
             )

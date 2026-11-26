@@ -45,8 +45,8 @@ Every step emits one event with the same shape, so a run can be read as a timeli
 
 | ID | Step | Logic | Output | Decision | Monitor |
 |---|---|---|---|---|---|
-| T1 ✅ | Read sheets | Read every sheet as text cells; stop at 2,000 rows per sheet | `sheets[{name, rows}]` | — | sheets, rows per sheet, `truncated` |
-| T2 ✅ | Find header row | Scan the first 15 rows; map each cell with the dictionary; pick the row with the most known names that includes a visit key (RO no., invoice no. or service date) | header row index per sheet | ≥ 3 known columns → sheet used; else sheet skipped | header row, known-column count, skipped sheets |
+| T1 ✅ | Read sheets | Read every sheet as text cells (XLS dates as dates); blank rows skipped and not counted; stop at 2,000 rows with data per sheet | `sheets[{name, rows, rows_read, truncated, hidden}]`, `sheet_reads` | cut sheet → `DOCUMENT_TRUNCATED` warning naming it | `sheets_read`, `rows_read`, `truncated_sheets`, `hidden_sheets` |
+| T2 ✅ | Find header row | Scan the first 15 rows; map each cell with the dictionary (contact columns don't count); pick the row with the most known names that includes a visit key (RO no., invoice no. or service date), earlier row on a tie; copies of the header further down are dropped | `headers[{sheet, row, known, anchors, repeated}]`, `skipped_sheets[{sheet, reason}]` | ≥ 3 known columns and data rows below → sheet used; else skipped with a reason (a `TABLE_READ` note when other sheets were used) | `header_rows`, `known_columns`, `repeated_headers`, `skipped_sheets` |
 | T3 | Detect format | Score the header against each registry profile's signature headers (share of signature found) | best profile + score, top 3 candidates | score ≥ 0.8 → known (**T5**); else unknown (**T4**) | chosen profile, score, runner-up scores |
 | T4 | Model column mapping *(unknown format only)* | Send header row + 3 sample rows; model returns header → standard field; reject fields not in the standard list and duplicate targets; save as draft profile **pending approval** | draft profile | — | mapped / unmapped columns, rejected mappings, model call, draft profile id |
 | T5 ✅ | Map columns | Apply the profile's column map: role (vehicle, visit, line, tax, hint, ignore) and field per column; first column wins on duplicates | column roles | — | mapped, unused, ignored (contact) columns, duplicates |
@@ -134,7 +134,7 @@ Computed from the step events, per run and per format, to see where time goes an
 |---|---|
 | S2 | kind `xlsx` → T |
 | T1 | 1 sheet, 21 rows, not truncated |
-| T2 | header row 0, 31 known columns |
+| T2 | header row 0, 32 known columns, no sheets skipped |
 | T3 | known: Audi, score 0.93 |
 | T5 | 31 mapped, 5 unused (RO Posting Date, No Of Days, Invoice Footer Text, Mileage Out, Same Day Delivery) |
 | T7 | 21 visits, layout one-row-per-visit, key RO |

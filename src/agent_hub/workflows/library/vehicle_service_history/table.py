@@ -31,6 +31,7 @@ from agent_hub.workflows.library.vehicle_service_history.columns import (
     VISIT,
     VISIT_KEYS,
     WMI_MAKES,
+    normalise_header,
     role_of,
 )
 
@@ -55,6 +56,8 @@ class TableReading:
     sheets: list[str] = field(default_factory=list)
     rows: int = 0
     mapped: dict[str, str] = field(default_factory=dict)  # header -> field
+    headers: list[dict[str, Any]] = field(default_factory=list)  # T2: per sheet used
+    skipped: list[dict[str, str]] = field(default_factory=list)  # T2: sheets not read, with the reason
     unused: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     extraction: dict[str, Any] | None = None
@@ -137,14 +140,60 @@ def pair(descriptions: list[str], codes: list[str]) -> tuple[list[tuple[str | No
 
 
 # --- header and columns --------------------------------------------------------------------------------
-def _header_row(rows: list[list[str]]) -> int | None:
-    best_count, best_row = 0, None
+@dataclass
+class HeaderFind:
+    """Step T2's answer for one sheet: the header row, or why the sheet has none."""
+
+    row: int | None
+    known: int = 0  # distinct known fields in the chosen (or best) row
+    anchors: list[str] = field(default_factory=list)  # visit keys the row names
+    reason: str | None = None  # set when row is None
+
+
+def _known_fields(row: list[str]) -> set[str]:
+    roles = [role_of(cell) for cell in row if cell]
+    return {r[1] for r in roles if r is not None and r[0] != IGNORE}
+
+
+def find_header(rows: list[list[str]]) -> HeaderFind:
+    """Pick the row, among the first ``HEADER_SCAN_ROWS``, naming the most known fields and a visit key.
+
+    Ties go to the earlier row. Contact columns (``ignore``) do not count. Fewer than ``MIN_MAPPED`` known
+    fields means the sheet is not a service-history table.
+    """
+    if not rows:
+        return HeaderFind(None, reason="the sheet is empty")
+    best = HeaderFind(None)
+    most_without_anchor = 0
     for i, row in enumerate(rows[:HEADER_SCAN_ROWS]):
-        roles = [role_of(cell) for cell in row if cell]
-        names = {r[1] for r in roles if r is not None and r[0] != IGNORE}
-        if names & VISIT_KEYS and len(names) > best_count:
-            best_count, best_row = len(names), i
-    return best_row if best_count >= MIN_MAPPED else None
+        names = _known_fields(row)
+        anchors = names & VISIT_KEYS
+        if not anchors:
+            most_without_anchor = max(most_without_anchor, len(names))
+            continue
+        if len(names) > best.known:
+            best = HeaderFind(i, len(names), sorted(anchors))
+    if best.row is None:
+        reason = (
+            f"no row in the first {HEADER_SCAN_ROWS} names a repair order, invoice or service date column"
+        )
+        return HeaderFind(None, known=most_without_anchor, reason=reason)
+    if best.known < MIN_MAPPED:
+        reason = f"only {best.known} known column(s) in the header row; at least {MIN_MAPPED} are needed"
+        return HeaderFind(None, known=best.known, anchors=best.anchors, reason=reason)
+    return best
+
+
+def _is_header_again(row: list[str], header: list[str]) -> bool:
+    """A copy of the header further down (exports that repeat it on every printed page)."""
+
+    def key(cells: list[str]) -> list[str]:
+        out = [normalise_header(c or "") for c in cells]
+        while out and not out[-1]:
+            out.pop()
+        return out
+
+    return key(row) == key(header)
 
 
 def _columns(header: list[str]) -> list[_Column]:
@@ -327,19 +376,34 @@ def read_sheets(sheets: Sequence[dict[str, Any]]) -> TableReading:
     visits: list[dict[str, Any]] = []
     extras: dict[str, str] = {}
     notes: Counter[str] = Counter()
-    for sheet in sheets:
+    for n, sheet in enumerate(sheets, 1):
         rows = [list(r) for r in sheet.get("rows") or []]
-        header_at = _header_row(rows)
-        if header_at is None:
+        name = str(sheet.get("name") or f"sheet {n}")
+        found = find_header(rows)
+        if found.row is None:
+            reading.skipped.append({"sheet": name, "reason": found.reason or "no header row"})
             continue
-        columns = _columns(rows[header_at])
-        body = [_row_values(r, columns) for r in rows[header_at + 1 :]]
+        header = rows[found.row]
+        columns = _columns(header)
+        below = rows[found.row + 1 :]
+        data_rows = [r for r in below if not _is_header_again(r, header)]
+        body = [_row_values(r, columns) for r in data_rows]
         body = [
             r for r in body if any(v is not None for (role, _), v in r.items() if role not in (None, IGNORE))
         ]
         if not body:
+            reading.skipped.append({"sheet": name, "reason": "no data rows under the header row"})
             continue
-        reading.sheets.append(str(sheet.get("name") or f"sheet {len(reading.sheets) + 1}"))
+        reading.headers.append(
+            {
+                "sheet": name,
+                "row": found.row,
+                "known": found.known,
+                "anchors": found.anchors,
+                "repeated": len(below) - len(data_rows),
+            }
+        )
+        reading.sheets.append(name)
         reading.rows += len(body)
         reading.mapped.update({c.header: c.name for c in columns if c.role not in (None, IGNORE)})
         groups: dict[tuple[Any, ...], list[dict[tuple[str | None, str], str | None]]] = {}

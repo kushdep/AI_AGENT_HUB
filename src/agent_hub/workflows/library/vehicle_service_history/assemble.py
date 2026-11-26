@@ -6,18 +6,38 @@ lines by index). Visits that appear in several documents (an invoice and its job
 repair-order number, then invoice number, then service date and odometer. Every value keeps its document
 and page.
 
-Checks never change a value; they add ``review`` items: VIN length, characters and check digit,
-registration-number format, line totals against the bill, missing required fields, dates out of order,
-odometer going backwards, and conflicting values.
+Checks never change a value; they add ``review`` items. They are the central evaluator's (``normalise``: E1,
+``required``: E2, ``checks``: E3-E7): E1-E4 run on each record as its document gave it (paths
+``documents[i]...``), E5-E6 on the merged visits (paths ``service_visits[k]...``). The only values that change
+are the ones step E9 accepted from model repair (``fixes``): they replace the document's value before the
+records are built, and the review says so (``MODEL_REPAIRED``). Step A5: review items are sorted errors first,
+and the vehicle carries ``field_origins``.
 """
 
 from __future__ import annotations
 
+import copy
 import re
 from collections.abc import Mapping, Sequence
-from datetime import date, datetime
+from dataclasses import dataclass
+from datetime import date
 from typing import Any, get_args
 
+from pydantic import BaseModel
+
+from agent_hub.workflows.library.vehicle_service_history.checks import (
+    SECTION_OF,
+    Counted,
+    Evaluation,
+    Finding,
+    check_odometer,
+    check_value,
+    check_visit,
+    close,
+    identity_conflicts,
+    locate,
+    split_path,
+)
 from agent_hub.workflows.library.vehicle_service_history.models import (
     DocumentCoverage,
     Extra,
@@ -31,6 +51,17 @@ from agent_hub.workflows.library.vehicle_service_history.models import (
     Source,
     Vehicle,
 )
+from agent_hub.workflows.library.vehicle_service_history.normalise import (
+    E1Stats,
+    Normalised,
+    Order,
+    date_order,
+    document_dates,
+    kind_of,
+    normalise,
+    parse_date,
+)
+from agent_hub.workflows.library.vehicle_service_history.required import E2Stats, check_required
 from agent_hub.workflows.library.vehicle_service_history.rules import (
     key_work_by_rule,
     position_of,
@@ -50,6 +81,7 @@ VEHICLE_DATES = ("registration_date", "original_delivery_date")
 VEHICLE_TEXT = tuple(
     f for f in Vehicle.model_fields if f not in ("source", "vin", *VEHICLE_INTS, *VEHICLE_DATES)
 )
+VEHICLE_FIELDS = ("vin", *VEHICLE_TEXT, *VEHICLE_INTS, *VEHICLE_DATES)
 VISIT_TEXT = (
     "repair_order_number",
     "invoice_number",
@@ -68,6 +100,7 @@ VISIT_AMOUNTS = (
     "tax_amount",
     "total_invoice_amount",
 )
+VISIT_FIELDS = (*VISIT_TEXT, *VISIT_DATES, *VISIT_AMOUNTS, "odometer_reading")  # normalised by step E1
 LINE_TEXT = ("operation_code", "operation_description", "part_number", "part_description")
 LINE_NUMBERS = ("labor_hours", "part_quantity", "part_unit_price", "amount")
 VISIT_CLASSIFIED = {"service_type": SERVICE_TYPES, "settlement_type": BILLING_TYPES}
@@ -90,30 +123,6 @@ SERVICE_ORDINAL = re.compile(
     r"|\b(" + "|".join(ORDINAL_WORDS) + r")\b",
     re.IGNORECASE,
 )
-DATE_FORMATS = (
-    "%Y-%m-%d",
-    "%d/%m/%Y",
-    "%d-%m-%Y",
-    "%d.%m.%Y",
-    "%d-%b-%Y",
-    "%d %b %Y",
-    "%d/%m/%y",
-    "%Y/%m/%d",
-    "%Y-%m-%dT%H:%M:%S",
-    "%Y-%m-%d %H:%M:%S",
-)
-VIN_WEIGHTS = (8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2)
-VIN_VALUES = {
-    **{str(d): d for d in range(10)},
-    **dict(zip("ABCDEFGH", range(1, 9), strict=True)),
-    **dict(zip("JKLMN", range(1, 6), strict=True)),
-    "P": 7,
-    "R": 9,
-    **dict(zip("STUVWXYZ", range(2, 10), strict=True)),
-}
-VIN_CHARS = re.compile(r"^[A-HJ-NPR-Z0-9]{17}$")
-# State code, RTO number, series letters, number (MH12AB1234, DL3CAF0001) or the Bharat series (22BH1234AA).
-REGISTRATION = re.compile(r"^(?:[A-Z]{2}\d{1,2}[A-Z]{0,3}\d{1,4}|\d{2}BH\d{4}[A-Z]{1,2})$")
 
 
 # --- normalisation -------------------------------------------------------------------------------------
@@ -146,17 +155,9 @@ def _page(value: Any) -> int | None:
     return int(number) if number is not None and number >= 1 else None
 
 
-def normalise_date(value: Any) -> str | None:
-    """``YYYY-MM-DD`` for the common Indian and ISO layouts; ``None`` when unreadable."""
-    text = _text(value)
-    if text is None:
-        return None
-    for layout in DATE_FORMATS:
-        try:
-            return datetime.strptime(text, layout).date().isoformat()
-        except ValueError:
-            continue
-    return None
+def normalise_date(value: Any, order: Order = "dmy") -> str | None:
+    """``YYYY-MM-DD`` (step E1, ``normalise.parse_date``); ``None`` when unreadable."""
+    return parse_date(value, order)
 
 
 def _key(value: str | None) -> str | None:
@@ -166,12 +167,6 @@ def _key(value: str | None) -> str | None:
 def normalise_vin(value: Any) -> str | None:
     text = _text(value)
     return re.sub(r"[\s\-]", "", text).upper() if text else None
-
-
-def vin_check_digit(vin: str) -> str:
-    total = sum(VIN_VALUES[c] * w for c, w in zip(vin, VIN_WEIGHTS, strict=True))
-    remainder = total % 11
-    return "X" if remainder == 10 else str(remainder)
 
 
 def _line_type(value: Any) -> LineType | None:
@@ -193,10 +188,6 @@ def service_number_of(package: str | None) -> int | None:
         return None
     digits = match.group(1) or match.group(2)
     return int(digits) if digits else ORDINAL_WORDS[match.group(3).lower()]
-
-
-def _close(a: float, b: float) -> bool:
-    return abs(a - b) <= max(1.0, 0.01 * max(abs(a), abs(b)))
 
 
 # --- assembly ------------------------------------------------------------------------------------------
@@ -233,17 +224,77 @@ def _by_index(rows: Any, key: str) -> dict[int, dict[str, Any]]:
     return found
 
 
-def _read_date(raw: dict[str, Any], field: str, review: _Review, path: str, source: Source) -> str | None:
-    value = normalise_date(raw.get(field))
-    if raw.get(field) and value is None:
-        review.add(
-            "warning",
-            "DATE_UNREADABLE",
-            f"{path}.{field}",
-            f"Date {raw[field]!r} could not be read.",
-            [source],
-        )
-    return value
+@dataclass
+class _Record:
+    """Where one record sits in its document, for steps E1-E4 and E7 (findings keep the document's path)."""
+
+    position: int  # document position in upload order
+    path: str  # documents[i].service_visits[j]... (the vehicle: documents[i].vehicle)
+    page: int | None
+    today: date
+    evaluation: Evaluation | None = None
+    reported: set[tuple[str, str, str]] | None = None  # (code, path, value) already reported (vehicle)
+
+
+def _report_invalid(
+    model: type[BaseModel],
+    found: Normalised,
+    review: _Review,
+    path: str,
+    source: list[Source],
+    record: _Record | None = None,
+) -> None:
+    """Step E1: a review item for every value that is there but does not read as its field's kind."""
+    for name, raw in found.invalid.items():
+        kind = kind_of(model, name)
+        if kind.kind == "date":
+            code, message = "DATE_UNREADABLE", f"Date {raw!r} could not be read."
+        else:
+            expected = f"one of {', '.join(kind.allowed)}" if kind.allowed else f"a {kind.kind}"
+            code = "VALUE_UNREADABLE"
+            message = f"{name} {raw!r} could not be read as {expected}, so it was left empty."
+        review.add("warning", code, f"{path}.{name}", message, source)
+        _found(model, name, code, raw, message, record)
+
+
+def _found(
+    model: type[BaseModel], name: str, code: str, raw: Any, message: str, record: _Record | None
+) -> None:
+    if record is None or record.evaluation is None:
+        return
+    section = SECTION_OF[model]
+    finding = Finding(
+        f"{record.path}.{name}", section, name, record.position, record.page, code, raw, message
+    )
+    record.evaluation.findings.append(finding)
+
+
+def _check_values(
+    model: type[BaseModel],
+    found: Normalised,
+    raw: dict[str, Any],
+    review: _Review,
+    path: str,
+    source: list[Source],
+    record: _Record | None,
+    line_type: Any = None,
+) -> None:
+    """Steps E3 and E4 on one record's normalised values; E7 is told which Tier 1 fields it has."""
+    if record is None:
+        return
+    for name, value in found.values.items():
+        for severity, code, message in check_value(model, name, value, record.today):
+            key = (code, f"{path}.{name}", str(value))
+            if record.reported is not None and key in record.reported:
+                continue
+            if record.reported is not None:
+                record.reported.add(key)
+            review.add(severity, code, f"{path}.{name}", message, source)
+            if record.evaluation is not None:
+                record.evaluation.count(SECTION_OF[model], name, code)
+            _found(model, name, code, raw.get(name), message, record)
+    if record.evaluation is not None:
+        record.evaluation.seen(record.position, SECTION_OF[model], record.path, found.values, line_type)
 
 
 def _apply_classes(
@@ -266,11 +317,22 @@ def _apply_classes(
 
 
 def _build_line(
-    raw: dict[str, Any], label: dict[str, Any], source: Source, review: _Review, path: str
+    raw: dict[str, Any],
+    label: dict[str, Any],
+    source: Source,
+    review: _Review,
+    path: str,
+    stats: E1Stats | None = None,
+    record: _Record | None = None,
 ) -> ServiceLine:
-    values: dict[str, Any] = {f: _text(raw.get(f)) for f in LINE_TEXT}
-    values.update({f: _number(raw.get(f)) for f in LINE_NUMBERS})
-    line = ServiceLine(line_type=_line_type(raw.get("line_type")), source=source, **values)
+    found = normalise(ServiceLine, raw, (*LINE_TEXT, *LINE_NUMBERS))  # step E1
+    _report_invalid(ServiceLine, found, review, path, [source], record)
+    if stats is not None:
+        stats.add("line", raw, found)
+    line_type = _line_type(raw.get("line_type"))
+    _check_values(ServiceLine, found, raw, review, path, [source], record, line_type)  # steps E3, E4
+    values: dict[str, Any] = found.values
+    line = ServiceLine(line_type=line_type, source=source, **values)
     _apply_classes(line, label, LINE_CLASSIFIED, review, path)
     line.view = PANEL_VIEWS.get(line.body_panel) if line.body_panel else None
     if line.body_panel is None:  # a body panel already names its side ("Front Door LH")
@@ -311,17 +373,31 @@ def _service_number(raw: dict[str, Any], package: str | None, review: _Review, p
 
 
 def _build_visit(
-    raw: dict[str, Any], label: dict[str, Any], document: str, review: _Review, path: str
+    raw: dict[str, Any],
+    label: dict[str, Any],
+    document: str,
+    review: _Review,
+    path: str,
+    order: Order = "dmy",
+    stats: E1Stats | None = None,
+    record: _Record | None = None,
 ) -> ServiceVisit:
     page = _page(raw.get("page"))
     source = Source(document=document, page=page)
-    values: dict[str, Any] = {f: _text(raw.get(f)) for f in VISIT_TEXT}
-    values.update({f: _read_date(raw, f, review, path, source) for f in VISIT_DATES})
-    values.update({f: _number(raw.get(f)) for f in VISIT_AMOUNTS})
+    if record is not None:
+        record.page = page
+    # Step E1: every field by its kind (text, date in the document's day/month order, amount, integer).
+    found = normalise(ServiceVisit, raw, VISIT_FIELDS, order)
+    _report_invalid(ServiceVisit, found, review, path, [source], record)
+    if stats is not None:
+        stats.add("visit", raw, found)
+    _check_values(ServiceVisit, found, raw, review, path, [source], record)  # steps E3, E4
+    values: dict[str, Any] = dict(found.values)
+    odometer = values.pop("odometer_reading")
     # The document's own package name wins; else the classifier's reading of the lines.
     values["service_package"] = values["service_package"] or _text(label.get("service_package"))
     visit = ServiceVisit(
-        odometer_reading=_integer(raw.get("odometer_reading")),
+        odometer_reading=odometer,
         service_number=_service_number(raw, values["service_package"], review, path),
         key_work=_key_work(label.get("key_work")),
         source=[source],
@@ -343,7 +419,18 @@ def _build_visit(
         if isinstance(line, dict):
             line_source = Source(document=document, page=_page(line.get("page")) or page)
             line_label = ruled.get(j) or line_labels.get(j, {})  # wording rules win over the model
-            visit.lines.append(_build_line(line, line_label, line_source, review, f"{path}.lines[{j}]"))
+            line_record = None
+            if record is not None:
+                line_record = _Record(
+                    record.position,
+                    f"{record.path}.lines[{j}]",
+                    line_source.page,
+                    record.today,
+                    record.evaluation,
+                )
+            visit.lines.append(
+                _build_line(line, line_label, line_source, review, f"{path}.lines[{j}]", stats, line_record)
+            )
     _share_positions(visit.lines)
     return visit
 
@@ -402,7 +489,15 @@ def _line_key(line: ServiceLine) -> tuple[Any, ...]:
     )
 
 
-def _merge(into: ServiceVisit, other: ServiceVisit, review: _Review, path: str) -> None:
+def _merge(into: ServiceVisit, other: ServiceVisit, review: Any, path: str, conflicts: Any = None) -> None:
+    for name, mine, theirs in identity_conflicts(into, other):  # step E6: one visit, two identities
+        (conflicts or review).add(
+            "warning",
+            "VALUE_CONFLICT",
+            f"{path}.{name}",
+            f"Documents disagree on {name} for one visit: {mine!r} and {theirs!r}.",
+            [*into.source, *other.source],
+        )
     fill = ("odometer_reading", "service_number", *VISIT_TEXT, *VISIT_DATES, *VISIT_CLASSIFIED)
     for field in fill:
         if getattr(into, field) is None:
@@ -413,7 +508,7 @@ def _merge(into: ServiceVisit, other: ServiceVisit, review: _Review, path: str) 
         mine, theirs = getattr(into, field), getattr(other, field)
         if mine is None:
             setattr(into, field, theirs)
-        elif theirs is not None and not _close(mine, theirs):
+        elif theirs is not None and not close(mine, theirs):
             review.add(
                 "warning",
                 "VALUE_CONFLICT",
@@ -429,38 +524,43 @@ def _merge(into: ServiceVisit, other: ServiceVisit, review: _Review, path: str) 
     into.source.extend(s for s in other.source if s not in into.source)
 
 
-def _vehicle_value(raw: dict[str, Any], field: str) -> Any:
-    if field == "vin":
-        return normalise_vin(raw.get(field))
-    if field in VEHICLE_INTS:
-        return _integer(raw.get(field))
-    if field in VEHICLE_DATES:
-        return normalise_date(raw.get(field))
-    if field == "registration_number":
-        text = _text(raw.get(field))
-        return re.sub(r"\s+", " ", text).upper() if text else None
-    return _text(raw.get(field))
+def _order(extraction: dict[str, Any]) -> Order:
+    """Step E1: one document's day/month order, from all of its dates."""
+    return date_order(document_dates(extraction, {"vehicle": VEHICLE_DATES, "visit": VISIT_DATES}))
 
 
-def _vehicle(extractions: list[tuple[str, dict[str, Any]]], review: _Review) -> Vehicle:
+def _vehicle(
+    extractions: list[tuple[int, str, dict[str, Any]]],
+    review: _Review,
+    stats: E1Stats | None = None,
+    *,
+    today: date | None = None,
+    evaluation: Evaluation | None = None,
+    origins: Mapping[str, Mapping[str, str]] | None = None,
+    repaired: Mapping[str, Any] | None = None,
+) -> Vehicle:
+    """One vehicle over all documents (step A2), with E1-E4 on each document's block and ``field_origins``."""
     vehicle = Vehicle()
     seen: dict[str, tuple[str, Source]] = {}
-    for document, extraction in extractions:
+    reported: set[tuple[str, str, str]] = set()
+    for position, document, extraction in extractions:
         raw = extraction.get("vehicle")
         if not isinstance(raw, dict):
             continue
         source = Source(document=document, page=_page(raw.get("page")))
+        record = _Record(
+            position, f"documents[{position}].vehicle", source.page, today or date.today(), evaluation
+        )
+        record.reported = reported
+        # Step E1: every vehicle field by its kind (VIN, registration, enum such as fuel type, date, integer).
+        found = normalise(Vehicle, raw, VEHICLE_FIELDS, _order(extraction))
+        _report_invalid(Vehicle, found, review, "vehicle", [source], record)
+        if stats is not None:
+            stats.add("vehicle", raw, found)
+        _check_values(Vehicle, found, raw, review, "vehicle", [source], record)  # steps E3, E4
         used = False
-        for field in ("vin", *VEHICLE_TEXT, *VEHICLE_INTS, *VEHICLE_DATES):
-            if raw.get(field) and field in VEHICLE_DATES and normalise_date(raw[field]) is None:
-                review.add(
-                    "warning",
-                    "DATE_UNREADABLE",
-                    f"vehicle.{field}",
-                    f"Date {raw[field]!r} could not be read.",
-                    [source],
-                )
-            value = _vehicle_value(raw, field)
+        for field in VEHICLE_FIELDS:
+            value = found.values[field]
             if value is None:
                 continue
             compare = _key(str(value))
@@ -468,6 +568,12 @@ def _vehicle(extractions: list[tuple[str, dict[str, Any]]], review: _Review) -> 
             if field not in seen:
                 setattr(vehicle, field, value)
                 seen[field] = (compare or "", source)
+                # Step A5: who set the field (the backend adds "vahan" and "manual").
+                vehicle.field_origins[field] = (
+                    "model_repair"
+                    if f"{record.path}.{field}" in (repaired or {})
+                    else (origins or {}).get(document, {}).get(field, "service_record")
+                )
             elif compare != seen[field][0]:
                 review.add(
                     "warning",
@@ -481,113 +587,7 @@ def _vehicle(extractions: list[tuple[str, dict[str, Any]]], review: _Review) -> 
     return vehicle
 
 
-# --- checks --------------------------------------------------------------------------------------------
-def _check_vehicle(vehicle: Vehicle, review: _Review) -> None:
-    if vehicle.vin is not None:
-        if not VIN_CHARS.match(vehicle.vin):
-            review.add(
-                "error",
-                "VIN_INVALID",
-                "vehicle.vin",
-                f"VIN {vehicle.vin!r} must be 17 characters of A-Z (no I, O, Q) and 0-9.",
-                vehicle.source,
-            )
-        elif vin_check_digit(vehicle.vin) != vehicle.vin[8]:
-            review.add(
-                "warning",
-                "VIN_CHECK_DIGIT",
-                "vehicle.vin",
-                "The VIN check digit (position 9) does not match; it is mandatory only for North American "
-                "VINs, so compare the VIN with the registration certificate.",
-                vehicle.source,
-            )
-    if vehicle.registration_number is not None and not REGISTRATION.match(
-        _key(vehicle.registration_number) or ""
-    ):
-        review.add(
-            "warning",
-            "REGISTRATION_FORMAT",
-            "vehicle.registration_number",
-            f"{vehicle.registration_number!r} does not look like an Indian registration number "
-            "(MH12AB1234 or 22BH1234AA).",
-            vehicle.source,
-        )
-    if vehicle.vin is None and vehicle.registration_number is None:
-        review.add(
-            "error", "MISSING_FIELD", "vehicle", "Neither the VIN nor the registration number was found."
-        )
-    for field in ("make", "model"):
-        if getattr(vehicle, field) is None:
-            review.add("warning", "MISSING_FIELD", f"vehicle.{field}", f"Vehicle {field} was not found.")
-
-
-def _check_totals(visit: ServiceVisit, review: _Review, path: str) -> None:
-    tax, discount = visit.tax_amount or 0.0, visit.discount_amount or 0.0
-    total = visit.total_invoice_amount
-    amounts = [line.amount for line in visit.lines if line.amount is not None]
-    lines_sum = sum(amounts)
-
-    def matches(base: float, target: float) -> bool:
-        return any(_close(c, target) for c in (base, base + tax - discount, base - discount, base + tax))
-
-    if visit.total_parts_amount is not None and visit.total_labor_amount is not None:
-        subtotal = visit.total_parts_amount + visit.total_labor_amount
-        if total is not None and not matches(subtotal, total):
-            review.add(
-                "warning",
-                "BILL_TOTAL_MISMATCH",
-                f"{path}.total_invoice_amount",
-                f"Parts {visit.total_parts_amount} + labour {visit.total_labor_amount} (tax {tax}, discount "
-                f"{discount}) does not give the invoice total {total}.",
-                visit.source,
-            )
-        if amounts and not matches(lines_sum, subtotal) and not _close(lines_sum, subtotal + tax - discount):
-            review.add(
-                "warning",
-                "LINE_TOTAL_MISMATCH",
-                f"{path}.lines",
-                f"Line amounts add up to {round(lines_sum, 2)}, not parts + labour {round(subtotal, 2)}.",
-                visit.source,
-            )
-    elif amounts and total is not None and not matches(lines_sum, total):
-        review.add(
-            "warning",
-            "LINE_TOTAL_MISMATCH",
-            f"{path}.lines",
-            f"Line amounts add up to {round(lines_sum, 2)}, not the invoice total {total}.",
-            visit.source,
-        )
-
-
-def _check_dates(visit: ServiceVisit, review: _Review, path: str, today: date) -> None:
-    if visit.service_date and visit.delivery_date and visit.delivery_date < visit.service_date:
-        review.add(
-            "warning",
-            "DATE_ORDER",
-            f"{path}.delivery_date",
-            f"Delivery date {visit.delivery_date} is before the service date {visit.service_date}.",
-            visit.source,
-        )
-    for field in ("service_date", "delivery_date"):
-        value = getattr(visit, field)
-        if value and date.fromisoformat(value) > today:
-            review.add(
-                "warning", "DATE_ORDER", f"{path}.{field}", f"{field} {value} is in the future.", visit.source
-            )
-
-
-def _check_visit(visit: ServiceVisit, review: _Review, path: str, today: date) -> None:
-    for field in ("service_date", "odometer_reading", "total_invoice_amount"):
-        if getattr(visit, field) is None:
-            review.add("warning", "MISSING_FIELD", f"{path}.{field}", f"{field} was not found.", visit.source)
-    if visit.repair_order_number is None and visit.invoice_number is None:
-        review.add(
-            "warning",
-            "MISSING_FIELD",
-            f"{path}.repair_order_number",
-            "Neither a repair-order nor an invoice number was found.",
-            visit.source,
-        )
+def _check_lines_present(visit: ServiceVisit, review: _Review, path: str) -> None:
     if not visit.lines:
         review.add("info", "NO_LINES", f"{path}.lines", "No parts or labour lines were found.", visit.source)
     for j, line in enumerate(visit.lines):
@@ -599,25 +599,45 @@ def _check_visit(visit: ServiceVisit, review: _Review, path: str, today: date) -
                 "Line has neither an operation nor a part description.",
                 [line.source],
             )
-    _check_dates(visit, review, path, today)
-    _check_totals(visit, review, path)
 
 
-def _check_odometer(visits: list[ServiceVisit], review: _Review) -> None:
-    previous: ServiceVisit | None = None
-    for i, visit in enumerate(visits):
-        if visit.service_date is None or visit.odometer_reading is None:
+SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
+# Step T11's make / fuel sources -> step A5's field origins ("column" is "service_record", the default).
+VEHICLE_ORIGINS = {
+    "profile": "format_profile",
+    "vin_and_profile": "format_profile",
+    "vin": "vin_decode",
+    "model_name": "model_name",
+}
+
+
+def _apply_fixes(
+    documents: list[tuple[int, str, dict[str, Any]]], fixes: Mapping[str, Any], review: _Review
+) -> list[tuple[int, str, dict[str, Any]]]:
+    """Step E9: put the repaired values into copies of the documents' records, before they are read."""
+    if not fixes:
+        return documents
+    out = [(i, name, copy.deepcopy(extraction)) for i, name, extraction in documents]
+    by_position = {i: (name, extraction) for i, name, extraction in out}
+    for path, value in fixes.items():
+        found = split_path(path)
+        if found is None or found[0] not in by_position:
             continue
-        if previous is not None and visit.odometer_reading < previous.odometer_reading:  # type: ignore[operator]
-            review.add(
-                "warning",
-                "ODOMETER_DECREASE",
-                f"service_visits[{i}].odometer_reading",
-                f"Odometer {visit.odometer_reading} on {visit.service_date} is lower than "
-                f"{previous.odometer_reading} on {previous.service_date}.",
-                [*previous.source, *visit.source],
-            )
-        previous = visit
+        name, extraction = by_position[found[0]]
+        target = locate(extraction, found[1])
+        if target is None:
+            continue
+        before = target.get(found[2])
+        target[found[2]] = value
+        was = "it was empty" if before in (None, "") else f"the document gave {before!r}"
+        review.add(
+            "info",
+            "MODEL_REPAIRED",
+            path,
+            f"{found[2]} was read again by a model as {value!r} and passed the checks ({was}).",
+            [Source(document=name)],
+        )
+    return out
 
 
 def _sort_key(visit: ServiceVisit) -> tuple[date, float]:
@@ -716,7 +736,22 @@ def assemble(
     notes: Sequence[tuple[int, str]] = (),
     skipped: Sequence[dict[str, Any]] = (),
     today: date | None = None,
+    stats: E1Stats | None = None,
+    formats: Mapping[str, Sequence[str]] | None = None,
+    required: E2Stats | None = None,
+    evaluation: Evaluation | None = None,
+    fixes: Mapping[str, Any] | None = None,
+    origins: Mapping[str, Mapping[str, str]] | None = None,
 ) -> ServiceHistory:
+    """Merge, classify and check the documents' extractions.
+
+    ``formats``: document name -> the format profiles it was read with (T3), for step E2. ``stats``,
+    ``required`` and ``evaluation`` collect what steps E1, E2 and E3-E7 did, for the monitor and E7.
+    ``fixes``: values step E9 accepted from model repair, by the document's own path
+    (``documents[i].service_visits[j].odometer_reading``); they replace what the document gave before the
+    records are built, so every check sees them. ``origins``: document -> field -> who set a vehicle field.
+    """
+    today = today or date.today()
     review = _Review()
     coverage = _coverage(documents, review)
     skipped_coverage = _skipped(skipped, len(coverage), review)
@@ -729,25 +764,38 @@ def assemble(
             review.add("error", "EXTRACTION_MISSING", f"documents[{i}]", f"No extraction for {doc.document}.")
             continue
         per_document.append((i, doc.document, extraction))
+    per_document = _apply_fixes(per_document, fixes or {}, review)
 
-    vehicle = _vehicle([(name, extraction) for _, name, extraction in per_document], review)
+    vehicle = _vehicle(
+        per_document,
+        review,
+        stats,
+        today=today,
+        evaluation=evaluation,
+        origins=origins,
+        repaired=fixes,
+    )
     visits: list[ServiceVisit] = []
     index: dict[tuple[Any, ...], ServiceVisit] = {}
     extras: dict[str, Extra] = {}
     for position, name, extraction in per_document:
         label = classifications[position] if position < len(classifications) else None
         labels = _by_index(label.get("service_visits") if isinstance(label, dict) else None, "visit_index")
+        order = _order(extraction)
+        if stats is not None:
+            stats.date_orders[f"documents[{position}]"] = order
         for j, raw in enumerate(extraction.get("service_visits") or []):
             if not isinstance(raw, dict):
                 continue
             path = f"documents[{position}].service_visits[{j}]"
-            visit = _build_visit(raw, labels.get(j, {}), name, review, path)
+            record = _Record(position, path, None, today, evaluation)
+            visit = _build_visit(raw, labels.get(j, {}), name, review, path, order, stats, record)
             match = next((index[k] for k in _visit_keys(visit) if k in index), None)
             if match is None:
                 visits.append(visit)
                 match = visit
             else:
-                _merge(match, visit, review, path)
+                _merge(match, visit, review, path, Counted(review, evaluation.e6 if evaluation else None))
             for key in _visit_keys(match):
                 index.setdefault(key, match)
         for item in extraction.get("extras") or []:
@@ -757,10 +805,19 @@ def assemble(
                 )
 
     visits.sort(key=_sort_key)
-    _check_vehicle(vehicle, review)
+    e5 = Counted(review, evaluation.e5 if evaluation else None)
     for i, visit in enumerate(visits):
-        _check_visit(visit, review, f"service_visits[{i}]", today or date.today())
-    _check_odometer(visits, review)
+        _check_lines_present(visit, review, f"service_visits[{i}]")
+        check_visit(visit, e5, f"service_visits[{i}]", today)  # step E5
+    check_odometer(visits, Counted(review, evaluation.e6 if evaluation else None))  # step E6
+    check_required(
+        vehicle,
+        visits,
+        review,
+        formats=formats,
+        documents=[d.document for d in coverage],
+        stats=required,
+    )
     if not visits:
         review.add(
             "error", "NO_SERVICE_VISITS", "service_visits", "No service visits were found in the documents."
@@ -769,7 +826,7 @@ def assemble(
         vehicle=vehicle,
         service_visits=visits,
         extras=extras,
-        review=review.items,
+        review=sorted(review.items, key=lambda r: SEVERITY_ORDER[r.severity]),  # step A5: errors first
         documents=[*coverage, *skipped_coverage],
     )
 
@@ -830,6 +887,10 @@ def combine(
     *,
     skipped: Sequence[dict[str, Any]] = (),
     today: date | None = None,
+    stats: E1Stats | None = None,
+    required: E2Stats | None = None,
+    evaluation: Evaluation | None = None,
+    fixes: Mapping[str, Any] | None = None,
 ) -> ServiceHistory:
     """Put the workflow's per-document results back in upload order and assemble them.
 
@@ -841,6 +902,8 @@ def combine(
     documents: list[dict[str, Any]] = []
     per_document: list[dict[str, Any] | None] = []
     notes: list[tuple[int, str]] = []
+    formats: dict[str, list[str]] = {}  # step E2: document -> the profiles its sheets were read with
+    origins: dict[str, dict[str, str]] = {}  # step A5: document -> vehicle field -> who set it (T11)
     pending = 0
     for i, table in enumerate(tables):
         name = _text(table.get("document")) or f"document {i + 1}"
@@ -864,6 +927,17 @@ def combine(
                 }
             )
             per_document.append(table_extractions.get(_text(table.get("extraction_file_id")) or ""))
+            formats[name] = [
+                str(f["profile"])
+                for f in table.get("formats") or []
+                if isinstance(f, dict) and f.get("profile")
+            ]
+            read: dict[str, Any] = table.get("vehicle_read") or {}
+            origins[name] = {
+                f: VEHICLE_ORIGINS[source]
+                for f, source in (("make", read.get("make_source")), ("fuel_type", read.get("fuel_source")))
+                if source in VEHICLE_ORIGINS
+            }
             notes.extend((i, f"{name}: {note}") for note in table.get("notes") or [])
             if unused := table.get("unused_columns"):
                 notes.append((i, f"{name}: columns not used: {', '.join(map(str, unused))}."))
@@ -884,4 +958,28 @@ def combine(
         notes=notes,
         skipped=skipped,
         today=today,
+        stats=stats,
+        formats=formats,
+        required=required,
+        evaluation=evaluation,
+        fixes=fixes,
+        origins=origins,
     )
+
+
+def document_inputs(
+    tables: Sequence[dict[str, Any]], parsed: Sequence[dict[str, Any]], extractions: Sequence[Any]
+) -> list[tuple[str, bool, dict[str, Any] | None, Any]]:
+    """Per document position, as ``combine`` orders them: ``(name, spreadsheet, parse result, extraction)``
+    (the extraction is the model's for a document; a spreadsheet's is read from the file store)."""
+    out: list[tuple[str, bool, dict[str, Any] | None, Any]] = []
+    pending = 0
+    for i, table in enumerate(tables):
+        name = _text(table.get("document")) or f"document {i + 1}"
+        if table.get("tabular"):
+            out.append((name, True, None, None))
+            continue
+        found = parsed[pending] if pending < len(parsed) and isinstance(parsed[pending], dict) else None
+        out.append((name, False, found, extractions[pending] if pending < len(extractions) else None))
+        pending += 1
+    return out

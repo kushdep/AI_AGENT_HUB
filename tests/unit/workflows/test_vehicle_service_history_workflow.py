@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -11,7 +12,9 @@ from agent_hub.policy.models import PolicySubject
 from agent_hub.tools.direct import InvokeRequest
 from agent_hub.tools.gateway import ToolCallResult
 from agent_hub.workflows.library.vehicle_service_history import batches as batching
-from agent_hub.workflows.library.vehicle_service_history.assemble import combine
+from agent_hub.workflows.library.vehicle_service_history.assemble import combine, document_inputs
+from agent_hub.workflows.library.vehicle_service_history.checks import Evaluation, decide
+from agent_hub.workflows.library.vehicle_service_history.repair import page_texts, recheck, repair_requests
 from agent_hub.workflows.llm import LlmAnswer, LlmRequest
 from agent_hub.workflows.runner import WorkflowRunner
 from agent_hub.workflows.spec import load_workflows
@@ -160,7 +163,10 @@ class Tools:
                 batch["text_file_id"] = f"fil_batch_{n}"
                 Files.content[f"fil_batch_{n}"] = batch.pop("text").encode()
             result = {"batches": planned}
+        elif name == "vehicle.plan_repairs":
+            result = _plan_repairs(args)
         elif name == "vehicle.assemble_history":
+            rechecked = recheck(args.get("repairs") or [], args.get("repair_answers"), date.today())
             result = combine(
                 args["tables"],
                 args["documents"],
@@ -168,6 +174,7 @@ class Tools:
                 {"fil_dms_json": DMS},
                 args["batches"],
                 args["classifications"],
+                fixes=rechecked.fixes,
             ).model_dump(mode="json")
         else:
             raise AssertionError(name)
@@ -175,6 +182,29 @@ class Tools:
 
     async def get_call(self, subject: PolicySubject, tool_call_id: str, *, is_admin: bool) -> Any:
         raise AssertionError("every call finishes synchronously")
+
+
+def _plan_repairs(args: dict[str, Any]) -> dict[str, Any]:
+    """What vehicle.plan_repairs does, with the in-memory files (steps E7, E8)."""
+    evaluation = Evaluation()
+    tables, parsed, extractions = args["tables"], args["documents"], args["extractions"]
+    combine(tables, parsed, extractions, {"fil_dms_json": DMS}, args["batches"], args["classifications"],
+            evaluation=evaluation)  # fmt: skip
+    inputs = document_inputs(tables, parsed, extractions)
+    spreadsheets = {i for i, (_, tabular, _, _) in enumerate(inputs) if tabular}
+    records = {i: DMS if tabular else found for i, (_, tabular, _, found) in enumerate(inputs)}
+    decision = decide(evaluation, lambda i: i in spreadsheets, lambda record: 1)
+    pages = {
+        i: page_texts(Files.content.get(str(found.get("markdown_file_id")), b"").decode())
+        for i, (_, _, found, _) in enumerate(inputs)
+        if found
+    }
+    names = {i: name for i, (name, *_) in enumerate(inputs)}
+    planned, _ = repair_requests(decision, names, records, pages, spreadsheets)
+    for n, request in enumerate(planned):
+        request["text_file_id"] = f"fil_repair_{n}"
+        Files.content[f"fil_repair_{n}"] = request.pop("text").encode()
+    return {"requests": planned}
 
 
 class Files:
@@ -200,6 +230,8 @@ class Model:
         if request.model == "vision":
             return LlmAnswer("=== job-card.jpg page 1 (vision) ===\nRO-77 Brake noise", usage)
         assert request.output_schema is not None
+        if "fixes" in request.output_schema["properties"]:
+            return LlmAnswer(self.repair(request), usage)
         if "vehicle" in request.output_schema["properties"]:
             name = "invoice.pdf" if "Document: invoice.pdf" in request.prompt else "job-card.jpg"
             result = EXTRACTIONS[name]
@@ -231,6 +263,9 @@ class Model:
             result = {"service_visits": []}
         return LlmAnswer(result, usage)
 
+    def repair(self, request: LlmRequest) -> dict[str, Any]:
+        raise AssertionError("no field needs repair")
+
 
 async def test_vehicle_service_history_workflow_end_to_end() -> None:
     workflows = load_workflows(ROOT / "config/workflows")
@@ -253,6 +288,7 @@ async def test_vehicle_service_history_workflow_end_to_end() -> None:
         ("doc.parse", "fil_inv"),
         ("doc.parse", "fil_photo"),
         ("vehicle.plan_classification", None),
+        ("vehicle.plan_repairs", None),  # nothing to repair: the repair step is skipped
         ("vehicle.assemble_history", None),
     ]
 
@@ -335,3 +371,42 @@ async def test_unknown_format_sheets_go_through_the_column_mapping_steps() -> No
     # Later steps use the re-read tables.
     assert "mapped by a model" in dict(tools.calls)["vehicle.plan_classification"]["tables"][0]["notes"]
     assert "mapped by a model" in dict(tools.calls)["vehicle.assemble_history"]["tables"][0]["notes"]
+
+
+class RepairModel(Model):
+    """The invoice's odometer is read as "2O5OO" (letter O); the repair model reads it again."""
+
+    async def call(self, principal: Any, request: LlmRequest) -> LlmAnswer:
+        answer = await super().call(principal, request)
+        if isinstance(answer.result, dict) and "vehicle" in answer.result:
+            visit = {**answer.result["service_visits"][0], "odometer_reading": "2O5OO"}
+            return LlmAnswer({**answer.result, "service_visits": [visit]}, answer.usage)
+        return answer
+
+    def repair(self, request: LlmRequest) -> dict[str, Any]:
+        return {"fixes": [{"path": "documents[0].service_visits[0].odometer_reading", "value": "20,500 km"}]}
+
+
+async def test_unreadable_tier1_value_is_repaired_and_rechecked() -> None:
+    workflows = load_workflows(ROOT / "config/workflows")
+    tools, model = Tools(), RepairModel()
+    runner = WorkflowRunner(workflows, tools=tools, audit=NullAudit(), llm=model, files=Files())
+    documents = [{"file_id": "fil_inv", "name": "invoice.pdf", "kind": "pdf"}]
+    result = await runner.invoke(
+        principal(), "vehicle-service-history", {"documents": documents}, idempotency_key=None
+    )
+    assert result.status == "succeeded", result.view()
+    (repair,) = [r for r in model.requests if "Fix the listed fields of invoice.pdf" in r.prompt]
+    # E8: the record, what is wrong, what is expected and the page text.
+    assert "documents[0].service_visits[0].odometer_reading: odometer_reading '2O5OO' could not be read" in (
+        repair.prompt
+    )
+    assert ">= 0 and <= 1,000,000" in repair.prompt and "| Engine oil | 2600 |" in repair.prompt
+    checks = dict(tools.calls)["vehicle.assemble_history"]
+    assert len(checks["repairs"]) == 1 and len(checks["repair_answers"]) == 1
+    # E9: "20,500 km" reads as 20500 and is within 0..1,000,000, so it replaces the document's value.
+    (visit,) = result.output["service_visits"]
+    assert visit["odometer_reading"] == 20500
+    codes = {(r["code"], r["path"]) for r in result.output["review"]}
+    assert ("MODEL_REPAIRED", "documents[0].service_visits[0].odometer_reading") in codes
+    assert not any(code == "VALUE_UNREADABLE" for code, _ in codes)

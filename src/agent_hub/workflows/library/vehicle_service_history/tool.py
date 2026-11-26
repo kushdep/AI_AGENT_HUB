@@ -6,7 +6,10 @@
 - ``vehicle.apply_column_maps`` (step T4, TO RECONSIDER): checks the model's column mappings, stores each
   sheet's draft format profile (pending review) and reads the spreadsheet again with it.
 - ``vehicle.plan_classification``: splits every document's visits into small batches for ``classify``.
-- ``vehicle.assemble_history``: merges, attaches the classifications and runs the checks.
+- ``vehicle.plan_repairs`` (steps E3-E8, TO RECONSIDER): assembles once to find the Tier 1 fields that are
+  unreadable, out of format or (in a document) missed, and writes the ``repair`` model step's requests.
+- ``vehicle.assemble_history``: re-checks the repair answers (E9), merges, attaches the classifications and
+  runs the checks (E1-E6).
 
 Tool results that later steps template must stay under the executor's inline limit (64 KB), so the full
 table extraction and each batch's text are written to the file store and passed on by file ID.
@@ -17,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import Counter
+from datetime import date
 from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -28,7 +32,8 @@ from agent_hub.tools.context import ToolExecContext
 from agent_hub.tools.errors import ToolFailure
 from agent_hub.tools.native.decorator import hub_tool
 from agent_hub.workflows.library.vehicle_service_history import batches as batching
-from agent_hub.workflows.library.vehicle_service_history.assemble import assemble, combine
+from agent_hub.workflows.library.vehicle_service_history.assemble import assemble, combine, document_inputs
+from agent_hub.workflows.library.vehicle_service_history.checks import Evaluation, decide, locate, split_path
 from agent_hub.workflows.library.vehicle_service_history.formats import (
     MATCH_THRESHOLD,
     FormatProfile,
@@ -39,7 +44,15 @@ from agent_hub.workflows.library.vehicle_service_history.mapping import (
     draft_profile,
     request_text,
 )
-from agent_hub.workflows.library.vehicle_service_history.models import ServiceHistory
+from agent_hub.workflows.library.vehicle_service_history.models import ReviewItem, ServiceHistory, Source
+from agent_hub.workflows.library.vehicle_service_history.normalise import E1Stats
+from agent_hub.workflows.library.vehicle_service_history.repair import (
+    page_texts,
+    recheck,
+    repair_requests,
+    vision_texts,
+)
+from agent_hub.workflows.library.vehicle_service_history.required import E2Stats
 from agent_hub.workflows.library.vehicle_service_history.rules import (
     key_work_by_rule,
     leftovers,
@@ -827,6 +840,14 @@ class AssembleArgs(BaseModel):
         max_length=MAX_DOCUMENTS,
         description="Uploads the router did not store (empty, unsupported, password-protected, repeated)",
     )
+    repairs: list[dict[str, Any]] | None = Field(
+        default=None, max_length=MAX_BATCHES, description="vehicle.plan_repairs requests (step E8)"
+    )
+    repair_answers: list[dict[str, Any] | None] | None = Field(
+        default=None,
+        max_length=MAX_BATCHES,
+        description="repair step results, same order (null: failed call)",
+    )
 
 
 @hub_tool(
@@ -844,6 +865,9 @@ class AssembleArgs(BaseModel):
     tags=["vehicle", "document", "extraction"],
 )
 async def assemble_history(args: AssembleArgs, ctx: ToolExecContext) -> ServiceHistory:
+    e1, e2, evaluation = E1Stats(), E2Stats(), Evaluation()
+    repairs = args.repairs or []
+    rechecked = recheck(repairs, args.repair_answers, date.today())  # step E9
     if args.tables:
         history = combine(
             args.tables,
@@ -853,15 +877,204 @@ async def assemble_history(args: AssembleArgs, ctx: ToolExecContext) -> ServiceH
             args.batches,
             args.classifications,
             skipped=args.skipped or [],
+            stats=e1,
+            required=e2,
+            evaluation=evaluation,
+            fixes=rechecked.fixes,
         )
     elif args.documents:
-        history = assemble(args.documents, args.extractions, args.classifications)
+        history = assemble(
+            args.documents,
+            args.extractions,
+            args.classifications,
+            stats=e1,
+            required=e2,
+            evaluation=evaluation,
+            fixes=rechecked.fixes,
+        )
     else:
         raise ToolFailure("TOOL_ARGS_INVALID", "Give tables (workflow use) or documents.")
+    for i, request in enumerate(repairs):
+        answers = args.repair_answers or []
+        if not isinstance(answers[i] if i < len(answers) else None, dict):
+            name = str(request.get("document") or "")
+            history.review.append(
+                ReviewItem(
+                    severity="info",
+                    code="REPAIR_UNANSWERED",
+                    path=f"documents[{request.get('document_index', 0)}]",
+                    message=f"{name}: the repair model gave no answer; "
+                    f"{len(request.get('fields') or [])} field(s) keep their review items.",
+                    source=[Source(document=name)] if name else [],
+                )
+            )
     ctx.report(
         documents=len(history.documents),
         service_visits=len(history.service_visits),
         review=len(history.review),
         errors=sum(1 for r in history.review if r.severity == "error"),
+        # E1 event: values read per field, values that did not read, values rewritten, day/month order.
+        fields_normalised=sum(e1.ok.values()),
+        values_rewritten=dict(e1.rewritten),
+        values_unreadable=dict(e1.invalid),
+        date_orders=e1.date_orders,
+        # E2 event: Tier 1 gaps per field, core / one-of gaps, fields a format carries but the file lacks,
+        # and Tier 1 fields the document's format does not carry at all.
+        tier1_missing=dict(e2.tier1_missing),
+        required_missing=dict(e2.required_missing),
+        format_fields_absent=e2.format_absent,
+        tier1_not_in_format=e2.not_in_format,
+        # E3-E6 events on the final values: problems by field and rule (E3, E4) and by rule (E5, E6).
+        format_failures=dict(evaluation.e3),
+        values_not_allowed=dict(evaluation.e4),
+        cross_field_failures=dict(evaluation.e5),
+        record_failures=dict(evaluation.e6),
+        # E9 event: proposed values accepted, still failing (by reason), requests without an answer.
+        repair_fields_asked=rechecked.asked,
+        repair_fields_fixed=len(rechecked.fixes),
+        repair_fields_failing=len(rechecked.rejected),
+        repair_rejected=dict(rechecked.reasons),
+        repair_unanswered=rechecked.unanswered,
     )
     return history
+
+
+# --- vehicle.plan_repairs -----------------------------------------------------------------------------
+class RepairArgs(AssembleArgs):
+    transcripts: list[Any] | None = Field(
+        default=None, max_length=MAX_DOCUMENTS * 50, description="vision step results (re-read pages)"
+    )
+
+
+class RepairField(BaseModel):
+    path: str = Field(description="documents[i].service_visits[j].field, as the document gave the record")
+    section: str
+    field: str
+    code: str = Field(
+        description="What E1-E4 found: VALUE_UNREADABLE, VALUE_OUT_OF_RANGE, MISSING_FIELD, ..."
+    )
+
+
+class RepairRequest(BaseModel):
+    document: str
+    document_index: int
+    text_file_id: str
+    fields: list[RepairField]
+
+
+class RepairPlan(BaseModel):
+    requests: list[RepairRequest] = Field(default_factory=list)
+    records_passed: int = Field(default=0, description="E7: records with no Tier 1 problem a model could fix")
+    records_to_repair: int = Field(default=0, description="E7: records sent to repair")
+    fields_by_reason: dict[str, int] = Field(default_factory=dict, description="E7: fields sent per problem")
+    fields_not_sent: int = Field(default=0, description="E8: fields over the request limits")
+
+
+async def _pages(
+    ctx: ToolExecContext, parsed: dict[str, Any] | None, name: str, vision: Any
+) -> dict[int, str]:
+    pages: dict[int, str] = {}
+    if parsed and isinstance(file_id := parsed.get("markdown_file_id"), str):
+        try:
+            data, _ = await _read_file(ctx, file_id)
+            pages = page_texts(data.decode("utf-8", errors="replace"))
+        except ToolFailure:
+            pages = {}
+    pages.update({n: text for (document, n), text in vision.items() if document == name})
+    return pages
+
+
+@hub_tool(
+    "vehicle.plan_repairs",
+    title="Plan model repair of failing service-history fields",
+    description=(
+        "Steps E3-E8: assemble the history once, find the Tier 1 fields that are unreadable, out of their "
+        "format or not allowed (and, in a document, missed on some records), and write one repair request "
+        "per document and few records (text_file_id) for the repair model step. Nothing is changed here."
+    ),
+    side_effect=SideEffect.READ,
+    timeout_ms=30_000,
+    idempotent=True,
+    tags=["vehicle", "document", "extraction"],
+)
+async def plan_repairs(args: RepairArgs, ctx: ToolExecContext) -> RepairPlan:
+    if not args.tables:
+        raise ToolFailure("TOOL_ARGS_INVALID", "Give tables (the workflow's read_table results).")
+    from_tables = await _table_extractions(ctx, args.tables)
+    evaluation = Evaluation()
+    combine(
+        args.tables,
+        args.documents,
+        args.extractions,
+        from_tables,
+        args.batches,
+        args.classifications,
+        skipped=args.skipped or [],
+        evaluation=evaluation,
+    )
+    inputs = document_inputs(args.tables, args.documents, args.extractions)
+    extractions: dict[int, dict[str, Any] | None] = {}
+    for i, (_, tabular, _, extraction) in enumerate(inputs):
+        found = from_tables.get(str(args.tables[i].get("extraction_file_id"))) if tabular else extraction
+        extractions[i] = found if isinstance(found, dict) else None
+    spreadsheets = {i for i, (_, tabular, _, _) in enumerate(inputs) if tabular}
+
+    def page_of(record: str) -> int | None:
+        found = split_path(f"{record}.x")
+        if found is None:
+            return None
+        rows = locate(extractions.get(found[0]) or {}, found[1]) or {}
+        page = rows.get("page")
+        if page is None and ".lines[" in found[1]:
+            page = (locate(extractions.get(found[0]) or {}, found[1].split(".lines[")[0]) or {}).get("page")
+        return int(page) if isinstance(page, int | float) and page >= 1 else None
+
+    decision = decide(evaluation, lambda i: i in spreadsheets, page_of)  # step E7
+    vision = vision_texts(args.transcripts or [])
+    pages = {
+        i: await _pages(ctx, parsed, name, vision)
+        for i, (name, tabular, parsed, _) in enumerate(inputs)
+        if not tabular and i in decision.repair
+    }
+    planned, left = repair_requests(  # step E8
+        decision, {i: name for i, (name, *_) in enumerate(inputs)}, extractions, pages, spreadsheets
+    )
+    requests = []
+    for n, request in enumerate(planned, 1):
+        text_file_id = await _save(
+            ctx,
+            f"{request['document']}.repair-{n}.txt",
+            "text/plain; charset=utf-8",
+            request["text"].encode(),
+        )
+        requests.append(
+            RepairRequest(
+                document=request["document"],
+                document_index=request["document_index"],
+                text_file_id=text_file_id,
+                fields=[RepairField(**f) for f in request["fields"]],
+            )
+        )
+    plan = RepairPlan(
+        requests=requests,
+        records_passed=decision.records_passed,
+        records_to_repair=decision.records_to_repair,
+        fields_by_reason=dict(decision.reasons),
+        fields_not_sent=left,
+    )
+    ctx.report(
+        # E3-E6 events on the values as read (before repair).
+        format_failures=dict(evaluation.e3),
+        values_not_allowed=dict(evaluation.e4),
+        cross_field_failures=dict(evaluation.e5),
+        record_failures=dict(evaluation.e6),
+        # E7 event: records passed / sent to repair, fields per problem. E8: requests, fields over limits.
+        records_passed=plan.records_passed,
+        records_to_repair=plan.records_to_repair,
+        repair_reasons=plan.fields_by_reason,
+        repair_requests=len(requests),
+        repair_fields=sum(len(r.fields) for r in requests),
+        repair_fields_not_sent=left,
+        repair_skipped=not requests,
+    )
+    return plan

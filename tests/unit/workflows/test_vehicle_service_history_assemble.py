@@ -14,8 +14,8 @@ from agent_hub.workflows.library.vehicle_service_history.assemble import (
     assemble,
     normalise_date,
     service_number_of,
-    vin_check_digit,
 )
+from agent_hub.workflows.library.vehicle_service_history.checks import vin_check_digit
 from agent_hub.workflows.library.vehicle_service_history.models import ServiceLine, ServiceVisit, Vehicle
 from agent_hub.workflows.library.vehicle_service_history.taxonomy import (
     ACTIONS,
@@ -323,7 +323,7 @@ def test_extraction_schema_covers_the_contract() -> None:
     line = set(visit["lines"]["items"]["properties"])
     classified_visit = {"service_type", "settlement_type", "key_work"}
     classified_line = {"component", "action", "body_panel", "view", "position"}
-    assert vehicle == {*Vehicle.model_fields} - {"source"} | {"page"}
+    assert vehicle == {*Vehicle.model_fields} - {"source", "field_origins"} | {"page"}  # origins: set by A5
     assert set(visit) == {*ServiceVisit.model_fields} - {"source"} - classified_visit | {"page"}
     assert line == {*ServiceLine.model_fields} - {"source"} - classified_line | {"page"}
 

@@ -44,14 +44,15 @@ Reference inputs (on the user's machine, not in the repo):
 | `.../vehicle_service_history/columns.py` | The dictionary: header spelling → (role, field). `role_of`, `normalise_header`, `VISIT_KEYS`, `WMI_MAKES` |
 | `.../vehicle_service_history/rules.py` | Code-first line labels (component/action) before the classify LLM |
 | `.../vehicle_service_history/batches.py` | Splits visits into small classify batches |
-| `.../vehicle_service_history/assemble.py` | `combine` / `assemble`: merge, checks, review entries (`DOCUMENT_TRUNCATED`, `TABLE_READ`, …) |
+| `.../vehicle_service_history/assemble.py` | `combine` / `assemble`: merge, review entries (`DOCUMENT_TRUNCATED`, `TABLE_READ`, …), E9 fixes, A5 |
+| `.../vehicle_service_history/normalise.py`, `required.py`, `checks.py`, `repair.py` | Central evaluator E1, E2, E3–E7, E8–E9 |
 | `tests/unit/workflows/test_vehicle_service_history_table.py`, `…_formats.py`, `…_canonical.py`, `…_mapping.py`, `tests/unit/api/test_format_profiles_api.py`, `tests/unit/documents/test_documents.py` | Tests for T steps (live Mongo: `test_format_profile_store_review_and_isolation` in `tests/integration/test_store_live.py`) |
 
 `...` = `src/agent_hub/workflows/library`.
 
 ## 4. Status
 
-Built: S1, S2, T1–T11 (T4, T10, T11 marked **to reconsider**; T5 profile-first), D1–D3, C1–C7 (C2–C4 to reconsider), assemble.
+Built: S1, S2, T1–T11 (T4, T10, T11 marked **to reconsider**; T5 profile-first), D1–D3, C1–C7 (C2–C4 to reconsider), E1–E9 (to reconsider), A1–A5 (A5 to reconsider).
 
 Recently built:
 - **T1**: per-sheet `rows_read` / `truncated` / `hidden`; blank rows not counted toward the limit; CSV
@@ -117,9 +118,32 @@ Recently built:
    weak `billed` → Customer Paid), `rules.key_work_by_rule`, `rules.leftovers`; `batches.plan` sends only
    visits with leftovers; `plan_classification` returns `code` (`CodeDecisions`) and reports the counts.
    Audi.xlsx: 17 / 21 visits sent, 6 batches.
-7. Stage **E** (E2 tiers, E4 value maps, E8 profile rules).
-8. Trim the 19 unchecked signatures once real exports arrive. 9. D4/D5a document layouts later (14
-   document profiles exist, untrimmed).
+7. ✅ **E1** normalise (`normalise.py`, to reconsider): kind per field from the contract annotation + `canonical.yaml`
+   `data_type`; dates per document's day/month order, T6's number parser on every path, enums + aliases;
+   status ok / missing / invalid → `DATE_UNREADABLE` / `VALUE_UNREADABLE`. Monitor on `assemble_history`.
+8. ✅ **E2** required fields (`required.py`, to reconsider): Tier 1 from `canonical.yaml`; one-of (VIN /
+   registration, RO / invoice), line-type applicability, classified fields checked after classify, and
+   format-aware gaps (`combine` passes each table's T3 profiles: carried → `FORMAT_FIELD_ABSENT`, not carried →
+   monitor only, no profile → `MISSING_FIELD`). Old per-field MISSING_FIELD checks moved out of `_check_*`.
+   Audi.xlsx: 4 warnings; `model_year`, `part_quantity` not in the format.
+9. ✅ **E3–E9 + A5** (all to reconsider). `checks.py`: E3 bounds / lengths read from `canonical.yaml` rules
+   (`bounds`), VIN, registration; E4 allowed values + make lookup; E5 totals, dates (turnaround ≤ 180 days,
+   next service after the visit), part quantity × price; E6 odometer + identity conflicts on merge; E7
+   `decide` (Tier 1 unreadable / out of format / not allowed, or missed on some records of a document).
+   `repair.py`: E8 requests (≤ 6 records, ≤ 8 requests, page text), E9 `recheck`. New tool
+   `vehicle.plan_repairs` (step `repairs`), llm step `repair` (skipped when nothing to repair), `checks` takes
+   `repairs` + `repair_answers` and is `when: always`. E1–E4 run per record on the document's own paths;
+   E9's accepted values are written into the records before they are built. A5: review sorted by severity,
+   `vehicle.field_origins`. Audi.xlsx: data unchanged, 0 repairs, 3 `DATE_ORDER` (next service = visit date).
+   Deploy: `make up` (rebuilds the image, runs migrate: `vehicle.plan_repairs` v1), then grant it per tenant
+   (`POST /v1/tool-grants`, role `hub.tool_invoker`, callers direct + agent; done for `acme`, also
+   `vehicle.apply_column_maps`). **Live run 2026-11-27 (LM Studio, Audi.xlsx): succeeded in 250 s**: 6
+   classify calls, `repairs` 270 records passed / 0 to repair, `repair` skipped, 12 review items (3
+   `DATE_ORDER`, 2 `MISSING_FIELD`, 1 `CLASSIFICATION_LINE_UNKNOWN`, 6 `TABLE_READ`). Without the grant the
+   `repairs` step fails with TOOL_FORBIDDEN and the run is `failed` (the output still comes from `checks`).
+   Ideas: `model_year` from the VIN's 10th character.
+10. Trim the 19 unchecked signatures once real exports arrive. 11. D4/D5a document layouts (and D5b's
+   closest-profile prompt) once real documents arrive (14 document profiles exist, untrimmed).
 
 Later, not started: HLD roadmap phases 1–5 (response = DB shape, registry, evaluator, reliability, backend
 handoff). pandas: decided against for T1; use only from T2 onward if it really simplifies.
@@ -155,7 +179,7 @@ Already broken before this work (not ours): lint-imports "Only the storage layer
 (`common/jsonutil` imports `bson`); ruff errors in `operations/migrate_ids.py`, `store/migrate.py`,
 `tests/integration/test_store_live.py`.
 
-Baseline: 1006 passed, 1 skipped (the live-Mongo store test needs `HUB_TEST_MONGO_URL`).
+Baseline: 1051 passed, 1 skipped (the live-Mongo store test needs `HUB_TEST_MONGO_URL`).
 
 ## 7. Running the workflow locally
 

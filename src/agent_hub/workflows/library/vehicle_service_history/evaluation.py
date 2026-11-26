@@ -21,7 +21,7 @@ from typing import Any
 
 from agent_hub.workflows.library.vehicle_service_history.models import ServiceLine, ServiceVisit, Vehicle
 
-VEHICLE_FIELDS = tuple(f for f in Vehicle.model_fields if f != "source")
+VEHICLE_FIELDS = tuple(f for f in Vehicle.model_fields if f not in ("source", "field_origins"))
 VISIT_FIELDS = tuple(f for f in ServiceVisit.model_fields if f not in ("key_work", "lines", "source"))
 LINE_FIELDS = tuple(f for f in ServiceLine.model_fields if f not in ("view", "source"))
 

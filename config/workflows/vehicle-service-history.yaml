@@ -363,9 +363,12 @@ spec:
                             - Roof
                             - Sunroof
 
-    - id: checks
-      tool: vehicle.assemble_history
-      depends_on: [tables, maps, parse, visits, batches, classify]
+    # Steps E3-E7 (TO RECONSIDER): assemble once and find the Tier 1 fields that are unreadable, out of their
+    # format or not allowed, and (in a document, not a spreadsheet) missed on some records while others have
+    # them. Each request is one document's few records, written to a text file.
+    - id: repairs
+      tool: vehicle.plan_repairs
+      depends_on: [tables, maps, parse, vision, visits, batches, classify]
       args:
         tables: "${steps.maps.result.tables ?? steps.tables.result}"
         documents: "${steps.parse.result}"
@@ -373,6 +376,52 @@ spec:
         batches: "${steps.batches.result.batches}"
         classifications: "${steps.classify.result}"
         skipped: "${input.skipped_uploads?}"
+        transcripts: "${steps.vision.result?}"
+
+    # Step E8 (TO RECONSIDER): one call per request, only when E7 sent something. The answers are re-checked
+    # by vehicle.assemble_history (E9, one attempt): a value is kept only when it reads as its field and
+    # passes the field's rules.
+    - id: repair
+      depends_on: [repairs]
+      if: "${steps.repairs.result.requests?}"
+      for_each: "${steps.repairs.result.requests?}"
+      llm:
+        agent: platform:document-extractor
+        model: fast
+        system: >
+          You fix fields of vehicle service records that were read wrongly or missed. For every field listed
+          under "Fields to fix", find its value in the page text or in the record's own values and answer the
+          field's path exactly as written with the value in the expected format. Use only what the text or
+          values say; leave the field out of your answer when they do not give it. Never guess, and never
+          change a field that is not listed.
+        prompt: |
+          Fix the listed fields of ${item.document}:
+        documents: ["${item.text_file_id}"]
+        output_schema:
+          type: object
+          properties:
+            fixes:
+              type: array
+              items:
+                type: object
+                properties:
+                  path: {type: string}
+                  value: {type: string}
+
+    # when: always, so a failed repair call still gives the history (those fields keep their review items).
+    - id: checks
+      tool: vehicle.assemble_history
+      depends_on: [tables, maps, parse, visits, batches, classify, repairs, repair]
+      when: always
+      args:
+        tables: "${steps.maps.result.tables ?? steps.tables.result}"
+        documents: "${steps.parse.result}"
+        extractions: "${steps.visits.result}"
+        batches: "${steps.batches.result.batches}"
+        classifications: "${steps.classify.result}"
+        skipped: "${input.skipped_uploads?}"
+        repairs: "${steps.repairs.result.requests?}"
+        repair_answers: "${steps.repair.result?}"
 
   output: "${steps.checks.result}"
   # One local model serves one request at a time (OLLAMA_NUM_PARALLEL=1); queued calls would only wait out

@@ -181,7 +181,7 @@ of the design sketch). **Built (T3):** 20 profiles, one per brand sheet, in
 | Layout | one row per visit; labour and parts as comma-separated lists | planned (today detected per sheet in `table.py`) |
 | Value maps | RO Type "Maintenance" → Regular Service; "PDI" → Other; "Others" → null (left to the classifier) | ✅ T10 (to reconsider): `value_maps`, seeded by hand for 13 profiles from the fields' `rules`; service and settlement type; the mapped value wins over the classifier; OEM-level values (PERIODIC_MAINTENANCE) not yet a target |
 | Quirks | `Amount` is before tax, so tax is added; codes are sorted separately from descriptions | planned (today in `table.py`) |
-| Required fields | repair order number, service date, odometer, total | tiers ✅ in `canonical.yaml` and on each field; enforced by E2 (planned) |
+| Required fields | repair order number, service date, odometer, total | tiers ✅ in `canonical.yaml` and on each field; enforced by E2 ✅ (`required.py`, format-aware) |
 
 Shared by all profiles (✅ built): `canonical.yaml` (`canonical.py`), the dictionary's master sheet (42 canonical
 fields with raw variations, type, rules, tier and report section) plus sheet 1's categories and the presence rate
@@ -204,7 +204,15 @@ Document layouts are added only for layouts received often: invoice designs vary
 ### 5.3 Central evaluator
 
 One module and one rule set, applied to the records of every path. It replaces the checks now spread through
-`assemble.py` (section 9).
+`assemble.py` (section 9). **E1 normalise is built** (`normalise.py`, to reconsider): each field's kind comes from
+the contract and `canonical.yaml` (not a list in code), dates follow each document's day/month order, every path
+uses the spreadsheet path's number parser, and every value gets a status (ok / missing / invalid). **E2 required fields is built** (`required.py`, to
+reconsider): the Tier 1 list is `canonical.yaml`'s; VIN-or-registration and RO-or-invoice count as one field,
+part fields apply to part lines only, and a field missing from a whole document is judged against its export
+format: a gap only if the format carries it (or no format is known). **E3–E9 are built** (`checks.py`, `repair.py`,
+to reconsider): bounds and lengths come from the dictionary's rules, a Tier 1 field that is unreadable, out of
+format or (in a document) missed goes to one model repair call per document (`repairs` → `repair` steps), and
+`checks` keeps an answer only when it passes the same rules again. The evaluator runs after classify.
 
 | Check | Example failure |
 |---|---|
@@ -320,7 +328,7 @@ technical fields (technician, QC status, battery health, fault codes, ECU versio
 
 ## 9. Validation and review
 
-Checks never change a value; they add review items. The backend saves them on `source_documents` and marks the
+Checks never change a value; they add review items (the one exception: a model repair that passed E9, named by a `MODEL_REPAIRED` item). The backend saves them on `source_documents` and marks the
 document `needs_review` when any is an error.
 
 | Area | Checks |

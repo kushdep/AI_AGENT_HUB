@@ -1,7 +1,10 @@
 """The workflow's native tools: read spreadsheets, plan classification batches, assemble and check.
 
 - ``vehicle.read_table``: reads an XLSX/XLS/CSV service-history export by its columns (no model). Other
-  documents, and spreadsheets that are not a service-history table, are passed on to ``doc.parse``.
+  documents, and spreadsheets that are not a service-history table, are passed on to ``doc.parse``. Sheets
+  of an unknown format with unknown columns come back in ``column_maps`` for the ``columns`` model step.
+- ``vehicle.apply_column_maps`` (step T4, TO RECONSIDER): checks the model's column mappings, stores each
+  sheet's draft format profile (pending review) and reads the spreadsheet again with it.
 - ``vehicle.plan_classification``: splits every document's visits into small batches for ``classify``.
 - ``vehicle.assemble_history``: merges, attaches the classifications and runs the checks.
 
@@ -25,8 +28,14 @@ from agent_hub.tools.errors import ToolFailure
 from agent_hub.tools.native.decorator import hub_tool
 from agent_hub.workflows.library.vehicle_service_history import batches as batching
 from agent_hub.workflows.library.vehicle_service_history.assemble import assemble, combine
+from agent_hub.workflows.library.vehicle_service_history.formats import FormatProfile, load_profiles
+from agent_hub.workflows.library.vehicle_service_history.mapping import (
+    check_answer,
+    draft_profile,
+    request_text,
+)
 from agent_hub.workflows.library.vehicle_service_history.models import ServiceHistory
-from agent_hub.workflows.library.vehicle_service_history.table import read_sheets
+from agent_hub.workflows.library.vehicle_service_history.table import TableReading, read_sheets
 
 MAX_DOCUMENTS = 50
 MAX_BATCHES = 200
@@ -136,6 +145,23 @@ class SheetFormat(BaseModel):
     brand: str | None = None
     score: float = Field(description="Share of the best profile's signature headers found (0-1)")
     candidates: list[FormatCandidate] = Field(default_factory=list, description="Best profiles, best first")
+    approval: str | None = Field(
+        default=None, description="approved, or pending for a format drafted by step T4 and not yet reviewed"
+    )
+
+
+class ColumnMapRequest(BaseModel):
+    """Step T4: one sheet whose unknown columns the ``columns`` model step is asked to map."""
+
+    file_id: str
+    document: str
+    kind: str
+    sheet: str
+    text_file_id: str = Field(description="What the model reads: columns, samples, allowed targets")
+    header: list[str]
+    known: dict[str, str] = Field(description="header -> role.field already known to columns.py")
+    columns: list[str] = Field(description="The unknown headers asked about")
+    closest: FormatCandidate | None = None
 
 
 class ReadTableResult(BaseModel):
@@ -163,8 +189,34 @@ class ReadTableResult(BaseModel):
     mapped_columns: dict[str, str] = Field(default_factory=dict)
     unused_columns: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
+    column_maps: list[ColumnMapRequest] = Field(
+        default_factory=list, description="Step T4: sheets of an unknown format for the columns model step"
+    )
     parse: list[ParseItem] = Field(
         default_factory=list, description="[{file_id}] when the document still needs doc.parse, else []"
+    )
+
+
+async def _profiles(ctx: ToolExecContext) -> list[FormatProfile]:
+    """The packaged profiles plus the tenant's approved and pending T4 drafts (rejected ones are left out).
+
+    TO RECONSIDER: pending drafts are used before review, so one export is not sent to the model twice.
+    """
+    profiles = list(load_profiles())
+    if ctx.format_profiles is None:
+        return profiles
+    for doc in await ctx.format_profiles.list(ctx.tenant_id, ("approved", "pending")):
+        try:
+            profiles.append(FormatProfile.model_validate(doc.get("profile") or {}))
+        except ValueError:
+            continue  # a stored draft that no longer validates is skipped, not fatal
+    return profiles
+
+
+def _draft_note(found: dict[str, Any]) -> str:
+    return (
+        f"Sheet {found['sheet']}: read with format {found['profile']}, drafted by a model and not yet "
+        "reviewed; check the mapped columns."
     )
 
 
@@ -176,25 +228,13 @@ def _unknown_format_note(found: dict[str, Any]) -> str:
     )
 
 
-@hub_tool(
-    "vehicle.read_table",
-    title="Read a service-history spreadsheet",
-    description=(
-        "Read an XLSX, XLS or CSV dealer (DMS) service-history export by its column headers, without a "
-        "model: vehicle details, one visit per repair order, and its labour and part lines. Column names "
-        "follow the service-history data dictionary. Other documents come back with parse=[{file_id}] so "
-        "the workflow sends them to doc.parse instead."
-    ),
-    side_effect=SideEffect.READ,
-    timeout_ms=60_000,
-    sync_timeout_ms=28_000,
-    idempotent=True,
-    tags=["vehicle", "document", "extraction"],
-)
-async def read_table(args: ReadTableArgs, ctx: ToolExecContext) -> ReadTableResult:
-    data, stored = await _read_file(ctx, args.file_id)
+async def _read_document(
+    ctx: ToolExecContext, file_id: str, kind_hint: str | None, profiles: list[FormatProfile]
+) -> ReadTableResult:
+    """Steps S1/S2 and T1 to T5 for one document; T4 requests are listed, not answered."""
+    data, stored = await _read_file(ctx, file_id)
     name = str(stored.name)
-    kind = cast(Kind, args.kind) if args.kind in KNOWN_KINDS else detect(data, name)[0]
+    kind = cast(Kind, kind_hint) if kind_hint in KNOWN_KINDS else detect(data, name)[0]
     if kind in UNUSABLE:
         message = (
             "The file is password-protected. Save it without a password and upload again."
@@ -206,7 +246,7 @@ async def read_table(args: ReadTableArgs, ctx: ToolExecContext) -> ReadTableResu
         )
     intake: dict[str, Any] = {
         "document": name,
-        "file_id": args.file_id,
+        "file_id": file_id,
         "kind": kind,
         "size": len(data),
         "sha256": getattr(stored, "sha256", None),
@@ -232,7 +272,7 @@ async def read_table(args: ReadTableArgs, ctx: ToolExecContext) -> ReadTableResu
         intake.update(sheet_reads=sheet_reads, truncated=extraction.truncated)
         result = ReadTableResult(**intake, tabular=False)
         # T2 onwards: header, columns, visits, lines.
-        reading = await asyncio.to_thread(read_sheets, extraction.sheets)
+        reading = await asyncio.to_thread(read_sheets, extraction.sheets, profiles)
         intake.update(
             headers=[SheetHeader(**h) for h in reading.headers],
             skipped_sheets=[SkippedSheet(**k) for k in reading.skipped],
@@ -246,6 +286,7 @@ async def read_table(args: ReadTableArgs, ctx: ToolExecContext) -> ReadTableResu
                 notes.append(f"Only the first {MAX_ROWS:,} rows were read from: {', '.join(cut)}.")
             notes.extend(f"Sheet {k['sheet']} was not read: {k['reason']}." for k in reading.skipped)
             notes.extend(_unknown_format_note(f) for f in reading.formats if f["profile"] is None)
+            notes.extend(_draft_note(f) for f in reading.formats if f.get("approval") == "pending")
             result = ReadTableResult(
                 **intake,
                 tabular=True,
@@ -258,7 +299,53 @@ async def read_table(args: ReadTableArgs, ctx: ToolExecContext) -> ReadTableResu
                 mapped_columns=reading.mapped,
                 unused_columns=reading.unused,
                 notes=notes,
+                column_maps=await _column_maps(ctx, name, file_id, kind, reading),
             )
+    return result
+
+
+async def _column_maps(
+    ctx: ToolExecContext, document: str, file_id: str, kind: str, reading: TableReading
+) -> list[ColumnMapRequest]:
+    requests: list[ColumnMapRequest] = []
+    for request in reading.unmapped:
+        text = request_text(document, request)
+        text_file_id = await _save(
+            ctx, f"{document}.{request['sheet']}.columns.txt", "text/plain; charset=utf-8", text.encode()
+        )
+        requests.append(
+            ColumnMapRequest(
+                file_id=file_id,
+                document=document,
+                kind=kind,
+                sheet=request["sheet"],
+                text_file_id=text_file_id,
+                header=request["header"],
+                known=request["known"],
+                columns=[c["header"] for c in request["columns"]],
+                closest=request.get("closest"),
+            )
+        )
+    return requests
+
+
+@hub_tool(
+    "vehicle.read_table",
+    title="Read a service-history spreadsheet",
+    description=(
+        "Read an XLSX, XLS or CSV dealer (DMS) service-history export by its column headers, without a "
+        "model: vehicle details, one visit per repair order, and its labour and part lines. Column names "
+        "follow the service-history data dictionary. Other documents come back with parse=[{file_id}] so "
+        "the workflow sends them to doc.parse instead."
+    ),
+    side_effect=SideEffect.READ,
+    timeout_ms=60_000,
+    sync_timeout_ms=28_000,
+    idempotent=True,
+    tags=["vehicle", "document", "extraction"],
+)
+async def read_table(args: ReadTableArgs, ctx: ToolExecContext) -> ReadTableResult:
+    result = await _read_document(ctx, args.file_id, args.kind, await _profiles(ctx))
     if not result.tabular:
         result.parse = [ParseItem(file_id=args.file_id)]
     # The S1/S2 (intake) and T events of this document, in the step's audit details.
@@ -279,7 +366,10 @@ async def read_table(args: ReadTableArgs, ctx: ToolExecContext) -> ReadTableResu
         format_runner_up={
             f.sheet: f.candidates[1].model_dump() if len(f.candidates) > 1 else None for f in result.formats
         },
-        kind=kind,
+        draft_formats=[f.profile for f in result.formats if f.approval == "pending"],
+        # T4 event (request side): sheets sent to the columns model step and how many columns each.
+        column_map_requests={r.sheet: len(r.columns) for r in result.column_maps},
+        kind=result.kind,
         detected_by="router" if args.kind in KNOWN_KINDS else "read_table",
         size=result.size,
         sha256=result.sha256,
@@ -291,6 +381,146 @@ async def read_table(args: ReadTableArgs, ctx: ToolExecContext) -> ReadTableResu
         lines=result.lines,
     )
     return result
+
+
+# --- vehicle.apply_column_maps (step T4, TO RECONSIDER) -----------------------------------------------
+class ApplyColumnMapsArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tables: list[dict[str, Any]] = Field(
+        min_length=1, max_length=MAX_DOCUMENTS, description="vehicle.read_table results, in upload order"
+    )
+    requests: list[dict[str, Any]] = Field(
+        default_factory=list,
+        max_length=MAX_DOCUMENTS * 10,
+        description="Every table's column_maps, flattened in order",
+    )
+    answers: list[dict[str, Any] | None] | None = Field(
+        default=None, description="columns step results, same order as requests (null for a failed call)"
+    )
+
+
+class RejectedMapping(BaseModel):
+    header: str
+    target: str
+    reason: str
+
+
+class DraftFormat(BaseModel):
+    """One sheet's T4 outcome: the draft profile (pending review) and what the guard kept."""
+
+    id: str | None = Field(description="Draft profile id; null when the model gave no answer")
+    document: str
+    sheet: str
+    approval: str | None = None
+    saved: bool = Field(default=False, description="Stored for review (false when storage is missing)")
+    mapped: dict[str, str] = Field(default_factory=dict, description="header -> role.field the guard kept")
+    unmapped: list[str] = Field(default_factory=list)
+    rejected: list[RejectedMapping] = Field(default_factory=list)
+
+
+class ApplyColumnMapsResult(BaseModel):
+    tables: list[dict[str, Any]] = Field(description="The read_table results, re-read where drafts apply")
+    drafts: list[DraftFormat] = Field(default_factory=list)
+
+
+def _mapped_note(draft: DraftFormat) -> str:
+    columns = ", ".join(f'"{h}" as {t}' for h, t in draft.mapped.items())
+    stored = "waiting for review" if draft.saved else "not stored (format storage is not configured)"
+    return f"Sheet {draft.sheet}: a model mapped {columns}; draft format {draft.id} is {stored}."
+
+
+@hub_tool(
+    "vehicle.apply_column_maps",
+    title="Apply model column mappings to unknown spreadsheet formats",
+    description=(
+        "Step T4: check the columns step's mapping of each unknown-format sheet's unknown columns (allowed "
+        "target, asked-about header, no target used twice), store a draft format profile pending review, "
+        "and read the spreadsheet again with it. Returns the read_table results in the same order."
+    ),
+    # It stores a draft profile, so it is a WRITE tool: under a stricter autonomy level the workflow waits for
+    # approval at this step (TO RECONSIDER with the tenants that run this workflow).
+    side_effect=SideEffect.WRITE,
+    timeout_ms=60_000,
+    sync_timeout_ms=28_000,
+    idempotent=True,
+    tags=["vehicle", "document", "extraction"],
+)
+async def apply_column_maps(args: ApplyColumnMapsArgs, ctx: ToolExecContext) -> ApplyColumnMapsResult:
+    answers = list(args.answers or [])
+    by_file: dict[str, list[tuple[dict[str, Any], dict[str, Any] | None]]] = {}
+    for i, request in enumerate(args.requests):
+        by_file.setdefault(str(request.get("file_id")), []).append(
+            (request, answers[i] if i < len(answers) else None)
+        )
+    profiles = await _profiles(ctx)
+    tables: list[dict[str, Any]] = []
+    drafts: list[DraftFormat] = []
+    for table in args.tables:
+        pending = by_file.get(str(table.get("file_id")), [])
+        new: list[FormatProfile] = []
+        notes: list[str] = []
+        for request, answer in pending:
+            document, sheet = str(request.get("document") or ""), str(request.get("sheet") or "")
+            if not isinstance(answer, dict):
+                drafts.append(DraftFormat(id=None, document=document, sheet=sheet))
+                notes.append(
+                    f"Sheet {sheet}: the column-mapping model gave no answer; unknown columns stay unread."
+                )
+                continue
+            asked = {
+                "sheet": sheet,
+                "header": list(request.get("header") or []),
+                "known": dict(request.get("known") or {}),
+                "columns": [{"header": h} for h in request.get("columns") or []],
+                "closest": request.get("closest"),
+            }
+            mapped, unmapped, rejected = check_answer(asked, answer)
+            draft = DraftFormat(
+                id=None,
+                document=document,
+                sheet=sheet,
+                mapped=mapped,
+                unmapped=unmapped,
+                rejected=[RejectedMapping(**r) for r in rejected],
+            )
+            drafts.append(draft)
+            if not mapped:
+                notes.append(f"Sheet {sheet}: the column-mapping model mapped no further column.")
+                continue
+            profile = draft_profile(document, asked, mapped, unmapped)
+            draft.id, draft.approval = profile.id, profile.approval
+            if ctx.format_profiles is not None:
+                stored = await ctx.format_profiles.save_draft(
+                    ctx.tenant_id,
+                    profile.id,
+                    profile.model_dump(mode="json"),
+                    {"document": document, "sheet": sheet, "run_id": ctx.run_id, "rejected": rejected},
+                )
+                draft.saved, draft.approval = True, str(stored.get("approval") or profile.approval)
+            new.append(profile)
+            notes.append(_mapped_note(draft))
+        if not new:
+            tables.append({**table, "notes": [*(table.get("notes") or []), *notes]})
+            continue
+        # Read again with the drafts: T3 now matches each sheet to its draft and T5 reads it profile-first.
+        known = {p.id for p in new}
+        again = await _read_document(
+            ctx, str(table["file_id"]), table.get("kind"), [p for p in profiles if p.id not in known] + new
+        )
+        again.notes = [*again.notes, *notes]
+        tables.append(again.model_dump(mode="json"))
+    ctx.report(
+        # T4 event: per sheet, mapped / unmapped / rejected (by reason) and the draft id.
+        column_map_sheets=len(drafts),
+        column_maps_unanswered=sum(1 for d in drafts if not d.mapped and not d.unmapped),
+        columns_mapped={f"{d.document}/{d.sheet}": len(d.mapped) for d in drafts},
+        columns_unmapped={f"{d.document}/{d.sheet}": len(d.unmapped) for d in drafts},
+        mappings_rejected=[r.reason for d in drafts for r in d.rejected],
+        draft_formats=[d.id for d in drafts if d.id],
+        drafts_saved=sum(1 for d in drafts if d.saved),
+    )
+    return ApplyColumnMapsResult(tables=tables, drafts=drafts)
 
 
 # --- vehicle.plan_classification ----------------------------------------------------------------------

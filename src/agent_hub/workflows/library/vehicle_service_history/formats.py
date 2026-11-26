@@ -10,8 +10,13 @@ see the HLD section 5.2).
 Detection scores a sheet's header row against every profile: the share of the profile's signature found in
 the header (spellings compared as ``columns.normalise_header`` does). A score of at least
 ``MATCH_THRESHOLD`` selects the format; otherwise the format is unknown and the sheet is read with the
-general column dictionary (``columns.py``), as before. Profiles drafted for unknown formats (step T4) are
-added here once a person has approved them.
+general column dictionary (``columns.py``), as before.
+
+Step T4 drafts a profile for a sheet whose format is unknown (a model maps its unknown columns); drafts are
+stored per tenant (``store.format_profiles``) with ``approval: pending`` and passed to ``detect_format`` with
+the packaged ones. Step T5 reads a matched sheet **profile-first**: a header a profile field lists in
+``raw_names`` takes that raw name's own target (``fields[].targets``); any other header falls back to
+``columns.py``.
 """
 
 from __future__ import annotations
@@ -23,9 +28,12 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from agent_hub.workflows.library.vehicle_service_history.columns import normalise_header
+from agent_hub.workflows.library.vehicle_service_history.columns import (
+    normalise_header,
+    parse_target,
+)
 
 FORMATS_DIR = Path(__file__).with_name("formats")
 MATCH_THRESHOLD = 0.8
@@ -33,6 +41,8 @@ CANDIDATES = 3
 
 
 SourceKind = Literal["spreadsheet", "pdf", "word", "document", "unknown"]
+# Packaged profiles are approved; T4 drafts start pending until an admin approves or rejects them.
+Approval = Literal["approved", "pending", "rejected"]
 
 
 class ProfileSection(BaseModel):
@@ -49,6 +59,11 @@ class ProfileField(BaseModel):
     that reads the profile, e.g. step T4). ``raw_names`` are the header spellings quoted in the note.
     ``canonical`` / ``tier`` come from the dictionary's master sheet, ``maps_to`` from ``columns.py``
     (``role.field``); each is null when the raw name is not listed there.
+
+    ``targets`` (step T5) gives each raw name its own ``role.field`` (null: not read). One field may group
+    headers that hold different things (Audi "Service Dealer Name" and "Service Dealer", the dealer's code),
+    so the field-level ``maps_to`` is not enough to read a sheet profile-first. Without ``targets`` every
+    raw name takes ``maps_to``.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -63,6 +78,16 @@ class ProfileField(BaseModel):
     canonical: str | None = None
     tier: int | None = Field(default=None, ge=1, le=3)
     maps_to: str | None = None
+    targets: dict[str, str | None] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _targets(self) -> ProfileField:
+        for target in (self.maps_to, *self.targets.values()):
+            if target is not None and parse_target(target) is None:
+                raise ValueError(f"{self.name}: {target!r} is not a columns.py target (role.field)")
+        if extra := set(self.targets) - set(self.raw_names):
+            raise ValueError(f"{self.name}: targets for names not in raw_names: {sorted(extra)}")
+        return self
 
 
 class FormatProfile(BaseModel):
@@ -85,6 +110,7 @@ class FormatProfile(BaseModel):
     signature_checked: bool = False
     signature: tuple[str, ...] = Field(min_length=1)
     fields: tuple[ProfileField, ...] = ()
+    approval: Approval = "approved"
 
     @field_validator("signature")
     @classmethod
@@ -99,6 +125,17 @@ class FormatProfile(BaseModel):
     @property
     def keys(self) -> frozenset[str]:
         return frozenset(normalise_header(h) for h in self.signature)
+
+    @property
+    def column_map(self) -> dict[str, tuple[str, str]]:
+        """Step T5: normalised header -> ``(role, field)`` for every raw name with a target (first wins)."""
+        found: dict[str, tuple[str, str]] = {}
+        for f in self.fields:
+            for raw in f.raw_names:
+                name = f.targets.get(raw, f.maps_to)
+                if name is not None and (target := parse_target(name)) is not None:
+                    found.setdefault(normalise_header(raw), target)
+        return found
 
 
 @dataclass(frozen=True)

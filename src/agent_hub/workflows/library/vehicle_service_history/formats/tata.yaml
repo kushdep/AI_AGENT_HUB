@@ -52,6 +52,8 @@ fields:
   canonical: vin
   tier: 1
   maps_to: vehicle.vin
+  targets:
+    Chass Number: vehicle.vin
 - name: Registration Number
   section: Vehicle & Ownership Details
   data_type: Alphanumeric
@@ -63,6 +65,8 @@ fields:
   canonical: registration_number
   tier: 1
   maps_to: vehicle.registration_number
+  targets:
+    Registration Number: vehicle.registration_number
 - name: Model & Variant
   section: Vehicle & Ownership Details
   data_type: Text
@@ -74,6 +78,8 @@ fields:
   canonical: model
   tier: 1
   maps_to: vehicle.model
+  targets:
+    Model: vehicle.model
 - name: Selling Date
   section: Vehicle & Ownership Details
   data_type: Date
@@ -85,6 +91,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Selling Date: null
 - name: Sale Date
   section: Vehicle & Ownership Details
   data_type: Date
@@ -96,6 +104,8 @@ fields:
   canonical: null
   tier: null
   maps_to: vehicle.original_delivery_date
+  targets:
+    Sale Date: vehicle.original_delivery_date
 - name: Service Entry Date & Time
   section: Service Records
   data_type: Date / Timestamp
@@ -107,6 +117,8 @@ fields:
   canonical: service_date
   tier: 1
   maps_to: visit.service_date
+  targets:
+    Service entry: visit.service_date
 - name: Servicing Dealer Name
   section: Service Records
   data_type: Text
@@ -118,6 +130,8 @@ fields:
   canonical: dealer_name
   tier: 1
   maps_to: visit.dealer_name
+  targets:
+    Servicing Dealer: visit.dealer_name
 - name: Odometer In
   section: Service Records
   data_type: Numeric (km)
@@ -129,6 +143,8 @@ fields:
   canonical: odometer_reading
   tier: 1
   maps_to: visit.odometer_reading
+  targets:
+    odometer in: visit.odometer_reading
 - name: Service Type
   section: Service Records
   data_type: Dropdown / List
@@ -139,6 +155,7 @@ fields:
   canonical: service_type
   tier: 1
   maps_to: null
+  targets: {}
 - name: Service Status
   section: Service Records
   data_type: Dropdown / Status
@@ -150,6 +167,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Status: null
 - name: Customer Voice
   section: Work Job & Technical Specifications
   data_type: Text
@@ -161,6 +180,8 @@ fields:
   canonical: customer_complaint
   tier: 2
   maps_to: visit.customer_complaint
+  targets:
+    Customer voice: visit.customer_complaint
 - name: Complaint Code
   section: Work Job & Technical Specifications
   data_type: Alphanumeric
@@ -172,6 +193,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Complaint code: null
 - name: Complaint Description
   section: Work Job & Technical Specifications
   data_type: Text
@@ -183,6 +206,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Complaint description: null
 - name: Repeat Complaint Indicator
   section: Work Job & Technical Specifications
   data_type: Dropdown (Y/N)
@@ -194,6 +219,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    'Repeat Conplaint: Y/N': null
 - name: Job Code
   section: Work Job & Technical Specifications
   data_type: Alphanumeric
@@ -205,6 +232,8 @@ fields:
   canonical: operation_code
   tier: 2
   maps_to: line.operation_code
+  targets:
+    Job code: line.operation_code
 - name: Job Description
   section: Work Job & Technical Specifications
   data_type: Text
@@ -216,6 +245,8 @@ fields:
   canonical: operation_description
   tier: 1
   maps_to: line.operation_description
+  targets:
+    Job descriptions: line.operation_description
 - name: Billing Type
   section: Billing & Financial Metrics
   data_type: Dropdown / List
@@ -227,6 +258,8 @@ fields:
   canonical: null
   tier: null
   maps_to: hint.billing
+  targets:
+    Billing type: hint.billing
 - name: Subcontracted Job Indicator
   section: Billing & Financial Metrics
   data_type: Dropdown / Flag
@@ -238,6 +271,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Subcontractedb: null
 - name: Service & Technical Remarks
   section: Billing & Financial Metrics
   data_type: Text
@@ -249,3 +284,5 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    remarks: null

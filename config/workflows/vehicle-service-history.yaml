@@ -50,6 +50,61 @@ spec:
         file_id: "${item.file_id}"
         kind: "${item.kind?}"  # detected once by the upload router
 
+    # Step T4 (TO RECONSIDER): sheets whose export format no profile matched and that still have unknown
+    # columns with data. The model maps each unknown column to one target; vehicle.apply_column_maps checks
+    # the answer, stores a draft format (pending admin review, /v1/format-profiles) and reads the sheet again
+    # with it. A failed call leaves those columns unread but still fails the workflow status (runner rule).
+    - id: columns
+      depends_on: [tables]
+      if: "${steps.tables.result.*.column_maps?}"
+      for_each: "${steps.tables.result.*.column_maps?}"
+      llm:
+        agent: platform:document-extractor
+        model: fast
+        system: >
+          You map the columns of a vehicle service-history spreadsheet export to a fixed list of targets.
+          For every column listed under "Columns to map", answer its header exactly as written and one
+          allowed target, judged from the header and its sample values. Answer "none" when no target fits
+          or you are not sure; never guess. Do not use a target that an already understood column uses,
+          and use each target for at most one column (ignore.contact may repeat: phone numbers, e-mail and
+          addresses).
+        prompt: |
+          Map the unknown columns of this sheet:
+        documents: ["${item.text_file_id}"]
+        output_schema:
+          type: object
+          properties:
+            columns:
+              type: array
+              items:
+                type: object
+                properties:
+                  header: {type: string}
+                  target:
+                    enum: [vehicle.vin, vehicle.registration_number, vehicle.make, vehicle.model, vehicle.variant,
+                      vehicle.model_year, vehicle.engine_number, vehicle.fuel_type, vehicle.color, vehicle.transmission,
+                      vehicle.body_type, vehicle.seating_capacity, vehicle.engine_capacity_cc, vehicle.customer_name,
+                      vehicle.original_delivery_date, vehicle.ownership_sequence, visit.repair_order_number,
+                      visit.invoice_number, visit.service_date, visit.delivery_date, visit.odometer_reading,
+                      visit.dealer_name, visit.dealer_code, visit.dealer_city, visit.service_advisor,
+                      visit.customer_complaint, visit.next_service_due_date, visit.service_package,
+                      visit.service_number, visit.total_parts_amount, visit.total_labor_amount, visit.discount_amount,
+                      visit.total_invoice_amount, visit.tax_amount, tax.gst_total, tax.vat, tax.service_tax, tax.cgst,
+                      tax.sgst, tax.igst, tax.utgst, line.operation_code, line.operation_description, line.labor_hours,
+                      line.part_number, line.part_description, line.part_quantity, line.part_unit_price,
+                      line.line_type, line.description, line.amount, hint.service_category, hint.billing,
+                      hint.warranty_parts_amount, hint.warranty_labor_amount, ignore.contact, none]
+
+    - id: maps
+      tool: vehicle.apply_column_maps
+      depends_on: [tables, columns]
+      when: always  # also after a failed columns call: those sheets keep their first reading
+      if: "${steps.tables.result.*.column_maps?}"
+      args:
+        tables: "${steps.tables.result}"
+        requests: "${steps.tables.result.*.column_maps?}"
+        answers: "${steps.columns.result?}"
+
     - id: parse
       tool: doc.parse
       depends_on: [tables]
@@ -187,9 +242,9 @@ spec:
 
     - id: batches
       tool: vehicle.plan_classification
-      depends_on: [tables, visits]
+      depends_on: [tables, maps, visits]
       args:
-        tables: "${steps.tables.result}"
+        tables: "${steps.maps.result.tables ?? steps.tables.result}"
         extractions: "${steps.visits.result}"
 
     # A few visits per call, so each call fits an 8k-token local model and answers in well under a minute.
@@ -306,9 +361,9 @@ spec:
 
     - id: checks
       tool: vehicle.assemble_history
-      depends_on: [tables, parse, visits, batches, classify]
+      depends_on: [tables, maps, parse, visits, batches, classify]
       args:
-        tables: "${steps.tables.result}"
+        tables: "${steps.maps.result.tables ?? steps.tables.result}"
         documents: "${steps.parse.result}"
         extractions: "${steps.visits.result}"
         batches: "${steps.batches.result.batches}"

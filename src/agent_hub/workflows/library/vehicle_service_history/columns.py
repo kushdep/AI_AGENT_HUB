@@ -515,3 +515,22 @@ def normalise_header(text: str) -> str:
 
 def role_of(header: str) -> tuple[str, str] | None:
     return ROLES.get(normalise_header(header))
+
+
+# Step T4: the fields a model may map an unknown column to, as "role.field" (the column map's own targets,
+# so a mapped column is read exactly like a known one). "none" means the column is left unmapped.
+TARGETS: tuple[str, ...] = tuple(f"{role}.{name}" for role, name in _LABELS)
+NO_TARGET = "none"
+
+
+def parse_target(target: str) -> tuple[str, str] | None:
+    """``"visit.odometer_reading"`` -> ``("visit", "odometer_reading")``; None for anything not in TARGETS."""
+    if target not in TARGETS:
+        return None
+    role, name = target.split(".", 1)
+    return role, name
+
+
+def target_examples(target: str, limit: int = 4) -> tuple[str, ...]:
+    found = parse_target(target)
+    return _LABELS[found][:limit] if found else ()

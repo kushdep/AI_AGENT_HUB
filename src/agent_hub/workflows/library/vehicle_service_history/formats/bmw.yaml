@@ -76,6 +76,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Vehicle: null
 - name: Vehicle Identification Number (17 Digits)
   section: Vehicle Identification & Core Details
   data_type: Alphanumeric
@@ -87,6 +89,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Vehicle identification number (17 digits): null
 - name: VIN Short Code (Last 7 Digits)
   section: Vehicle Identification & Core Details
   data_type: Alphanumeric
@@ -98,6 +102,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Vehicle identification number (last 7 digits): null
 - name: Brand Lineage
   section: Vehicle Identification & Core Details
   data_type: Dropdown / List
@@ -109,6 +115,8 @@ fields:
   canonical: make
   tier: 1
   maps_to: vehicle.make
+  targets:
+    Brand: vehicle.make
 - name: Model Series
   section: Vehicle Identification & Core Details
   data_type: Text
@@ -120,6 +128,8 @@ fields:
   canonical: model
   tier: 1
   maps_to: vehicle.model
+  targets:
+    Model: vehicle.model
 - name: Body Style / Type
   section: Vehicle Identification & Core Details
   data_type: Text
@@ -131,6 +141,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Body: null
 - name: Development Code (Internal Chassis)
   section: Vehicle Identification & Core Details
   data_type: Alphanumeric
@@ -142,6 +154,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Development code: null
 - name: Exterior Colour Name
   section: Vehicle Identification & Core Details
   data_type: Text
@@ -153,6 +167,8 @@ fields:
   canonical: null
   tier: null
   maps_to: vehicle.color
+  targets:
+    Colour: vehicle.color
 - name: Paint Code
   section: Vehicle Identification & Core Details
   data_type: Alphanumeric
@@ -164,6 +180,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Paint code: null
 - name: Upholstery Code & Material
   section: Vehicle Identification & Core Details
   data_type: Alphanumeric
@@ -175,6 +193,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Upholstery code: null
 - name: Model Type Code
   section: Vehicle Identification & Core Details
   data_type: Alphanumeric
@@ -186,6 +206,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Model code: null
 - name: Basic Type Specification
   section: Vehicle Identification & Core Details
   data_type: Alphanumeric
@@ -197,6 +219,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Basic type: null
 - name: Lead Type Configuration
   section: Vehicle Identification & Core Details
   data_type: Alphanumeric
@@ -208,6 +232,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Lead type: null
 - name: Steering Orientation
   section: Manufacturing, Mechanical & Delivery
   data_type: Dropdown / List
@@ -219,6 +245,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Steering: null
 - name: Engine Designation
   section: Manufacturing, Mechanical & Delivery
   data_type: Text
@@ -230,6 +258,8 @@ fields:
   canonical: engine_number
   tier: 2
   maps_to: vehicle.engine_number
+  targets:
+    Engine: vehicle.engine_number
 - name: Engine Serial Number
   section: Manufacturing, Mechanical & Delivery
   data_type: Alphanumeric
@@ -241,6 +271,8 @@ fields:
   canonical: engine_number
   tier: 2
   maps_to: vehicle.engine_number
+  targets:
+    Engine number: vehicle.engine_number
 - name: Exhaust Gas Re-treatment Specification
   section: Manufacturing, Mechanical & Delivery
   data_type: Text
@@ -252,6 +284,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Exhaust re-treatment: null
 - name: Transmission Designation
   section: Manufacturing, Mechanical & Delivery
   data_type: Text
@@ -263,6 +297,8 @@ fields:
   canonical: null
   tier: null
   maps_to: vehicle.transmission
+  targets:
+    Transmission: vehicle.transmission
 - name: Transmission Serial Number
   section: Manufacturing, Mechanical & Delivery
   data_type: Alphanumeric
@@ -274,6 +310,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Transmission number: null
 - name: Head Unit Serial Number Drive
   section: Manufacturing, Mechanical & Delivery
   data_type: Alphanumeric
@@ -285,6 +323,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Head unit serial number Drive: null
 - name: Integration Level, Works (Factory I-Level)
   section: Manufacturing, Mechanical & Delivery
   data_type: Alphanumeric
@@ -295,6 +335,7 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets: {}
 - name: Actual Integration Level (Current I-Level)
   section: Manufacturing, Mechanical & Delivery
   data_type: Alphanumeric
@@ -306,6 +347,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Actual integration level: null
 - name: Production Date
   section: Manufacturing, Mechanical & Delivery
   data_type: Date
@@ -317,6 +360,8 @@ fields:
   canonical: model_year
   tier: 1
   maps_to: null
+  targets:
+    Production date: null
 - name: Production Plant
   section: Manufacturing, Mechanical & Delivery
   data_type: Text
@@ -328,6 +373,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Production plant: null
 - name: Retail Delivery Date
   section: Manufacturing, Mechanical & Delivery
   data_type: Date
@@ -339,6 +386,8 @@ fields:
   canonical: delivery_date
   tier: 2
   maps_to: visit.delivery_date
+  targets:
+    Delivery date: visit.delivery_date
 - name: Start of Warranty Date
   section: Manufacturing, Mechanical & Delivery
   data_type: Date
@@ -350,6 +399,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Start of warranty: null
 - name: Delivering Retailer / Dealership
   section: Manufacturing, Mechanical & Delivery
   data_type: Text
@@ -361,6 +412,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Delivering retailer: null
 - name: National-Market Version
   section: Manufacturing, Mechanical & Delivery
   data_type: Text
@@ -372,6 +425,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    National-market version: null
 - name: Technical Campaigns & Recalls
   section: Campaigns, Warranty & Service Contracts
   data_type: Text
@@ -383,6 +438,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Technical campaigns: null
 - name: Warranty Extension & VIN Goodwill
   section: Campaigns, Warranty & Service Contracts
   data_type: Text
@@ -394,6 +451,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Warranty extension/VIN-based goodwill: null
 - name: Special Operational Information
   section: Campaigns, Warranty & Service Contracts
   data_type: Text
@@ -405,6 +464,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Special information: null
 - name: Restrictions on Warranty
   section: Campaigns, Warranty & Service Contracts
   data_type: Text
@@ -416,6 +477,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Restrictions on the warranty: null
 - name: Live Diagnosis & Telematics
   section: Campaigns, Warranty & Service Contracts
   data_type: Text / Status
@@ -427,6 +490,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Live Diagnosis: null
 - name: Active Service Contracts (BSI / BRI)
   section: Campaigns, Warranty & Service Contracts
   data_type: Text
@@ -438,6 +503,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Service contracts: null
 - name: Fault Information & Service Consultation
   section: Campaigns, Warranty & Service Contracts
   data_type: Text
@@ -449,6 +516,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Information on faults workshop/Service Consultation: null
 - name: Installed Digital Map Version
   section: Equipment, Navigation & History
   data_type: Text
@@ -460,6 +529,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Installed map: null
 - name: Map Enabling Code (FSC Subscription)
   section: Equipment, Navigation & History
   data_type: Alphanumeric
@@ -471,6 +542,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Enabling code (subscription): null
 - name: Latest Navigation Map (Subscription)
   section: Equipment, Navigation & History
   data_type: Text
@@ -482,6 +555,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Latest navigation map included in subscription: null
 - name: Latest Navigation Map (Subject to Charge)
   section: Equipment, Navigation & History
   data_type: Text
@@ -493,6 +568,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Latest navigation map subject to charge: null
 - name: Optional Equipment Ex Works (SA Codes)
   section: Equipment, Navigation & History
   data_type: Text
@@ -504,6 +581,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Optional equipment ex works: null
 - name: Retrofitted Optional Equipment (SZ Codes)
   section: Equipment, Navigation & History
   data_type: Text
@@ -515,6 +594,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Retrofitted optional equipment: null
 - name: Control Unit Software Version (ECU Status)
   section: Equipment, Navigation & History
   data_type: Text
@@ -526,6 +607,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Control unit software version: null
 - name: Historical Service Visits & Repair Docket
   section: Equipment, Navigation & History
   data_type: Text / Log
@@ -536,3 +619,4 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets: {}

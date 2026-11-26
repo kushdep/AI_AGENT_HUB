@@ -72,6 +72,15 @@ class FileAccess(Protocol):
     ) -> Any: ...
 
 
+class FormatProfileAccess(Protocol):
+    """Tenant-scoped drafted spreadsheet format profiles (``store.format_profiles.FormatProfileStore``)."""
+
+    async def list(self, tenant_id: str, approvals: tuple[str, ...] = ..., *, limit: int = ...) -> Any: ...
+    async def save_draft(
+        self, tenant_id: str, profile_id: str, profile: dict[str, Any], source: dict[str, Any]
+    ) -> Any: ...
+
+
 class ArtifactStore(Protocol):
     async def put(self, name: str, data: bytes, content_type: str) -> str: ...
     async def read(self, artifact_id: str, offset: int = 0, limit: int | None = None) -> bytes: ...
@@ -129,6 +138,7 @@ class ToolExecContext:
     knowledge: Any | None = None
     extensions: Any | None = None
     files: FileAccess | None = None
+    format_profiles: FormatProfileAccess | None = None
     run_id: str | None = None
     request_id: str | None = None
     attempt: int = 1

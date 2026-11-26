@@ -34,9 +34,16 @@ from agent_hub.workflows.library.vehicle_service_history.columns import (
     normalise_header,
     role_of,
 )
-from agent_hub.workflows.library.vehicle_service_history.formats import detect_format
+from agent_hub.workflows.library.vehicle_service_history.formats import (
+    FormatProfile,
+    detect_format,
+    load_profiles,
+)
 
 HEADER_SCAN_ROWS = 15
+SAMPLES = 3  # T4: sample values per unknown column shown to the model
+SAMPLE_CHARS = 60
+MAX_UNMAPPED = 40  # T4: unknown columns per sheet sent to the model
 MIN_MAPPED = 3
 EMPTY = {"", "-", "--", "<blank>", "blank", "na", "n/a", "nil", "null", "none"}
 VISIT_NUMBERS = {
@@ -60,6 +67,8 @@ class TableReading:
     headers: list[dict[str, Any]] = field(default_factory=list)  # T2: per sheet used
     skipped: list[dict[str, str]] = field(default_factory=list)  # T2: sheets not read, with the reason
     formats: list[dict[str, Any]] = field(default_factory=list)  # T3: detected format per sheet used
+    # T4: sheets of an unknown format that still have unknown columns with data, for the model to map.
+    unmapped: list[dict[str, Any]] = field(default_factory=list)
     unused: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     extraction: dict[str, Any] | None = None
@@ -198,14 +207,18 @@ def _is_header_again(row: list[str], header: list[str]) -> bool:
     return key(row) == key(header)
 
 
-def _columns(header: list[str]) -> list[_Column]:
+def _columns(header: list[str], profile: FormatProfile | None = None) -> list[_Column]:
+    """Each header cell's role. T5, profile-first: the matched (or drafted) profile's column map, then
+    ``columns.py`` for headers the profile does not name. First column wins when two claim one field."""
     columns: list[_Column] = []
     claimed: set[tuple[str, str]] = set()
+    by_profile = profile.column_map if profile is not None else {}
     for i, text in enumerate(header):
         text = (text or "").strip()
         if not text:
             continue
-        found = role_of(text)
+        key = normalise_header(text)
+        found = by_profile[key] if key in by_profile else role_of(text)
         if found is None or (found[0] != IGNORE and found in claimed):
             columns.append(_Column(i, text, None, text))
             continue
@@ -371,8 +384,42 @@ def _vehicle(rows: list[dict[tuple[str | None, str], str | None]], notes: Counte
     return vehicle
 
 
-def read_sheets(sheets: Sequence[dict[str, Any]]) -> TableReading:
-    """Read every qualifying sheet (``{"name", "rows"}`` as ``documents.extract`` returns them)."""
+def _unmapped(
+    name: str, header: list[str], columns: list[_Column], body: list[dict[tuple[str | None, str], str | None]]
+) -> dict[str, Any] | None:
+    """T4: the sheet's unknown columns that hold data, with sample values, and the columns already known."""
+    unknown: list[dict[str, Any]] = []
+    for column in columns:
+        if column.role is not None:
+            continue
+        samples: list[str] = []
+        for row in body:
+            value = row.get((None, column.name))
+            if value is not None and value[:SAMPLE_CHARS] not in samples:
+                samples.append(value[:SAMPLE_CHARS])
+            if len(samples) == SAMPLES:
+                break
+        if samples:
+            unknown.append({"header": column.header, "samples": samples})
+    if not unknown:
+        return None
+    return {
+        "sheet": name,
+        "header": [(h or "").strip() for h in header if (h or "").strip()],
+        "known": {c.header: f"{c.role}.{c.name}" for c in columns if c.role is not None},
+        "columns": unknown[:MAX_UNMAPPED],
+    }
+
+
+def read_sheets(
+    sheets: Sequence[dict[str, Any]], profiles: Sequence[FormatProfile] | None = None
+) -> TableReading:
+    """Read every qualifying sheet (``{"name", "rows"}`` as ``documents.extract`` returns them).
+
+    ``profiles`` are the formats to detect (default: the packaged ones; the tool adds the tenant's drafts).
+    """
+    profiles = load_profiles() if profiles is None else profiles
+    by_id = {p.id: p for p in profiles}
     reading = TableReading()
     all_rows: list[dict[tuple[str | None, str], str | None]] = []
     visits: list[dict[str, Any]] = []
@@ -386,7 +433,10 @@ def read_sheets(sheets: Sequence[dict[str, Any]]) -> TableReading:
             reading.skipped.append({"sheet": name, "reason": found.reason or "no header row"})
             continue
         header = rows[found.row]
-        columns = _columns(header)
+        # T3: which known export format the header belongs to (None = unknown, read with columns.py).
+        match = detect_format(header, profiles)
+        profile = by_id.get(match.profile) if match.profile else None
+        columns = _columns(header, profile)
         below = rows[found.row + 1 :]
         data_rows = [r for r in below if not _is_header_again(r, header)]
         body = [_row_values(r, columns) for r in data_rows]
@@ -405,8 +455,6 @@ def read_sheets(sheets: Sequence[dict[str, Any]]) -> TableReading:
                 "repeated": len(below) - len(data_rows),
             }
         )
-        # T3: which known export format the header belongs to (None = unknown, read with columns.py).
-        match = detect_format(header)
         reading.formats.append(
             {
                 "sheet": name,
@@ -414,8 +462,12 @@ def read_sheets(sheets: Sequence[dict[str, Any]]) -> TableReading:
                 "brand": match.brand,
                 "score": match.score,
                 "candidates": match.candidates,
+                "approval": profile.approval if profile is not None else None,
             }
         )
+        if profile is None and (request := _unmapped(name, header, columns, body)) is not None:
+            request["closest"] = match.candidates[0] if match.candidates else None
+            reading.unmapped.append(request)
         reading.sheets.append(name)
         reading.rows += len(body)
         reading.mapped.update({c.header: c.name for c in columns if c.role not in (None, IGNORE)})

@@ -48,6 +48,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    VIN (Vehicle Identification Number): null
 - name: Registration Number
   section: Vehicle & Ownership Details
   data_type: Alphanumeric
@@ -59,6 +61,8 @@ fields:
   canonical: registration_number
   tier: 1
   maps_to: vehicle.registration_number
+  targets:
+    Registration Number: vehicle.registration_number
 - name: Model Line
   section: Vehicle & Ownership Details
   data_type: Text
@@ -70,6 +74,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Model & Color: null
 - name: Variant & Trim
   section: Vehicle & Ownership Details
   data_type: Text
@@ -81,6 +87,8 @@ fields:
   canonical: variant
   tier: 2
   maps_to: vehicle.variant
+  targets:
+    Variant: vehicle.variant
 - name: Exterior Color
   section: Vehicle & Ownership Details
   data_type: Text
@@ -92,6 +100,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Model & Color: null
 - name: Engine Number
   section: Vehicle & Ownership Details
   data_type: Alphanumeric
@@ -103,6 +113,8 @@ fields:
   canonical: engine_number
   tier: 2
   maps_to: vehicle.engine_number
+  targets:
+    Engine Number: vehicle.engine_number
 - name: Service Event Sequence
   section: Service Records
   data_type: Numeric / Counter
@@ -114,6 +126,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Service events: null
 - name: Job Card / RO Number
   section: Service Records
   data_type: Alphanumeric
@@ -125,6 +139,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Job No & Date: null
 - name: Job Card / RO Date
   section: Service Records
   data_type: Date
@@ -136,6 +152,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Job No & Date: null
 - name: Odometer Reading
   section: Service Records
   data_type: Numeric (km)
@@ -147,6 +165,8 @@ fields:
   canonical: odometer_reading
   tier: 1
   maps_to: visit.odometer_reading
+  targets:
+    Odometer: visit.odometer_reading
 - name: Service Type Classification
   section: Work & Technical Specifications
   data_type: Dropdown / List
@@ -157,6 +177,7 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets: {}
 - name: Running Repair (RR) Scope
   section: Work & Technical Specifications
   data_type: Dropdown (Y/N)
@@ -168,6 +189,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    RR: null
 - name: Body & Paint (BP) Repair
   section: Work & Technical Specifications
   data_type: Dropdown (Y/N)
@@ -179,6 +202,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    BP: null
 - name: Periodic Maintenance Tier (2FS / 3FS)
   section: Work & Technical Specifications
   data_type: Dropdown / List
@@ -189,6 +214,7 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets: {}
 - name: Date of Sale
   section: Dealer & Performance Metrics
   data_type: Date
@@ -200,6 +226,8 @@ fields:
   canonical: null
   tier: null
   maps_to: vehicle.original_delivery_date
+  targets:
+    Date of Sale: vehicle.original_delivery_date
 - name: Selling Dealership Name
   section: Dealer & Performance Metrics
   data_type: Text
@@ -211,6 +239,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Selling Dealer: null
 - name: Servicing Dealership Name
   section: Dealer & Performance Metrics
   data_type: Text
@@ -222,6 +252,8 @@ fields:
   canonical: dealer_name
   tier: 1
   maps_to: visit.dealer_name
+  targets:
+    Dealer Name: visit.dealer_name
 - name: CSI / SSI Satisfaction Scores
   section: Dealer & Performance Metrics
   data_type: Numeric / Rating
@@ -233,3 +265,5 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    CSI / SSI: null

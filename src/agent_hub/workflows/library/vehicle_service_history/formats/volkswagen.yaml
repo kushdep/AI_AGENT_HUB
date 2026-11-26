@@ -60,6 +60,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    VIN Unique identifier (MEXC16600GT077018): null
 - name: Registration Number
   section: Vehicle & Ownership Details
   data_type: Alphanumeric
@@ -71,6 +73,8 @@ fields:
   canonical: registration_number
   tier: 1
   maps_to: vehicle.registration_number
+  targets:
+    Registration Number: vehicle.registration_number
 - name: Model & Trim
   section: Vehicle & Ownership Details
   data_type: Text
@@ -82,6 +86,8 @@ fields:
   canonical: variant
   tier: 2
   maps_to: vehicle.variant
+  targets:
+    Model & Trim: vehicle.variant
 - name: Fuel Type
   section: Vehicle & Ownership Details
   data_type: Dropdown / List
@@ -93,6 +99,8 @@ fields:
   canonical: fuel_type
   tier: 1
   maps_to: vehicle.fuel_type
+  targets:
+    Fuel Type: vehicle.fuel_type
 - name: Original Delivery Date
   section: Vehicle & Ownership Details
   data_type: Date
@@ -104,6 +112,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Original Delivery Date: null
 - name: Customer Name & City
   section: Vehicle & Ownership Details
   data_type: Text
@@ -115,6 +125,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Customer Name & City: null
 - name: Service Events Count
   section: Service Records
   data_type: Integer
@@ -126,6 +138,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Service Events count: null
 - name: Repair Order Number
   section: Service Records
   data_type: Alphanumeric
@@ -137,6 +151,8 @@ fields:
   canonical: repair_order_number
   tier: 1
   maps_to: visit.repair_order_number
+  targets:
+    Repair order no: visit.repair_order_number
 - name: Repair Order Creation Date
   section: Service Records
   data_type: Date
@@ -148,6 +164,8 @@ fields:
   canonical: service_date
   tier: 1
   maps_to: visit.service_date
+  targets:
+    Repair order creation date: visit.service_date
 - name: Repair Order Closed Date
   section: Service Records
   data_type: Date
@@ -159,6 +177,8 @@ fields:
   canonical: delivery_date
   tier: 2
   maps_to: visit.delivery_date
+  targets:
+    Repair order closed date: visit.delivery_date
 - name: Workshop Turnaround Time (TAT)
   section: Service Records
   data_type: Numeric / Hours
@@ -170,6 +190,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    TAT of workshop: null
 - name: Odometer Reading (In)
   section: Service Records
   data_type: Numeric (km)
@@ -181,6 +203,8 @@ fields:
   canonical: odometer_reading
   tier: 1
   maps_to: visit.odometer_reading
+  targets:
+    Odometer reading in: visit.odometer_reading
 - name: Service Dealer Name
   section: Service Records
   data_type: Text
@@ -192,6 +216,8 @@ fields:
   canonical: dealer_name
   tier: 1
   maps_to: visit.dealer_name
+  targets:
+    Service dealaer Name: visit.dealer_name
 - name: Service Advisor Name
   section: Service Records
   data_type: Text
@@ -203,6 +229,8 @@ fields:
   canonical: service_advisor
   tier: 3
   maps_to: visit.service_advisor
+  targets:
+    Service Advisor Name: visit.service_advisor
 - name: Customer Concern (Voice Note)
   section: Work Job & Technical Specifications
   data_type: Text / Audio Log
@@ -214,6 +242,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Customer Concern (voice note): null
 - name: Labour Description
   section: Work Job & Technical Specifications
   data_type: Text
@@ -225,6 +255,8 @@ fields:
   canonical: operation_description
   tier: 1
   maps_to: line.operation_description
+  targets:
+    Labour Description: line.operation_description
 - name: Part Number
   section: Work Job & Technical Specifications
   data_type: Alphanumeric
@@ -236,6 +268,8 @@ fields:
   canonical: part_number
   tier: 1
   maps_to: line.part_number
+  targets:
+    Part number: line.part_number
 - name: Part Name & Description
   section: Work Job & Technical Specifications
   data_type: Text
@@ -247,6 +281,8 @@ fields:
   canonical: part_description
   tier: 1
   maps_to: line.part_description
+  targets:
+    Part Name ( description): line.part_description
 - name: Safety Remarks / Advisory
   section: Work Job & Technical Specifications
   data_type: Text
@@ -258,6 +294,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Safety remarks/ advisory: null
 - name: Warranty Item / Labor Status
   section: Work Job & Technical Specifications
   data_type: Dropdown / List
@@ -269,6 +307,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Warranty item/ labor: null
 - name: Invoice Number
   section: Billing & Financial Metrics
   data_type: Alphanumeric
@@ -280,6 +320,8 @@ fields:
   canonical: invoice_number
   tier: 1
   maps_to: visit.invoice_number
+  targets:
+    invoice number: visit.invoice_number
 - name: Labour Cost
   section: Billing & Financial Metrics
   data_type: Currency
@@ -291,6 +333,8 @@ fields:
   canonical: total_labor_amount
   tier: 1
   maps_to: visit.total_labor_amount
+  targets:
+    Labour Cost: visit.total_labor_amount
 - name: Part Amount
   section: Billing & Financial Metrics
   data_type: Currency
@@ -302,6 +346,8 @@ fields:
   canonical: total_parts_amount
   tier: 1
   maps_to: visit.total_parts_amount
+  targets:
+    Part amount: visit.total_parts_amount
 - name: Discount
   section: Billing & Financial Metrics
   data_type: Currency
@@ -313,6 +359,8 @@ fields:
   canonical: null
   tier: null
   maps_to: visit.discount_amount
+  targets:
+    Discount: visit.discount_amount
 - name: Taxes
   section: Billing & Financial Metrics
   data_type: Currency
@@ -324,6 +372,8 @@ fields:
   canonical: tax_amount
   tier: 2
   maps_to: visit.tax_amount
+  targets:
+    Taxes: visit.tax_amount
 - name: Total Bill Amount
   section: Billing & Financial Metrics
   data_type: Currency
@@ -334,6 +384,7 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets: {}
 - name: Bill to Customer Type
   section: Billing & Financial Metrics
   data_type: Dropdown / List
@@ -344,3 +395,4 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets: {}

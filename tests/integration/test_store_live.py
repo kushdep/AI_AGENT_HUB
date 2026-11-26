@@ -552,3 +552,23 @@ async def test_migrate_ids_rewrites_string_ids(db: MongoDatabase) -> None:
 
     got = await store_classes(db).RunStore(db).get(TENANT, run_doc["id"])
     assert got is not None and got.id == run_doc["id"]
+
+
+async def test_format_profile_store_review_and_isolation(db: MongoDatabase) -> None:
+    from agent_hub.store.format_profiles import FormatProfileStore
+
+    store = FormatProfileStore(db)
+    profile = {"id": "t4_abc", "brand": "Unknown", "signature": ["RO No"], "approval": "pending"}
+    saved = await store.save_draft(TENANT, "t4_abc", profile, {"document": "x.csv"})
+    assert saved["approval"] == "pending" and "_id" not in saved
+    assert await store.get(OTHER_TENANT, "t4_abc") is None
+    assert [d["id"] for d in await store.list(TENANT, ("pending",))] == ["t4_abc"]
+    rejected = await store.review(TENANT, "t4_abc", "rejected", by="admin-1", reason="wrong km column")
+    assert rejected is not None and rejected["profile"]["approval"] == "rejected"
+    assert await store.review(TENANT, "t4_abc", "approved", by="admin-1") is None  # no longer pending
+    again = await store.save_draft(TENANT, "t4_abc", profile, {"document": "y.csv"})
+    assert again["approval"] == "pending" and again["source"] == {"document": "y.csv"}
+    approved = await store.review(TENANT, "t4_abc", "approved", by="admin-1", brand="Acme Motors")
+    assert approved is not None and approved["profile"]["brand"] == "Acme Motors"
+    kept = await store.save_draft(TENANT, "t4_abc", {**profile, "brand": "Other"}, {})
+    assert kept["approval"] == "approved" and kept["profile"]["brand"] == "Acme Motors"

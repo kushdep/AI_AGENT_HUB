@@ -72,6 +72,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    VIN (Vehicle Identification Number): null
 - name: Model
   section: Vehicle & Ownership Details
   data_type: Text
@@ -83,6 +85,8 @@ fields:
   canonical: model
   tier: 1
   maps_to: vehicle.model
+  targets:
+    Model: vehicle.model
 - name: Registration Number (Reg no)
   section: Vehicle & Ownership Details
   data_type: Alphanumeric
@@ -94,6 +98,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Registration Number (Reg no): null
 - name: Engine Number
   section: Vehicle & Ownership Details
   data_type: Alphanumeric
@@ -105,6 +111,8 @@ fields:
   canonical: engine_number
   tier: 2
   maps_to: vehicle.engine_number
+  targets:
+    Engine Number: vehicle.engine_number
 - name: Fuel Type
   section: Vehicle & Ownership Details
   data_type: Dropdown / List
@@ -116,6 +124,8 @@ fields:
   canonical: fuel_type
   tier: 1
   maps_to: vehicle.fuel_type
+  targets:
+    Fuel Type: vehicle.fuel_type
 - name: Delivery Date (Nadcon)
   section: Vehicle & Ownership Details
   data_type: Date
@@ -127,6 +137,8 @@ fields:
   canonical: null
   tier: null
   maps_to: vehicle.original_delivery_date
+  targets:
+    Delivery Date (Nadcon): vehicle.original_delivery_date
 - name: IACS Year
   section: Vehicle & Ownership Details
   data_type: Integer / Year
@@ -138,6 +150,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    IACS Year: null
 - name: Customer Name
   section: Vehicle & Ownership Details
   data_type: Text
@@ -149,6 +163,8 @@ fields:
   canonical: customer_name
   tier: 2
   maps_to: vehicle.customer_name
+  targets:
+    Customer Name: vehicle.customer_name
 - name: Customer Phone No / Phone No
   section: Vehicle & Ownership Details
   data_type: Phone / Numeric
@@ -160,6 +176,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Customer Phone No / Phone No: null
 - name: Customer Email
   section: Vehicle & Ownership Details
   data_type: Email
@@ -171,6 +189,8 @@ fields:
   canonical: null
   tier: null
   maps_to: ignore.contact
+  targets:
+    Customer Email: ignore.contact
 - name: Customer Address
   section: Vehicle & Ownership Details
   data_type: Text
@@ -182,6 +202,8 @@ fields:
   canonical: null
   tier: null
   maps_to: ignore.contact
+  targets:
+    Customer Address: ignore.contact
 - name: Customer City
   section: Vehicle & Ownership Details
   data_type: Text
@@ -193,6 +215,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Customer City: null
 - name: Pin Code
   section: Vehicle & Ownership Details
   data_type: Numeric / Postal
@@ -204,6 +228,8 @@ fields:
   canonical: null
   tier: null
   maps_to: ignore.contact
+  targets:
+    Pin Code: ignore.contact
 - name: Bill To Customer No
   section: Vehicle & Ownership Details
   data_type: Alphanumeric
@@ -215,6 +241,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Bill To Customer No: null
 - name: Sell To Customer
   section: Vehicle & Ownership Details
   data_type: Text
@@ -226,6 +254,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Sell To Customer: null
 - name: RO Numbers
   section: Service Records & Workshop Operations
   data_type: Alphanumeric
@@ -237,6 +267,8 @@ fields:
   canonical: repair_order_number
   tier: 1
   maps_to: visit.repair_order_number
+  targets:
+    RO Numbers: visit.repair_order_number
 - name: RO Types
   section: Service Records & Workshop Operations
   data_type: Dropdown / List
@@ -247,6 +279,7 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets: {}
 - name: RO Status
   section: Service Records & Workshop Operations
   data_type: Dropdown / Status
@@ -258,6 +291,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    RO Status: null
 - name: RO Creation Dates
   section: Service Records & Workshop Operations
   data_type: Date / Timestamp
@@ -269,6 +304,8 @@ fields:
   canonical: service_date
   tier: 1
   maps_to: visit.service_date
+  targets:
+    RO Creation Dates: visit.service_date
 - name: RO Completion Dates
   section: Service Records & Workshop Operations
   data_type: Date / Timestamp
@@ -280,6 +317,8 @@ fields:
   canonical: delivery_date
   tier: 2
   maps_to: visit.delivery_date
+  targets:
+    RO Completion Dates: visit.delivery_date
 - name: RO Closed Dates
   section: Service Records & Workshop Operations
   data_type: Date / Timestamp
@@ -291,6 +330,8 @@ fields:
   canonical: delivery_date
   tier: 2
   maps_to: visit.delivery_date
+  targets:
+    RO Closed Dates: visit.delivery_date
 - name: Express Service
   section: Service Records & Workshop Operations
   data_type: Dropdown (Y/N)
@@ -302,6 +343,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Express Service: null
 - name: Same Day Delivery
   section: Service Records & Workshop Operations
   data_type: Dropdown (Y/N)
@@ -313,6 +356,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Same Day Delivery: null
 - name: Dialogue Reception
   section: Service Records & Workshop Operations
   data_type: Dropdown (Y/N)
@@ -324,6 +369,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Dialogue Reception: null
 - name: Reason for Archiving
   section: Service Records & Workshop Operations
   data_type: Text
@@ -335,6 +382,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Reason for Archiving: null
 - name: Repeat Repair / Revisit
   section: Service Records & Workshop Operations
   data_type: Dropdown (Y/N)
@@ -346,6 +395,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Repeat Repair / Revisit: null
 - name: No. of Days in Service
   section: Service Records & Workshop Operations
   data_type: Integer / Days
@@ -357,6 +408,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    No. of Days in Service: null
 - name: Odometer Mileage In (KMS)
   section: Service Records & Workshop Operations
   data_type: Numeric (km)
@@ -368,6 +421,8 @@ fields:
   canonical: odometer_reading
   tier: 1
   maps_to: visit.odometer_reading
+  targets:
+    Odometer Mileage In (KMS): visit.odometer_reading
 - name: Odometer Mileage Out
   section: Service Records & Workshop Operations
   data_type: Numeric (km)
@@ -379,6 +434,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Odometer Mileage Out: null
 - name: Customer Voice / Complaints Recorded
   section: Work Job & Technical Specifications
   data_type: Text
@@ -390,6 +447,8 @@ fields:
   canonical: customer_complaint
   tier: 2
   maps_to: visit.customer_complaint
+  targets:
+    Customer Voice / Complaints Recorded: visit.customer_complaint
 - name: Instruction Numbers
   section: Work Job & Technical Specifications
   data_type: Alphanumeric
@@ -401,6 +460,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    'Instruction Numbers: I': null
 - name: Labor Codes
   section: Work Job & Technical Specifications
   data_type: Alphanumeric
@@ -412,6 +473,8 @@ fields:
   canonical: operation_code
   tier: 2
   maps_to: line.operation_code
+  targets:
+    Labor Codes: line.operation_code
 - name: Labor Operations
   section: Work Job & Technical Specifications
   data_type: Text
@@ -423,6 +486,8 @@ fields:
   canonical: operation_description
   tier: 1
   maps_to: line.operation_description
+  targets:
+    Labor Operations: line.operation_description
 - name: Key Part Numbers Used
   section: Work Job & Technical Specifications
   data_type: Alphanumeric
@@ -434,6 +499,8 @@ fields:
   canonical: part_number
   tier: 1
   maps_to: line.part_number
+  targets:
+    Key Part Numbers Used: line.part_number
 - name: Parts Description Summary
   section: Work Job & Technical Specifications
   data_type: Text
@@ -445,6 +512,8 @@ fields:
   canonical: part_description
   tier: 1
   maps_to: line.part_description
+  targets:
+    Parts Description Summary: line.part_description
 - name: Selling Dealer Name / No
   section: Dealer & Financial Metrics
   data_type: Text / Alphanumeric
@@ -456,6 +525,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Selling Dealer Name / No: null
 - name: Service Dealers
   section: Dealer & Financial Metrics
   data_type: Text
@@ -467,6 +538,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Service Dealers: null
 - name: Service Advisors (SA)
   section: Dealer & Financial Metrics
   data_type: Text
@@ -478,6 +551,8 @@ fields:
   canonical: service_advisor
   tier: 3
   maps_to: visit.service_advisor
+  targets:
+    Service Advisors (SA): visit.service_advisor
 - name: Invoice Numbers
   section: Dealer & Financial Metrics
   data_type: Alphanumeric
@@ -489,3 +564,5 @@ fields:
   canonical: invoice_number
   tier: 1
   maps_to: visit.invoice_number
+  targets:
+    Invoice Numbers: visit.invoice_number

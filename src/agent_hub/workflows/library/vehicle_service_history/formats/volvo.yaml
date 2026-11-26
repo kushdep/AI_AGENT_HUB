@@ -74,6 +74,8 @@ fields:
   canonical: vin
   tier: 1
   maps_to: vehicle.vin
+  targets:
+    VIN: vehicle.vin
 - name: Registration Number
   section: Vehicle & Ownership Details
   data_type: Alphanumeric
@@ -85,6 +87,8 @@ fields:
   canonical: registration_number
   tier: 1
   maps_to: vehicle.registration_number
+  targets:
+    Reg. No.: vehicle.registration_number
 - name: Vehicle Model & Variant
   section: Vehicle & Ownership Details
   data_type: Text
@@ -96,6 +100,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Vehicle Model & Variant: null
 - name: Exterior Color
   section: Vehicle & Ownership Details
   data_type: Text
@@ -107,6 +113,8 @@ fields:
   canonical: null
   tier: null
   maps_to: vehicle.color
+  targets:
+    Color: vehicle.color
 - name: Engine Number
   section: Vehicle & Ownership Details
   data_type: Alphanumeric
@@ -118,6 +126,8 @@ fields:
   canonical: engine_number
   tier: 2
   maps_to: vehicle.engine_number
+  targets:
+    Engine number: vehicle.engine_number
 - name: Customer Name
   section: Vehicle & Ownership Details
   data_type: Text
@@ -129,6 +139,8 @@ fields:
   canonical: customer_name
   tier: 2
   maps_to: vehicle.customer_name
+  targets:
+    Customer name: vehicle.customer_name
 - name: Customer Address
   section: Vehicle & Ownership Details
   data_type: Text
@@ -140,6 +152,8 @@ fields:
   canonical: null
   tier: null
   maps_to: ignore.contact
+  targets:
+    Customer Address: ignore.contact
 - name: Contact Information
   section: Vehicle & Ownership Details
   data_type: Text / Contact
@@ -150,6 +164,7 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets: {}
 - name: Sold Dealer Code
   section: Vehicle & Ownership Details
   data_type: Alphanumeric
@@ -161,6 +176,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Sold dealer Code: null
 - name: Sold Dealer Name
   section: Vehicle & Ownership Details
   data_type: Text
@@ -172,6 +189,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Sold dealer name: null
 - name: Invoice Date & Warranty Expiry Date
   section: Vehicle & Ownership Details
   data_type: Date / Range
@@ -183,6 +202,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Invoice Date & warranty Expiry Date: null
 - name: Service Events Count
   section: Service Records
   data_type: Integer
@@ -194,6 +215,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Service Events (counts): null
 - name: Repair Order Number
   section: Service Records
   data_type: Alphanumeric
@@ -205,6 +228,8 @@ fields:
   canonical: repair_order_number
   tier: 1
   maps_to: visit.repair_order_number
+  targets:
+    Repair order Number: visit.repair_order_number
 - name: Repair Order Date
   section: Service Records
   data_type: Date
@@ -216,6 +241,8 @@ fields:
   canonical: service_date
   tier: 1
   maps_to: visit.service_date
+  targets:
+    Repair order Date: visit.service_date
 - name: Service Dealer Name
   section: Service Records
   data_type: Text
@@ -227,6 +254,8 @@ fields:
   canonical: dealer_name
   tier: 1
   maps_to: visit.dealer_name
+  targets:
+    Service Dealer Name: visit.dealer_name
 - name: Service Dealer Location
   section: Service Records
   data_type: Text
@@ -238,6 +267,8 @@ fields:
   canonical: dealer_city
   tier: 2
   maps_to: visit.dealer_city
+  targets:
+    Service Dealer Location: visit.dealer_city
 - name: Service Supervisor Name
   section: Service Records
   data_type: Text
@@ -249,6 +280,8 @@ fields:
   canonical: service_advisor
   tier: 3
   maps_to: visit.service_advisor
+  targets:
+    Service supervisor name: visit.service_advisor
 - name: Odometer Reading
   section: Service Records
   data_type: Numeric (km)
@@ -260,6 +293,8 @@ fields:
   canonical: odometer_reading
   tier: 1
   maps_to: visit.odometer_reading
+  targets:
+    Odometer Reading: visit.odometer_reading
 - name: Billing Invoice Number
   section: Service Records
   data_type: Alphanumeric
@@ -271,6 +306,8 @@ fields:
   canonical: invoice_number
   tier: 1
   maps_to: visit.invoice_number
+  targets:
+    Billing Invoice no.: visit.invoice_number
 - name: Invoice Date
   section: Service Records
   data_type: Date
@@ -282,6 +319,8 @@ fields:
   canonical: delivery_date
   tier: 2
   maps_to: visit.delivery_date
+  targets:
+    Invoice Date: visit.delivery_date
 - name: Total Service Amount
   section: Service Records
   data_type: Currency
@@ -293,6 +332,8 @@ fields:
   canonical: total_invoice_amount
   tier: 1
   maps_to: visit.total_invoice_amount
+  targets:
+    Amount: visit.total_invoice_amount
 - name: Bill Type
   section: Service Records
   data_type: Dropdown / List
@@ -304,6 +345,8 @@ fields:
   canonical: null
   tier: null
   maps_to: hint.billing
+  targets:
+    Bill type: hint.billing
 - name: Billing Remarks / Disclaimer
   section: Service Records
   data_type: Text
@@ -315,6 +358,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Billing Remarks/ Diclaimer: null
 - name: Customer Complaint / Concern
   section: Work Job & Technical Specifications
   data_type: Text
@@ -326,6 +371,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Details of Malfunction/ Customer complaint / Customer Concern: null
 - name: Part Number
   section: Work Job & Technical Specifications
   data_type: Alphanumeric
@@ -337,6 +384,8 @@ fields:
   canonical: part_number
   tier: 1
   maps_to: line.part_number
+  targets:
+    Parts number: line.part_number
 - name: Part Description
   section: Work Job & Technical Specifications
   data_type: Text
@@ -348,6 +397,8 @@ fields:
   canonical: part_description
   tier: 1
   maps_to: line.part_description
+  targets:
+    Part description: line.part_description
 - name: Part Quantity
   section: Work Job & Technical Specifications
   data_type: Numeric / Decimal
@@ -359,6 +410,8 @@ fields:
   canonical: part_quantity
   tier: 1
   maps_to: line.part_quantity
+  targets:
+    Part quantity: line.part_quantity
 - name: Part Amount
   section: Work Job & Technical Specifications
   data_type: Currency
@@ -370,6 +423,8 @@ fields:
   canonical: total_parts_amount
   tier: 1
   maps_to: visit.total_parts_amount
+  targets:
+    Part amount: visit.total_parts_amount
 - name: Labour Description
   section: Work Job & Technical Specifications
   data_type: Text
@@ -381,6 +436,8 @@ fields:
   canonical: operation_description
   tier: 1
   maps_to: line.operation_description
+  targets:
+    Labour description: line.operation_description
 - name: Repair Type
   section: Work Job & Technical Specifications
   data_type: Text
@@ -392,6 +449,8 @@ fields:
   canonical: null
   tier: null
   maps_to: hint.service_category
+  targets:
+    Repair type: hint.service_category
 - name: Issue Type
   section: Work Job & Technical Specifications
   data_type: Text
@@ -403,6 +462,8 @@ fields:
   canonical: null
   tier: null
   maps_to: hint.service_category
+  targets:
+    Issue Type: hint.service_category
 - name: Labour Amount
   section: Work Job & Technical Specifications
   data_type: Currency
@@ -414,6 +475,8 @@ fields:
   canonical: total_labor_amount
   tier: 1
   maps_to: visit.total_labor_amount
+  targets:
+    Labour Amount: visit.total_labor_amount
 - name: Warranty Claim Info
   section: Work Job & Technical Specifications
   data_type: Alphanumeric
@@ -425,6 +488,8 @@ fields:
   canonical: null
   tier: null
   maps_to: hint.billing
+  targets:
+    Warranty claim info: hint.billing
 - name: Repair Category
   section: Work Job & Technical Specifications
   data_type: Dropdown / List
@@ -436,6 +501,8 @@ fields:
   canonical: null
   tier: null
   maps_to: hint.service_category
+  targets:
+    Repair category: hint.service_category
 - name: Total Part Amount
   section: Vehicle Metrics
   data_type: Currency
@@ -447,6 +514,8 @@ fields:
   canonical: total_parts_amount
   tier: 1
   maps_to: visit.total_parts_amount
+  targets:
+    Total Part amount: visit.total_parts_amount
 - name: Total Labour Amount
   section: Vehicle Metrics
   data_type: Currency
@@ -458,6 +527,8 @@ fields:
   canonical: total_labor_amount
   tier: 1
   maps_to: visit.total_labor_amount
+  targets:
+    Total labour amount: visit.total_labor_amount
 - name: Other Amount
   section: Vehicle Metrics
   data_type: Currency
@@ -469,6 +540,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Other amount: null
 - name: Bill Type Summary
   section: Vehicle Metrics
   data_type: Dropdown / List
@@ -480,6 +553,8 @@ fields:
   canonical: null
   tier: null
   maps_to: hint.billing
+  targets:
+    Bill Type: hint.billing
 - name: Kilometers Run Per Day
   section: Vehicle Metrics
   data_type: Numeric / Decimal
@@ -491,6 +566,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Kms run per day: null
 - name: Average Cost Per Mileage / Km
   section: Vehicle Metrics
   data_type: Currency / Decimal
@@ -502,6 +579,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Avg Cost per mileage/kms: null
 - name: Customer Satisfaction Score (CSAT)
   section: Vehicle Metrics
   data_type: Numeric / Score
@@ -513,6 +592,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Customer satisfaction Score: null
 - name: Repeat Repairs Indicator
   section: Vehicle Metrics
   data_type: Boolean / Status
@@ -524,3 +605,5 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Repeat Repairs: null

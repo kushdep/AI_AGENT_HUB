@@ -2,7 +2,7 @@
 
 For anyone (another Claude login or a developer) picking up the vehicle-service-history work. Read this first,
 then the three docs it points to. State as of 2026-11-26, branch `feature/vehicle-service-history`, last commit
-`f08de5f` ("T1 is done", which also contains T2).
+`5e8dfb6` ("T3 implemented"; `f08de5f` holds T1 and T2). Docs replanned after T3, `canonical.yaml` built and T4 (draft store, admin API) and T5 profile-first implemented: not committed.
 
 ## 1. The product in one paragraph
 
@@ -30,23 +30,28 @@ Reference inputs (on the user's machine, not in the repo):
 
 | File | Role |
 |---|---|
-| `config/workflows/vehicle-service-history.yaml` | The DAG: `tables` → `parse` → `vision` → `visits` (LLM) → `batches` → `classify` (LLM) → `checks` |
+| `config/workflows/vehicle-service-history.yaml` | The DAG: `tables` → [`columns` (LLM, T4) → `maps`] → `parse` → `vision` → `visits` (LLM) → `batches` → `classify` (LLM) → `checks`; `batches` / `checks` take `maps.result.tables ?? tables.result` |
 | `src/agent_hub/documents/extract.py` | T1: reads sheets as text cells (`_take_rows`, `_sheet`, `_xls_row`), 2,000 data rows per sheet |
 | `src/agent_hub/documents/filetypes.py` | S2: file type by magic bytes |
-| `.../vehicle_service_history/tool.py` | Tools `vehicle.read_table`, `vehicle.plan_classification`, `vehicle.assemble_history`; **every step's monitor fields go into `ctx.report(...)` in `read_table`** |
+| `.../vehicle_service_history/tool.py` | Tools `vehicle.read_table` (body in `_read_document`), `vehicle.apply_column_maps` (T4), `vehicle.plan_classification`, `vehicle.assemble_history`; **every step's monitor fields go into `ctx.report(...)`** (`read_table`; T4 also in `apply_column_maps`) |
+| `.../vehicle_service_history/mapping.py` | T4: `request_text` (what the model reads), `check_answer` (the guard), `draft_profile`, `draft_id` |
+| `src/agent_hub/store/format_profiles.py` | T4 drafts per tenant (`format_profiles` collection): `save_draft`, `list`, `get`, `review`; `ctx.format_profiles` in tools |
+| `src/agent_hub/api/routers/format_profiles.py` | Admin review: `GET /v1/format-profiles[?approval=]`, `GET …/{id}`, `POST …/{id}/approve`, `POST …/{id}/reject` |
 | `.../vehicle_service_history/table.py` | T2–T11: `find_header`, `_columns`, `_visit_key`, `_build_visit`, `pair`, `_taxes`, `_vehicle`, `read_sheets` |
 | `.../vehicle_service_history/formats.py`, `formats/*.yaml` | T3: format registry and `detect_format` |
+| `.../vehicle_service_history/canonical.py`, `canonical.yaml` | The 42 canonical fields (tiers, rules, variations, report section) + categories; `load_canonical()` |
+| `scripts/build_format_profile.py` | Builds `formats/*.yaml` and `canonical.yaml` from the data dictionary workbook |
 | `.../vehicle_service_history/columns.py` | The dictionary: header spelling → (role, field). `role_of`, `normalise_header`, `VISIT_KEYS`, `WMI_MAKES` |
 | `.../vehicle_service_history/rules.py` | Code-first line labels (component/action) before the classify LLM |
 | `.../vehicle_service_history/batches.py` | Splits visits into small classify batches |
 | `.../vehicle_service_history/assemble.py` | `combine` / `assemble`: merge, checks, review entries (`DOCUMENT_TRUNCATED`, `TABLE_READ`, …) |
-| `tests/unit/workflows/test_vehicle_service_history_table.py`, `tests/unit/documents/test_documents.py` | Tests for T steps |
+| `tests/unit/workflows/test_vehicle_service_history_table.py`, `…_formats.py`, `…_canonical.py`, `…_mapping.py`, `tests/unit/api/test_format_profiles_api.py`, `tests/unit/documents/test_documents.py` | Tests for T steps (live Mongo: `test_format_profile_store_review_and_isolation` in `tests/integration/test_store_live.py`) |
 
 `...` = `src/agent_hub/workflows/library`.
 
 ## 4. Status
 
-Built: S1, S2, T1, T2, T3, T5–T9, T11 (partly), D1–D3, rule labels + classify, assemble.
+Built: S1, S2, T1–T9 (T4 marked **to reconsider**; T5 profile-first), T11 (partly), D1–D3, rule labels + classify, assemble.
 
 Recently built:
 - **T1**: per-sheet `rows_read` / `truncated` / `hidden`; blank rows not counted toward the limit; CSV
@@ -75,9 +80,30 @@ Recently built:
   them: trim each against a real export, then set `signature_checked: true`. Audi.xlsx: Audi 1.0,
   runner-up BYD 0.23. openpyxl, not pandas (pandas is not installed).
 
-**Next: T4 (unknown format → LLM column mapping → draft profile pending approval).** Profiles hold only a
-signature so far; T5 (column map), T10 (value maps) and E2 (required fields) add their parts to the same
-YAML. After that: T10, finish T11, then stage E (central evaluator).
+**Next (replanned after T3; full table in the steps doc, "Remaining work after T3"):**
+1. ✅ `canonical.yaml` + `canonical.py` (`load_canonical()`, `CanonicalDictionary`: `names`, `field()`,
+   `tier()`): 42 fields with variations, type, rules, tier, report section, and `universal` (sheet 1 section 2
+   presence) on 18 of them; 7 categories (sheet 1 section 1). Sheet 1 section 3 left out (mostly not in the
+   brand sheets). Tiers from the rows: 21 / 16 / 5; the sheet's summary line (18 / 15 / 9) is wrong. Rebuild:
+   `uv run python scripts/build_format_profile.py "<dictionary.xlsx>" --all --out $PKG/formats --canonical
+   $PKG/canonical.yaml` (`$PKG` = `src/agent_hub/workflows/library/vehicle_service_history`).
+2. ✅ ⚠ **T4** (to reconsider; decisions table in the steps doc). Flow: `read_table` → `column_maps` (sheets of
+   unknown format with unknown columns that hold data; text file per sheet) → `columns` llm step (enum of the
+   56 `columns.TARGETS` + `none`) → `vehicle.apply_column_maps` (`when: always`): guard → pending draft
+   `t4_<hash>` stored per tenant → file read again with it + review notes. Later uploads use the stored draft
+   (approved or pending). Admins: `/v1/format-profiles`. `FormatProfile.approval` (packaged = approved).
+   Known gaps: a failed model call still marks the workflow `failed`; approve/reject not audited; WRITE tool
+   (needs a grant; approval under strict autonomy); T2-skipped sheets never reach T4. Deploy: `agent-hub
+   migrate` (collection, indexes, DB role, tool spec), restart API + executor. **Not run against LM Studio or
+   live Mongo yet** — the user runs the curl calls.
+3. ✅ **T5** profile-first: `_columns(header, profile)` takes the profile's `column_map` (each raw name's own
+   target, `fields[].targets`), then `columns.py`. Built per raw name, not from the field's `maps_to` (Audi
+   groups "Service Dealer Name" and "Service Dealer" = code in one field). Rebuilt all 20 profiles (only
+   `targets` added). Brand-specific readings go in `TARGET_OVERRIDES` (build script; empty for now).
+4. **T10** value maps (`value_maps` section, seeded from "Dropdown / List" fields' `rules`), used by C2.
+5. **T11** make from the profile's brand. 6. Stage **E** (E2 tiers, E4 value maps, E8 profile rules).
+7. Trim the 19 unchecked signatures once real exports arrive. 8. D4/D5a document layouts later (14
+   document profiles exist, untrimmed).
 
 Later, not started: HLD roadmap phases 1–5 (response = DB shape, registry, evaluator, reliability, backend
 handoff). pandas: decided against for T1; use only from T2 onward if it really simplifies.
@@ -113,7 +139,7 @@ Already broken before this work (not ours): lint-imports "Only the storage layer
 (`common/jsonutil` imports `bson`); ruff errors in `operations/migrate_ids.py`, `store/migrate.py`,
 `tests/integration/test_store_live.py`.
 
-Baseline: 952 passed, 1 skipped.
+Baseline: 968 passed, 1 skipped (the live-Mongo store test needs `HUB_TEST_MONGO_URL`).
 
 ## 7. Running the workflow locally
 

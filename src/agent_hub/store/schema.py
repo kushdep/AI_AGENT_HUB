@@ -633,6 +633,25 @@ _SPECS: list[CollectionSpec] = [
         indexes=(_ttl("file_chunks_ttl", "expires_at"),),
         required=("tenant_id", "file_id", "n", "data", "expires_at"),
     ),
+    # Spreadsheet export formats drafted by the vehicle-service-history workflow (step T4) for headers no
+    # packaged profile matched; a person approves or rejects them (/v1/format-profiles).
+    # TO RECONSIDER: per-tenant drafts (a format is the same for every tenant; a shared registry would learn
+    # faster but would let one tenant's mapping shape another's reads).
+    CollectionSpec(
+        "format_profiles",
+        key=("tenant_id", "id"),
+        defaults={
+            "reviewed_by": None,
+            "reviewed_at": None,
+            "review_reason": None,
+            "created_at": NOW,
+            "updated_at": NOW,
+        },
+        touch=True,
+        indexes=(_i("format_profiles_approval_idx", "tenant_id", "approval", "-created_at"),),
+        enums={"approval": ("pending", "approved", "rejected")},
+        required=("id", "tenant_id", "approval", "profile"),
+    ),
 ]
 
 SPECS: dict[str, CollectionSpec] = {spec.name: spec for spec in _SPECS}

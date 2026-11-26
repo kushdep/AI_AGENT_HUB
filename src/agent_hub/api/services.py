@@ -17,6 +17,7 @@ from agent_hub.identity.authenticator import Authenticator
 from agent_hub.llm.aliases import AliasResolver
 from agent_hub.runs.manager import RunManager
 from agent_hub.store.files import FileStore
+from agent_hub.store.format_profiles import FormatProfileStore
 from agent_hub.store.governance_repositories import AuditExportStore
 from agent_hub.store.repositories import AgentStore, RunStore, SessionStore, TenantStore
 from agent_hub.tenancy.llm_keys import LlmKeyService
@@ -63,6 +64,7 @@ class Services:
     webhooks: WebhookService | None = None
     workflows: WorkflowRunner | None = None
     files: FileStore | None = None
+    format_profiles: FormatProfileStore | None = None
     startup: list[Callable[[], Awaitable[Any]]] = field(default_factory=list)
     shutdown: list[Callable[[], Awaitable[Any]]] = field(default_factory=list)
     sse_open: int = 0

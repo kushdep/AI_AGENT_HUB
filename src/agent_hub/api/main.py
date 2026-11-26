@@ -233,6 +233,7 @@ def build_services(settings: Settings, *, partner_only: bool = False) -> Service
             files=files,
         ),
         files=files,
+        format_profiles=S.FormatProfileStore(db),
         tool_admin=tool_stack.admin(),
         search_admin=SearchAdminService(
             settings=tenant_settings,

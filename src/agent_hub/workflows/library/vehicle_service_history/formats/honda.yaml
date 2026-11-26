@@ -101,6 +101,8 @@ fields:
   canonical: vin
   tier: 1
   maps_to: vehicle.vin
+  targets:
+    'VIN #': vehicle.vin
 - name: Engine Serial Number
   section: Vehicle & Customer Master Details
   data_type: Alphanumeric
@@ -112,6 +114,8 @@ fields:
   canonical: engine_number
   tier: 2
   maps_to: vehicle.engine_number
+  targets:
+    'Engine #': vehicle.engine_number
 - name: Vehicle Registration Number
   section: Vehicle & Customer Master Details
   data_type: Alphanumeric
@@ -123,6 +127,8 @@ fields:
   canonical: registration_number
   tier: 1
   maps_to: vehicle.registration_number
+  targets:
+    Vehicle Registration No: vehicle.registration_number
 - name: Vehicle Production Date
   section: Vehicle & Customer Master Details
   data_type: Date
@@ -134,6 +140,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Vehicle Production Date: null
 - name: Model-Trim-Option-Color Code (MTOC Code)
   section: Vehicle & Customer Master Details
   data_type: Alphanumeric
@@ -145,6 +153,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    MTOC Code: null
 - name: MTOC Description
   section: Vehicle & Customer Master Details
   data_type: Text
@@ -156,6 +166,8 @@ fields:
   canonical: variant
   tier: 2
   maps_to: vehicle.variant
+  targets:
+    MTOC Description: vehicle.variant
 - name: Vehicle Model Line
   section: Vehicle & Customer Master Details
   data_type: Text
@@ -167,6 +179,8 @@ fields:
   canonical: model
   tier: 1
   maps_to: vehicle.model
+  targets:
+    Model: vehicle.model
 - name: Vehicle Body / Transmission Type
   section: Vehicle & Customer Master Details
   data_type: Text
@@ -178,6 +192,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Type: null
 - name: Exterior Paint Colour
   section: Vehicle & Customer Master Details
   data_type: Text
@@ -189,6 +205,8 @@ fields:
   canonical: null
   tier: null
   maps_to: vehicle.color
+  targets:
+    Colour: vehicle.color
 - name: Service Model Code
   section: Vehicle & Customer Master Details
   data_type: Alphanumeric
@@ -200,6 +218,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Service Model Code: null
 - name: Unit In Operation (UIO) Status
   section: Vehicle & Customer Master Details
   data_type: Dropdown / List
@@ -211,6 +231,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    UIO Status: null
 - name: Vehicle Registered Owner
   section: Vehicle & Customer Master Details
   data_type: Text
@@ -222,6 +244,8 @@ fields:
   canonical: customer_name
   tier: 2
   maps_to: vehicle.customer_name
+  targets:
+    Owned By: vehicle.customer_name
 - name: Customer Contact Name
   section: Vehicle & Customer Master Details
   data_type: Text
@@ -233,6 +257,8 @@ fields:
   canonical: null
   tier: null
   maps_to: ignore.contact
+  targets:
+    Contact: ignore.contact
 - name: Customer Master Account ID
   section: Vehicle & Customer Master Details
   data_type: Alphanumeric
@@ -244,6 +270,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Account: null
 - name: Account Physical Site / Location
   section: Vehicle & Customer Master Details
   data_type: Text
@@ -255,6 +283,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Account Site: null
 - name: Corporate Account Manager (CAM)
   section: Vehicle & Customer Master Details
   data_type: Text
@@ -266,6 +296,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    CAM: null
 - name: Organization / Operating Company
   section: Vehicle & Customer Master Details
   data_type: Text
@@ -277,6 +309,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Organization: null
 - name: Alternate Contact Full Name
   section: Vehicle & Customer Master Details
   data_type: Text
@@ -288,6 +322,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Alternate Contact Name: null
 - name: Alternate Residential / Billing Address
   section: Vehicle & Customer Master Details
   data_type: Text
@@ -299,6 +335,8 @@ fields:
   canonical: null
   tier: null
   maps_to: ignore.contact
+  targets:
+    Alternate Address: ignore.contact
 - name: Alternate Contact Phone Number
   section: Vehicle & Customer Master Details
   data_type: Alphanumeric
@@ -310,6 +348,8 @@ fields:
   canonical: null
   tier: null
   maps_to: ignore.contact
+  targets:
+    Alternate Contact Number: ignore.contact
 - name: Last Recorded Odometer Reading
   section: Service Records & Repair Orders
   data_type: Integer
@@ -321,6 +361,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Last Odometer Reading: null
 - name: Original Selling Dealership
   section: Service Records & Repair Orders
   data_type: Text
@@ -332,6 +374,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Selling Dealer: null
 - name: Last Periodic Maintenance Servicing Dealer
   section: Service Records & Repair Orders
   data_type: Text
@@ -343,6 +387,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Last PM Servicing Dealer: null
 - name: Penultimate Servicing Dealership
   section: Service Records & Repair Orders
   data_type: Text
@@ -354,6 +400,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Penultimate Servicing Dealer: null
 - name: Last Periodic Maintenance Service Date
   section: Service Records & Repair Orders
   data_type: Date
@@ -365,6 +413,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Last PM Service Date: null
 - name: Next Scheduled Service Due Date
   section: Service Records & Repair Orders
   data_type: Date
@@ -376,6 +426,8 @@ fields:
   canonical: next_service_due_date
   tier: 1
   maps_to: visit.next_service_due_date
+  targets:
+    Next Service Due Date: visit.next_service_due_date
 - name: Next Scheduled Service Due Kilometers
   section: Service Records & Repair Orders
   data_type: Integer
@@ -387,6 +439,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Next Service Due KMs: null
 - name: Last Servicing Dealership Workshop
   section: Service Records & Repair Orders
   data_type: Text
@@ -398,6 +452,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Last Servicing Dealer: null
 - name: Last Overall Service Visit Date
   section: Service Records & Repair Orders
   data_type: Date
@@ -409,6 +465,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Last Service Date: null
 - name: Auto Terrace (AT) Last Resold Dealer
   section: Service Records & Repair Orders
   data_type: Text
@@ -420,6 +478,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    AT Last Sold By Dealer: null
 - name: 'Repair Order Docket Number (RO #)'
   section: Service Records & Repair Orders
   data_type: Alphanumeric
@@ -431,6 +491,8 @@ fields:
   canonical: repair_order_number
   tier: 1
   maps_to: visit.repair_order_number
+  targets:
+    'Repair Order #': visit.repair_order_number
 - name: Repair Order Work Type
   section: Service Records & Repair Orders
   data_type: Dropdown / List
@@ -442,6 +504,8 @@ fields:
   canonical: null
   tier: null
   maps_to: hint.service_category
+  targets:
+    RO Type: hint.service_category
 - name: Repair Order Operational Sub-Type
   section: Service Records & Repair Orders
   data_type: Text
@@ -453,6 +517,8 @@ fields:
   canonical: null
   tier: null
   maps_to: hint.service_category
+  targets:
+    RO Sub Type: hint.service_category
 - name: Workshop Reception Bypass Flag
   section: Service Records & Repair Orders
   data_type: Boolean / Flag
@@ -464,6 +530,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Bypass Flag: null
 - name: Repair Order Opening Timestamp
   section: Service Records & Repair Orders
   data_type: Timestamp
@@ -475,6 +543,8 @@ fields:
   canonical: service_date
   tier: 1
   maps_to: visit.service_date
+  targets:
+    Open Date/Time: visit.service_date
 - name: Repair Order Current Lifecycle Status
   section: Service Records & Repair Orders
   data_type: Dropdown / List
@@ -486,6 +556,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Status: null
 - name: Honda Care Maintenance Package (HCMP) Code
   section: Warranty, RSA & Maintenance Contracts
   data_type: Alphanumeric
@@ -497,6 +569,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    HCMP: null
 - name: HCMP Registration Date
   section: Warranty, RSA & Maintenance Contracts
   data_type: Date
@@ -508,6 +582,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    HCMP Registration Date: null
 - name: Active Warranty Coverage Type
   section: Warranty, RSA & Maintenance Contracts
   data_type: Dropdown / List
@@ -519,6 +595,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Active Warranty Type: null
 - name: Active Warranty Start Date
   section: Warranty, RSA & Maintenance Contracts
   data_type: Date
@@ -530,6 +608,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Active Warranty Start Date: null
 - name: Active Warranty Expiry Date
   section: Warranty, RSA & Maintenance Contracts
   data_type: Date
@@ -541,6 +621,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Active Warranty End Date: null
 - name: Active Anytime Warranty Start Mileage (ATW)
   section: Warranty, RSA & Maintenance Contracts
   data_type: Integer
@@ -552,6 +634,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Active Warranty Start KM (ATW): null
 - name: Active Anytime Warranty End Mileage
   section: Warranty, RSA & Maintenance Contracts
   data_type: Integer
@@ -563,6 +647,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Active Warranty End KM: null
 - name: Roadside Assistance (RSA) Policy Start Date
   section: Warranty, RSA & Maintenance Contracts
   data_type: Date
@@ -574,6 +660,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    RSA Start Date: null
 - name: Roadside Assistance (RSA) Policy End Date
   section: Warranty, RSA & Maintenance Contracts
   data_type: Date
@@ -585,6 +673,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    RSA End Date: null
 - name: Roadside Assistance Service Provider
   section: Warranty, RSA & Maintenance Contracts
   data_type: Text
@@ -596,6 +686,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    RSA Service Provider: null
 - name: Standard Factory Warranty Start Date
   section: Warranty, RSA & Maintenance Contracts
   data_type: Date
@@ -607,6 +699,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Standard Warranty Start Date: null
 - name: Standard Factory Warranty End Date
   section: Warranty, RSA & Maintenance Contracts
   data_type: Date
@@ -618,6 +712,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Standard Warranty End Date: null
 - name: Standard Factory Warranty End Kilometer
   section: Warranty, RSA & Maintenance Contracts
   data_type: Integer
@@ -629,6 +725,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Standard Warranty End Kilometer: null
 - name: Active Service Package (SP) Policy Type
   section: Warranty, RSA & Maintenance Contracts
   data_type: Dropdown / List
@@ -640,6 +738,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Active SP Policy Type: null
 - name: Active Service Package Start Date
   section: Warranty, RSA & Maintenance Contracts
   data_type: Date
@@ -651,6 +751,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Active SP Start Date: null
 - name: Active Service Package Expiry Date
   section: Warranty, RSA & Maintenance Contracts
   data_type: Date
@@ -662,6 +764,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Active SP End Date: null
 - name: Honda Connect Telematics Activation Flag
   section: Honda Connect & Lease Governance
   data_type: Boolean / Flag
@@ -673,6 +777,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Honda Connect Activate Flag: null
 - name: Honda Connect User Login Status
   section: Honda Connect & Lease Governance
   data_type: Boolean / Flag
@@ -684,6 +790,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Honda Connect Logged In Flag: null
 - name: Honda Connect Registered Mobile Number
   section: Honda Connect & Lease Governance
   data_type: Alphanumeric
@@ -695,6 +803,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Honda Connect Mobile Number: null
 - name: Security & Inspection Bypass Status
   section: Honda Connect & Lease Governance
   data_type: Dropdown / List
@@ -706,6 +816,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Bypass: null
 - name: Honda Connect Subscription Plan Type
   section: Honda Connect & Lease Governance
   data_type: Dropdown / List
@@ -717,6 +829,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Honda Connect Subscription Policy Type: null
 - name: Honda Connect Subscription Start Date
   section: Honda Connect & Lease Governance
   data_type: Date
@@ -728,6 +842,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Honda Connect Subscription Start Date: null
 - name: Honda Connect Subscription End Date
   section: Honda Connect & Lease Governance
   data_type: Date
@@ -739,6 +855,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Honda Connect Subscription End Date: null
 - name: Exclude Lease Information Flag
   section: Honda Connect & Lease Governance
   data_type: Boolean / Flag
@@ -750,6 +868,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Exclude Lease Info ?: null
 - name: Commercial Lease Type Classification
   section: Honda Connect & Lease Governance
   data_type: Dropdown / List
@@ -761,6 +881,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Lease Type: null
 - name: Lease Company Registered Legal Name
   section: Honda Connect & Lease Governance
   data_type: Text
@@ -772,6 +894,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Lease Company Legal Name: null
 - name: Lease Operating Company / Brand
   section: Honda Connect & Lease Governance
   data_type: Text
@@ -783,6 +907,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Lease Company: null
 - name: Lease Company Statutory GSTIN
   section: Honda Connect & Lease Governance
   data_type: Alphanumeric
@@ -794,6 +920,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Lease Company GSTIN: null
 - name: Lease Agreement Maturity End Date
   section: Honda Connect & Lease Governance
   data_type: Date
@@ -805,6 +933,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Lease End Date: null
 - name: Lease Company Headquarters / Branch Address
   section: Honda Connect & Lease Governance
   data_type: Text
@@ -816,3 +946,5 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Lease Company Address: null

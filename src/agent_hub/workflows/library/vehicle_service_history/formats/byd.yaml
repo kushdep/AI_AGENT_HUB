@@ -65,6 +65,8 @@ fields:
   canonical: vin
   tier: 1
   maps_to: vehicle.vin
+  targets:
+    VIN: vehicle.vin
 - name: Customer Classification Type
   section: Vehicle & Customer Details
   data_type: Dropdown / List
@@ -76,6 +78,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Customer Type: null
 - name: Vehicle Model
   section: Vehicle & Customer Details
   data_type: Text
@@ -87,6 +91,8 @@ fields:
   canonical: model
   tier: 1
   maps_to: vehicle.model
+  targets:
+    Model: vehicle.model
 - name: Vehicle Registration Number
   section: Vehicle & Customer Details
   data_type: Alphanumeric
@@ -98,6 +104,8 @@ fields:
   canonical: registration_number
   tier: 1
   maps_to: vehicle.registration_number
+  targets:
+    Regn. No: vehicle.registration_number
 - name: Customer Legal Name
   section: Vehicle & Customer Details
   data_type: Text
@@ -109,6 +117,8 @@ fields:
   canonical: customer_name
   tier: 2
   maps_to: vehicle.customer_name
+  targets:
+    Customer Name: vehicle.customer_name
 - name: Customer Mobile Phone
   section: Vehicle & Customer Details
   data_type: Text / Phone
@@ -120,6 +130,8 @@ fields:
   canonical: null
   tier: null
   maps_to: ignore.contact
+  targets:
+    Mobile: ignore.contact
 - name: Date of Vehicle Sale
   section: Vehicle & Customer Details
   data_type: Date
@@ -131,6 +143,8 @@ fields:
   canonical: null
   tier: null
   maps_to: vehicle.original_delivery_date
+  targets:
+    Date of Sale: vehicle.original_delivery_date
 - name: Selling Dealership
   section: Vehicle & Customer Details
   data_type: Text
@@ -142,6 +156,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Selling Dealer: null
 - name: Total Number of Services Done
   section: Vehicle & Customer Details
   data_type: Integer
@@ -153,6 +169,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Total Number of Services Done: null
 - name: Date of Job Card
   section: Service Visits & R/O Records
   data_type: Date
@@ -164,6 +182,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Date of Job Card: null
 - name: Servicing Dealership
   section: Service Visits & R/O Records
   data_type: Text
@@ -175,6 +195,8 @@ fields:
   canonical: dealer_name
   tier: 1
   maps_to: visit.dealer_name
+  targets:
+    Servicing Dealer: visit.dealer_name
 - name: Date of Customer Complaint
   section: Service Visits & R/O Records
   data_type: Date
@@ -186,6 +208,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Date of Complaint: null
 - name: 'Repair Order Number (RO #)'
   section: Service Visits & R/O Records
   data_type: Alphanumeric
@@ -197,6 +221,8 @@ fields:
   canonical: repair_order_number
   tier: 1
   maps_to: visit.repair_order_number
+  targets:
+    RO Number: visit.repair_order_number
 - name: Odometer Reading (KM Reading)
   section: Service Visits & R/O Records
   data_type: Integer
@@ -208,6 +234,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    KM Reading: null
 - name: Service Classification Type
   section: Service Visits & R/O Records
   data_type: Dropdown / List
@@ -219,6 +247,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Type of Service: null
 - name: Servicing Dealer Outlet Code
   section: Workshop Operations & Diagnostics
   data_type: Alphanumeric
@@ -230,6 +260,8 @@ fields:
   canonical: dealer_code
   tier: 2
   maps_to: visit.dealer_code
+  targets:
+    Service Dealer Code: visit.dealer_code
 - name: Servicing Dealer Facility Name
   section: Workshop Operations & Diagnostics
   data_type: Text
@@ -241,6 +273,8 @@ fields:
   canonical: dealer_name
   tier: 1
   maps_to: visit.dealer_name
+  targets:
+    Service Dealer Name: visit.dealer_name
 - name: Dealership City / Location
   section: Workshop Operations & Diagnostics
   data_type: Text
@@ -252,6 +286,8 @@ fields:
   canonical: dealer_city
   tier: 2
   maps_to: visit.dealer_city
+  targets:
+    Dealer City: visit.dealer_city
 - name: Workshop Technician Remarks
   section: Workshop Operations & Diagnostics
   data_type: Text
@@ -263,6 +299,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Remarks: null
 - name: Customer Voice (VOC)
   section: Workshop Operations & Diagnostics
   data_type: Text
@@ -274,6 +312,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Customer VOC: null
 - name: Spare Part Line Item (S. No.)
   section: Parts, Labor & Warranty Claims
   data_type: Integer
@@ -285,6 +325,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    S. No.: null
 - name: Spare Part Number
   section: Parts, Labor & Warranty Claims
   data_type: Alphanumeric
@@ -296,6 +338,8 @@ fields:
   canonical: part_number
   tier: 1
   maps_to: line.part_number
+  targets:
+    Part Number: line.part_number
 - name: Spare Part Description
   section: Parts, Labor & Warranty Claims
   data_type: Text
@@ -307,6 +351,8 @@ fields:
   canonical: part_description
   tier: 1
   maps_to: line.part_description
+  targets:
+    Part Description: line.part_description
 - name: Part Quantity
   section: Parts, Labor & Warranty Claims
   data_type: Decimal / Number
@@ -318,6 +364,8 @@ fields:
   canonical: part_quantity
   tier: 1
   maps_to: line.part_quantity
+  targets:
+    Part Quantity: line.part_quantity
 - name: Part Quantity Bill To
   section: Parts, Labor & Warranty Claims
   data_type: Text / Category
@@ -329,6 +377,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Part Quantity Bill To: null
 - name: Part Settlement Party (Bill To)
   section: Parts, Labor & Warranty Claims
   data_type: Dropdown / List
@@ -340,6 +390,8 @@ fields:
   canonical: null
   tier: null
   maps_to: hint.billing
+  targets:
+    Bill To: hint.billing
 - name: Part Warranty Claim Number
   section: Parts, Labor & Warranty Claims
   data_type: Alphanumeric
@@ -351,6 +403,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Claim Number: null
 - name: Labor Operation Line Item (S. No.)
   section: Parts, Labor & Warranty Claims
   data_type: Integer
@@ -362,6 +416,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    S. No.: null
 - name: Labor Operation Code
   section: Parts, Labor & Warranty Claims
   data_type: Alphanumeric
@@ -373,6 +429,8 @@ fields:
   canonical: operation_code
   tier: 2
   maps_to: line.operation_code
+  targets:
+    Labor Code: line.operation_code
 - name: Labor Operation Description
   section: Parts, Labor & Warranty Claims
   data_type: Text
@@ -384,6 +442,8 @@ fields:
   canonical: operation_description
   tier: 1
   maps_to: line.operation_description
+  targets:
+    Labor Description: line.operation_description
 - name: Billed Labor Hours
   section: Parts, Labor & Warranty Claims
   data_type: Decimal / Hours
@@ -395,6 +455,8 @@ fields:
   canonical: labor_hours
   tier: 2
   maps_to: line.labor_hours
+  targets:
+    Labor Hours: line.labor_hours
 - name: Labor Settlement Party (Bill To)
   section: Parts, Labor & Warranty Claims
   data_type: Dropdown / List
@@ -406,6 +468,8 @@ fields:
   canonical: null
   tier: null
   maps_to: hint.billing
+  targets:
+    Bill To: hint.billing
 - name: Labor Warranty Claim Number
   section: Parts, Labor & Warranty Claims
   data_type: Alphanumeric
@@ -417,3 +481,5 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Claim Number: null

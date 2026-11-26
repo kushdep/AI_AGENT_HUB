@@ -68,6 +68,8 @@ fields:
   canonical: vin
   tier: 1
   maps_to: vehicle.vin
+  targets:
+    Chassis#: vehicle.vin
 - name: Engine Serial Number
   section: Vehicle & Product Lineage
   data_type: Alphanumeric
@@ -79,6 +81,8 @@ fields:
   canonical: engine_number
   tier: 2
   maps_to: vehicle.engine_number
+  targets:
+    Engine No.: vehicle.engine_number
 - name: Vehicle Registration Number
   section: Vehicle & Product Lineage
   data_type: Alphanumeric
@@ -90,6 +94,8 @@ fields:
   canonical: registration_number
   tier: 1
   maps_to: vehicle.registration_number
+  targets:
+    Registration No.: vehicle.registration_number
 - name: Line of Business (LOB)
   section: Vehicle & Product Lineage
   data_type: Text / Code
@@ -101,6 +107,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    LOB: null
 - name: Parent Product Line
   section: Vehicle & Product Lineage
   data_type: Text
@@ -112,6 +120,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Parent Product Line: null
 - name: Product Line / Vehicle Model
   section: Vehicle & Product Lineage
   data_type: Text
@@ -123,6 +133,8 @@ fields:
   canonical: model
   tier: 1
   maps_to: vehicle.model
+  targets:
+    Product Line: vehicle.model
 - name: Vehicle Manufacturer
   section: Vehicle & Product Lineage
   data_type: Text
@@ -134,6 +146,8 @@ fields:
   canonical: make
   tier: 1
   maps_to: vehicle.make
+  targets:
+    Vehicle Manufacturer: vehicle.make
 - name: Manufacturing Date
   section: Vehicle & Product Lineage
   data_type: Date
@@ -145,6 +159,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Manufacturing date: null
 - name: Seating Capacity
   section: Vehicle & Product Lineage
   data_type: Integer
@@ -156,6 +172,8 @@ fields:
   canonical: null
   tier: null
   maps_to: vehicle.seating_capacity
+  targets:
+    Seating Capacity: vehicle.seating_capacity
 - name: Vehicle Allotment Date
   section: Commercial & Distribution
   data_type: Date
@@ -167,6 +185,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Date of Allotment: null
 - name: JLR Wholesale Invoice Date
   section: Commercial & Distribution
   data_type: Date
@@ -178,6 +198,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    JLR Invoice Date: null
 - name: JLR Wholesale Invoice Number
   section: Commercial & Distribution
   data_type: Alphanumeric
@@ -189,6 +211,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    JLR Invoice No.: null
 - name: Dealer Vehicle Receipt Date
   section: Commercial & Distribution
   data_type: Date
@@ -200,6 +224,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Dlr Vehicle Receipt Date: null
 - name: Selling Dealership Name
   section: Commercial & Distribution
   data_type: Text
@@ -211,6 +237,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Selling Dealer: null
 - name: Dealer Retail Invoice Date
   section: Commercial & Distribution
   data_type: Date
@@ -222,6 +250,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Dlr Invoice Date: null
 - name: Vehicle Commercial Status
   section: Warranty & Vehicle Status
   data_type: Dropdown / List
@@ -233,6 +263,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Vehicle Status: null
 - name: Vehicle Physical Status
   section: Warranty & Vehicle Status
   data_type: Dropdown / List
@@ -244,6 +276,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Physical Status: null
 - name: Customer Survey / CSI Status
   section: Warranty & Vehicle Status
   data_type: Dropdown / List
@@ -255,6 +289,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Survey Customer: null
 - name: Customer / Vehicle Remarks
   section: Warranty & Vehicle Status
   data_type: Text
@@ -266,6 +302,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Remarks: null
 - name: Customer Retention Status
   section: Warranty & Vehicle Status
   data_type: Dropdown / List
@@ -277,6 +315,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Retention Status: null
 - name: Warranty Expiration Date
   section: Warranty & Vehicle Status
   data_type: Date
@@ -288,6 +328,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Warranty Exp. Date: null
 - name: Warranty Expiration Mileage (Kms)
   section: Warranty & Vehicle Status
   data_type: Integer / Numeric
@@ -299,6 +341,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Warranty Exp. Kms: null
 - name: Last Servicing Dealer
   section: Service & Workshop Operations
   data_type: Text
@@ -310,6 +354,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Last Service Dlr: null
 - name: Last Service Date
   section: Service & Workshop Operations
   data_type: Date
@@ -321,6 +367,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Last Service Date: null
 - name: Last Service Mileage (Kms)
   section: Service & Workshop Operations
   data_type: Integer / Numeric
@@ -332,6 +380,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Last Service Kms: null
 - name: Last Service Operating Division
   section: Service & Workshop Operations
   data_type: Text / Code
@@ -343,6 +393,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Last Service Division: null
 - name: Next Scheduled Service Date
   section: Service & Workshop Operations
   data_type: Date
@@ -354,6 +406,8 @@ fields:
   canonical: next_service_due_date
   tier: 1
   maps_to: visit.next_service_due_date
+  targets:
+    Next Service Date: visit.next_service_due_date
 - name: Odometer Reading
   section: Service & Workshop Operations
   data_type: Integer / Numeric
@@ -365,6 +419,8 @@ fields:
   canonical: odometer_reading
   tier: 1
   maps_to: visit.odometer_reading
+  targets:
+    Odometer Reading: visit.odometer_reading
 - name: Service Completion Date
   section: Service & Workshop Operations
   data_type: Date
@@ -376,6 +432,8 @@ fields:
   canonical: delivery_date
   tier: 2
   maps_to: visit.delivery_date
+  targets:
+    Serviced Date: visit.delivery_date
 - name: Job Card Open Date
   section: Service & Workshop Operations
   data_type: Date
@@ -387,6 +445,8 @@ fields:
   canonical: service_date
   tier: 1
   maps_to: visit.service_date
+  targets:
+    Job Card Open Date: visit.service_date
 - name: Serviced At Dealer Facility
   section: Service & Workshop Operations
   data_type: Text
@@ -398,6 +458,8 @@ fields:
   canonical: dealer_name
   tier: 1
   maps_to: visit.dealer_name
+  targets:
+    Serviced At Dealer: visit.dealer_name
 - name: Service Visit Type
   section: Service & Workshop Operations
   data_type: Dropdown / List
@@ -409,6 +471,8 @@ fields:
   canonical: service_type
   tier: 1
   maps_to: hint.service_category
+  targets:
+    Service Type: hint.service_category
 - name: Visit Chassis Verification Number
   section: Service & Workshop Operations
   data_type: Alphanumeric
@@ -420,3 +484,5 @@ fields:
   canonical: vin
   tier: 1
   maps_to: vehicle.vin
+  targets:
+    Chassis No: vehicle.vin

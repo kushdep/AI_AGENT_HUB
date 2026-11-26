@@ -99,6 +99,8 @@ fields:
   canonical: vin
   tier: 1
   maps_to: vehicle.vin
+  targets:
+    VIN: vehicle.vin
 - name: Vehicle Registration Number
   section: Vehicle & Ownership Details
   data_type: Alphanumeric
@@ -110,6 +112,8 @@ fields:
   canonical: registration_number
   tier: 1
   maps_to: vehicle.registration_number
+  targets:
+    Registration Number: vehicle.registration_number
 - name: Model Code / Variant
   section: Vehicle & Ownership Details
   data_type: Text
@@ -121,6 +125,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Model Code: null
 - name: Vehicle Sale Date
   section: Vehicle & Ownership Details
   data_type: Date
@@ -132,6 +138,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Vehicle Sale Date: null
 - name: Buying Number
   section: Vehicle & Ownership Details
   data_type: Alphanumeric
@@ -143,6 +151,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Buying Number: null
 - name: Vehicle RFID / Tag Number
   section: Vehicle & Ownership Details
   data_type: Alphanumeric
@@ -154,6 +164,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Tag Number: null
 - name: Customer Master Record Number
   section: Vehicle & Ownership Details
   data_type: Alphanumeric
@@ -165,6 +177,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Record Number: null
 - name: Repair PDI Customer Number
   section: Vehicle & Ownership Details
   data_type: Alphanumeric
@@ -176,6 +190,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Repair PDI Customer Number: null
 - name: Used Car Flag
   section: Vehicle & Ownership Details
   data_type: Boolean / Flag
@@ -187,6 +203,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Used Car Flag: null
 - name: Biometric Authentication Status
   section: Vehicle & Ownership Details
   data_type: Dropdown / List
@@ -198,6 +216,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Biometric Status: null
 - name: 'Repair Order Number (RO #)'
   section: Service Visits & Repair Orders
   data_type: Alphanumeric
@@ -209,6 +229,8 @@ fields:
   canonical: repair_order_number
   tier: 1
   maps_to: visit.repair_order_number
+  targets:
+    Repair Order Number: visit.repair_order_number
 - name: Repair Order Date
   section: Service Visits & Repair Orders
   data_type: Date
@@ -220,6 +242,8 @@ fields:
   canonical: service_date
   tier: 1
   maps_to: visit.service_date
+  targets:
+    Repair Order Date: visit.service_date
 - name: Repair Order Start Date
   section: Service Visits & Repair Orders
   data_type: Date
@@ -231,6 +255,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Repair Order Start Date: null
 - name: Repair Order Finish Date
   section: Service Visits & Repair Orders
   data_type: Date
@@ -242,6 +268,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Repair Order Finish Date: null
 - name: Close Date
   section: Service Visits & Repair Orders
   data_type: Date
@@ -253,6 +281,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Close Date: null
 - name: Advance Booking Number
   section: Service Visits & Repair Orders
   data_type: Alphanumeric
@@ -264,6 +294,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Booking Number: null
 - name: Service Request Number
   section: Service Visits & Repair Orders
   data_type: Alphanumeric
@@ -275,6 +307,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Service Request Number: null
 - name: Visit Sequence
   section: Service Visits & Repair Orders
   data_type: Integer
@@ -286,6 +320,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Visit Sequence: null
 - name: Visit Type
   section: Service Visits & Repair Orders
   data_type: Dropdown / List
@@ -297,6 +333,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Visit Type: null
 - name: Work Type
   section: Service Visits & Repair Orders
   data_type: Dropdown / List
@@ -308,6 +346,8 @@ fields:
   canonical: null
   tier: null
   maps_to: hint.service_category
+  targets:
+    Work Type: hint.service_category
 - name: Sub Service Type
   section: Service Visits & Repair Orders
   data_type: Text
@@ -319,6 +359,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Sub Service Type: null
 - name: Repair Type
   section: Service Visits & Repair Orders
   data_type: Dropdown / List
@@ -330,6 +372,8 @@ fields:
   canonical: null
   tier: null
   maps_to: hint.service_category
+  targets:
+    Repair Type: hint.service_category
 - name: Incident Type
   section: Service Visits & Repair Orders
   data_type: Dropdown / List
@@ -341,6 +385,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Incident Type: null
 - name: Quick Service Flag
   section: Service Visits & Repair Orders
   data_type: Boolean / Flag
@@ -352,6 +398,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Quick Service Flag: null
 - name: PDI Repair Order Flag & Remarks
   section: Service Visits & Repair Orders
   data_type: Text
@@ -364,6 +412,9 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    PDI Repair Order Flag: null
+    PDI Remarks: null
 - name: Repair Order Status
   section: Workshop Operations & Quality Inspection
   data_type: Dropdown / List
@@ -375,6 +426,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Repair Order Status: null
 - name: Process Status & Date
   section: Workshop Operations & Quality Inspection
   data_type: Text
@@ -387,6 +440,9 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Process Status: null
+    Process Date: null
 - name: Final Status
   section: Workshop Operations & Quality Inspection
   data_type: Dropdown / List
@@ -398,6 +454,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Final Status: null
 - name: Final Inspection Status
   section: Workshop Operations & Quality Inspection
   data_type: Dropdown / List
@@ -409,6 +467,8 @@ fields:
   canonical: qc_status
   tier: 3
   maps_to: null
+  targets:
+    Final Inspection Status: null
 - name: Final Inspection Start / End Time
   section: Workshop Operations & Quality Inspection
   data_type: Text
@@ -421,6 +481,9 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Final Inspection Start Time: null
+    End Time: null
 - name: Finalization Date
   section: Workshop Operations & Quality Inspection
   data_type: Date
@@ -432,6 +495,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Finalization Date: null
 - name: Revisit Status & Reopen Count
   section: Workshop Operations & Quality Inspection
   data_type: Text
@@ -444,6 +509,9 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Revisit Status: null
+    Reopen Count: null
 - name: Revision Reason Code & Reopen Reason
   section: Workshop Operations & Quality Inspection
   data_type: Text
@@ -456,6 +524,9 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Revision Reason Code: null
+    Reopen Reason: null
 - name: Delay Reason Code & Date
   section: Workshop Operations & Quality Inspection
   data_type: Text
@@ -468,6 +539,9 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Delay Reason Code: null
+    Delay Reason Date: null
 - name: Workshop Delay Remarks
   section: Workshop Operations & Quality Inspection
   data_type: Text
@@ -479,6 +553,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Delay Remarks: null
 - name: Vehicle Wash Status & Remarks
   section: Workshop Operations & Quality Inspection
   data_type: Text
@@ -491,6 +567,9 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Wash Status: null
+    Wash Remarks: null
 - name: Direct Service Support (DSS) Flag
   section: Workshop Operations & Quality Inspection
   data_type: Boolean / Flag
@@ -502,6 +581,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    DSS Flag (Yes/No): null
 - name: No Job Flag
   section: Workshop Operations & Quality Inspection
   data_type: Boolean / Flag
@@ -513,6 +594,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    No Job Flag: null
 - name: Panel Repair & Replacement Count
   section: Workshop Operations & Quality Inspection
   data_type: Integer
@@ -525,6 +608,9 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Total Panel Count: null
+    Replace Panel Count: null
 - name: Current Service Mileage
   section: Parts, Financials & Warranty Governance
   data_type: Integer
@@ -536,6 +622,8 @@ fields:
   canonical: odometer_reading
   tier: 1
   maps_to: visit.odometer_reading
+  targets:
+    Mileage: visit.odometer_reading
 - name: Previous & Exit Mileage
   section: Parts, Financials & Warranty Governance
   data_type: Text
@@ -548,6 +636,9 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Previous Mileage: null
+    Exit Mileage: null
 - name: Mileage Verification Status
   section: Parts, Financials & Warranty Governance
   data_type: Dropdown / List
@@ -559,6 +650,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Mileage Verification Status: null
 - name: Estimated Repair Amount
   section: Parts, Financials & Warranty Governance
   data_type: Decimal / Currency
@@ -570,6 +663,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Estimated Amount: null
 - name: Estimate Number & Permission Flag
   section: Parts, Financials & Warranty Governance
   data_type: Text
@@ -582,6 +677,9 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Estimate Number: null
+    Estimate Permission Flag: null
 - name: Estimate Revisit Flag & Increase Reason
   section: Parts, Financials & Warranty Governance
   data_type: Text
@@ -594,6 +692,9 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Estimate Revisit Flag: null
+    Estimate Increase Reason: null
 - name: Spare Parts Amount & Details
   section: Parts, Financials & Warranty Governance
   data_type: Decimal / Currency
@@ -606,6 +707,9 @@ fields:
   canonical: total_parts_amount
   tier: 1
   maps_to: visit.total_parts_amount
+  targets:
+    Parts Amount: visit.total_parts_amount
+    5. Parts Details: null
 - name: Labour Amount & Status Flag
   section: Parts, Financials & Warranty Governance
   data_type: Decimal / Currency
@@ -618,6 +722,9 @@ fields:
   canonical: total_labor_amount
   tier: 1
   maps_to: visit.total_labor_amount
+  targets:
+    Labour Amount: visit.total_labor_amount
+    Labour Status Flag: null
 - name: Other Incidentals Amount
   section: Parts, Financials & Warranty Governance
   data_type: Decimal / Currency
@@ -629,6 +736,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Other Amount: null
 - name: Total Billed Repair Amount
   section: Parts, Financials & Warranty Governance
   data_type: Decimal / Currency
@@ -640,6 +749,8 @@ fields:
   canonical: total_invoice_amount
   tier: 1
   maps_to: visit.total_invoice_amount
+  targets:
+    Total Amount: visit.total_invoice_amount
 - name: Extended Warranty Purchased Status (Ewpurchased)
   section: Parts, Financials & Warranty Governance
   data_type: Dropdown / List
@@ -651,6 +762,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Ewpurchased: null
 - name: Extended Warranty Non-Purchase Reason (Ewelignotpurch)
   section: Parts, Financials & Warranty Governance
   data_type: Text
@@ -662,3 +775,5 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Ewelignotpurch: null

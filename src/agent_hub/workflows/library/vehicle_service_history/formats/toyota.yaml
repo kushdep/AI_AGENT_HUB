@@ -50,6 +50,8 @@ fields:
   canonical: vin
   tier: 1
   maps_to: vehicle.vin
+  targets:
+    VIN: vehicle.vin
 - name: Customer Name
   section: Vehicle & Ownership Details
   data_type: Text
@@ -61,6 +63,8 @@ fields:
   canonical: customer_name
   tier: 2
   maps_to: vehicle.customer_name
+  targets:
+    Customer name: vehicle.customer_name
 - name: Dealer Code / Branch Code
   section: Vehicle & Ownership Details
   data_type: Alphanumeric
@@ -72,6 +76,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Delear code/ Branch code: null
 - name: Dealer Name
   section: Vehicle & Ownership Details
   data_type: Text
@@ -83,6 +89,8 @@ fields:
   canonical: dealer_name
   tier: 1
   maps_to: visit.dealer_name
+  targets:
+    Dealer Name: visit.dealer_name
 - name: Job Order Number
   section: Service Records
   data_type: Alphanumeric
@@ -94,6 +102,8 @@ fields:
   canonical: repair_order_number
   tier: 1
   maps_to: visit.repair_order_number
+  targets:
+    Job Order No.: visit.repair_order_number
 - name: Job Order Date
   section: Service Records
   data_type: Date
@@ -105,6 +115,8 @@ fields:
   canonical: service_date
   tier: 1
   maps_to: visit.service_date
+  targets:
+    Job order date: visit.service_date
 - name: Mileage In
   section: Service Records
   data_type: Numeric (km)
@@ -116,6 +128,8 @@ fields:
   canonical: odometer_reading
   tier: 1
   maps_to: visit.odometer_reading
+  targets:
+    Mileage in: visit.odometer_reading
 - name: Service Supervisor
   section: Service Records
   data_type: Text
@@ -127,6 +141,8 @@ fields:
   canonical: service_advisor
   tier: 3
   maps_to: visit.service_advisor
+  targets:
+    Service Supervisor: visit.service_advisor
 - name: Remarks for Next Service
   section: Service Records
   data_type: Text
@@ -138,6 +154,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Remarks for next service: null
 - name: Customer Request
   section: Work Job & Technical Specifications
   data_type: Text
@@ -149,6 +167,8 @@ fields:
   canonical: customer_complaint
   tier: 2
   maps_to: visit.customer_complaint
+  targets:
+    Customer request: visit.customer_complaint
 - name: Operation / Labor Code
   section: Work Job & Technical Specifications
   data_type: Alphanumeric
@@ -160,6 +180,8 @@ fields:
   canonical: operation_code
   tier: 2
   maps_to: line.operation_code
+  targets:
+    Operation / labor code: line.operation_code
 - name: Description of Labor
   section: Work Job & Technical Specifications
   data_type: Text
@@ -171,6 +193,8 @@ fields:
   canonical: operation_description
   tier: 1
   maps_to: line.operation_description
+  targets:
+    Description of Labor: line.operation_description
 - name: Part Number
   section: Work Job & Technical Specifications
   data_type: Alphanumeric
@@ -182,6 +206,8 @@ fields:
   canonical: part_number
   tier: 1
   maps_to: line.part_number
+  targets:
+    Part number: line.part_number
 - name: Part Issue Quantity
   section: Work Job & Technical Specifications
   data_type: Numeric / Decimal
@@ -193,6 +219,8 @@ fields:
   canonical: part_quantity
   tier: 1
   maps_to: line.part_quantity
+  targets:
+    Part issue quantity: line.part_quantity
 - name: Invoice Number
   section: Billing & Financial Metrics
   data_type: Alphanumeric
@@ -204,6 +232,8 @@ fields:
   canonical: invoice_number
   tier: 1
   maps_to: visit.invoice_number
+  targets:
+    Invoice no.: visit.invoice_number
 - name: Invoice Date
   section: Billing & Financial Metrics
   data_type: Date
@@ -215,6 +245,8 @@ fields:
   canonical: delivery_date
   tier: 2
   maps_to: visit.delivery_date
+  targets:
+    Invoice Date: visit.delivery_date
 - name: Job Nature / Bill Category
   section: Billing & Financial Metrics
   data_type: Dropdown / List
@@ -225,6 +257,7 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets: {}
 - name: Total Invoice Amount
   section: Billing & Financial Metrics
   data_type: Currency
@@ -235,6 +268,7 @@ fields:
   canonical: total_invoice_amount
   tier: 1
   maps_to: null
+  targets: {}
 - name: File Type / Format
   section: Billing & Financial Metrics
   data_type: Document / System
@@ -245,3 +279,4 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets: {}

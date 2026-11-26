@@ -71,6 +71,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Name: null
 - name: Customer Postal Address
   section: Customer & Vehicle Information
   data_type: Text
@@ -82,6 +84,8 @@ fields:
   canonical: null
   tier: null
   maps_to: ignore.contact
+  targets:
+    Address: ignore.contact
 - name: Customer City / State
   section: Customer & Vehicle Information
   data_type: Text
@@ -93,6 +97,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    City: null
 - name: Primary Contact Telephone
   section: Customer & Vehicle Information
   data_type: Text / Phone
@@ -104,6 +110,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Main Phone Number: null
 - name: Facsimile (Fax) Number
   section: Customer & Vehicle Information
   data_type: Text / Phone
@@ -115,6 +123,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Fax No.: null
 - name: Customer Email Address
   section: Customer & Vehicle Information
   data_type: Text / Email
@@ -126,6 +136,8 @@ fields:
   canonical: null
   tier: null
   maps_to: ignore.contact
+  targets:
+    Email: ignore.contact
 - name: Vehicle Registration Number
   section: Customer & Vehicle Information
   data_type: Alphanumeric
@@ -137,6 +149,8 @@ fields:
   canonical: registration_number
   tier: 1
   maps_to: vehicle.registration_number
+  targets:
+    Vehicle Registration Number: vehicle.registration_number
 - name: Vehicle Chassis Number (VIN)
   section: Customer & Vehicle Information
   data_type: Alphanumeric
@@ -148,6 +162,8 @@ fields:
   canonical: vin
   tier: 1
   maps_to: vehicle.vin
+  targets:
+    Chassis Number: vehicle.vin
 - name: Engine Serial Number
   section: Customer & Vehicle Information
   data_type: Alphanumeric
@@ -159,6 +175,8 @@ fields:
   canonical: engine_number
   tier: 2
   maps_to: vehicle.engine_number
+  targets:
+    Engine Number: vehicle.engine_number
 - name: Mercedes-Benz Vehicle Class
   section: Customer & Vehicle Information
   data_type: Text
@@ -170,6 +188,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Class: null
 - name: Model Nomenclature & Trim
   section: Customer & Vehicle Information
   data_type: Text
@@ -181,6 +201,8 @@ fields:
   canonical: model
   tier: 1
   maps_to: vehicle.model
+  targets:
+    Model: vehicle.model
 - name: Official Date of Registration
   section: Customer & Vehicle Information
   data_type: Date
@@ -192,6 +214,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Date of Registration: null
 - name: Workshop Visit Number
   section: Service Visits & Work Orders
   data_type: Integer
@@ -203,6 +227,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Visit No.: null
 - name: 'Service Request Number (SR #)'
   section: Service Visits & Work Orders
   data_type: Alphanumeric
@@ -214,6 +240,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    'SR #': null
 - name: Current Odometer Mileage
   section: Service Visits & Work Orders
   data_type: Integer
@@ -225,6 +253,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Current Mileage: null
 - name: Cumulative Number of Visits
   section: Service Visits & Work Orders
   data_type: Integer
@@ -236,6 +266,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    No of visits: null
 - name: Servicing Dealership Name
   section: Service Visits & Work Orders
   data_type: Text
@@ -247,6 +279,8 @@ fields:
   canonical: dealer_name
   tier: 1
   maps_to: visit.dealer_name
+  targets:
+    Servicing Dealer: visit.dealer_name
 - name: Dealership Workshop Division
   section: Service Visits & Work Orders
   data_type: Text
@@ -258,6 +292,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Dealer Division: null
 - name: 'Work Order Number (Order #)'
   section: Service Visits & Work Orders
   data_type: Alphanumeric
@@ -269,6 +305,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    'Order #': null
 - name: Work Order Type (WO Type)
   section: Service Visits & Work Orders
   data_type: Dropdown / List
@@ -280,6 +318,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    WorkOrder Type / WO Type: null
 - name: Work Order Date
   section: Service Visits & Work Orders
   data_type: Date
@@ -291,6 +331,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    WorkOrder Date: null
 - name: Workshop Turnaround Days
   section: Service Visits & Work Orders
   data_type: Integer
@@ -302,6 +344,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    No. of Days in Workshop: null
 - name: Part Line Item Index (Sr. No.)
   section: Parts Operations & Billing
   data_type: Integer
@@ -313,6 +357,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Sr. No.: null
 - name: Mercedes-Benz Genuine Part Number
   section: Parts Operations & Billing
   data_type: Alphanumeric
@@ -324,6 +370,8 @@ fields:
   canonical: part_number
   tier: 1
   maps_to: line.part_number
+  targets:
+    Part No.: line.part_number
 - name: Part Catalog Description
   section: Parts Operations & Billing
   data_type: Text
@@ -335,6 +383,8 @@ fields:
   canonical: part_description
   tier: 1
   maps_to: line.part_description
+  targets:
+    Part Description: line.part_description
 - name: Billed Part Line Amount
   section: Parts Operations & Billing
   data_type: Decimal / Currency
@@ -346,6 +396,8 @@ fields:
   canonical: total_invoice_amount
   tier: 1
   maps_to: visit.total_invoice_amount
+  targets:
+    Amount: visit.total_invoice_amount
 - name: Billed Parts Subtotal Amount
   section: Parts Operations & Billing
   data_type: Decimal / Currency
@@ -357,6 +409,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Parts Total Amount: null
 - name: Labor Line Item Index (Sr. No.)
   section: Labor, Sublet & Workshop Billing
   data_type: Integer
@@ -368,6 +422,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Sr. No.: null
 - name: Customer Stated Concern
   section: Labor, Sublet & Workshop Billing
   data_type: Text
@@ -379,6 +435,8 @@ fields:
   canonical: customer_complaint
   tier: 2
   maps_to: visit.customer_complaint
+  targets:
+    Customer Concern: visit.customer_complaint
 - name: Standard Labor Operation Description
   section: Labor, Sublet & Workshop Billing
   data_type: Text
@@ -390,6 +448,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Standart Text: null
 - name: Technician Diagnostic Remarks
   section: Labor, Sublet & Workshop Billing
   data_type: Text
@@ -401,6 +461,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Diagnosis Remarks: null
 - name: Billed Labor Line Amount
   section: Labor, Sublet & Workshop Billing
   data_type: Decimal / Currency
@@ -412,6 +474,8 @@ fields:
   canonical: total_invoice_amount
   tier: 1
   maps_to: visit.total_invoice_amount
+  targets:
+    Amount: visit.total_invoice_amount
 - name: Labor Completion Status (Unfinished)
   section: Labor, Sublet & Workshop Billing
   data_type: Dropdown / List
@@ -423,6 +487,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Unfinished: null
 - name: Billed Labor Subtotal Amount
   section: Labor, Sublet & Workshop Billing
   data_type: Decimal / Currency
@@ -434,6 +500,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Labour Total Amount: null
 - name: Sublet Line Item Index (Sr. No.)
   section: Labor, Sublet & Workshop Billing
   data_type: Integer
@@ -445,6 +513,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Sr. No.: null
 - name: Sublet Service Operation Code
   section: Labor, Sublet & Workshop Billing
   data_type: Alphanumeric
@@ -456,6 +526,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Sublet Code: null
 - name: Sublet Standard Service Description
   section: Labor, Sublet & Workshop Billing
   data_type: Text
@@ -467,6 +539,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Standard Text: null
 - name: Sublet Diagnostic & Execution Remarks
   section: Labor, Sublet & Workshop Billing
   data_type: Text
@@ -478,6 +552,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Diagnosis Remarks: null
 - name: Billed Sublet Line Amount
   section: Labor, Sublet & Workshop Billing
   data_type: Decimal / Currency
@@ -489,6 +565,8 @@ fields:
   canonical: total_invoice_amount
   tier: 1
   maps_to: visit.total_invoice_amount
+  targets:
+    Amount: visit.total_invoice_amount
 - name: Sublet Completion Status (Unfinished)
   section: Labor, Sublet & Workshop Billing
   data_type: Dropdown / List
@@ -500,6 +578,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Unfinished: null
 - name: Billed Sublet Subtotal Amount
   section: Labor, Sublet & Workshop Billing
   data_type: Decimal / Currency
@@ -511,6 +591,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Sublet Total Amount: null
 - name: Total Repair Order Settlement Amount
   section: Labor, Sublet & Workshop Billing
   data_type: Decimal / Currency
@@ -522,3 +604,5 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Total Amount (Parts + Labour + Sublet): null

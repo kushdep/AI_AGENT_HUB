@@ -99,3 +99,65 @@ def test_read_sheets_records_the_format_per_sheet() -> None:
     ]
     assert reading.formats[1]["score"] < MATCH_THRESHOLD
     assert reading.visits == 3  # an unknown format is still read with the general column list
+
+
+def test_t5_targets_give_each_raw_name_its_own_field() -> None:
+    from agent_hub.workflows.library.vehicle_service_history.columns import role_of
+
+    audi = next(p for p in load_profiles() if p.id == "audi_dms_v1")
+    dealer = next(f for f in audi.fields if "Service Dealer" in f.raw_names)
+    # One field groups the dealer's name and code; each raw name keeps its own target.
+    assert dealer.maps_to == "visit.dealer_name"
+    assert dealer.targets == {
+        "Service Dealer Name": "visit.dealer_name",
+        "Service Dealer": "visit.dealer_code",
+    }
+    assert audi.column_map["service dealer"] == ("visit", "dealer_code")
+    assert "mileage out" not in audi.column_map  # not inherited from the "Mileage In" field
+    # Shipped targets are each raw name's columns.py target (TARGET_OVERRIDES is empty).
+    for profile in load_profiles():
+        for f in profile.fields:
+            for raw, target in f.targets.items():
+                found = role_of(raw)
+                assert target == (f"{found[0]}.{found[1]}" if found else None), (profile.id, raw)
+
+
+def test_t5_reads_profile_first() -> None:
+    header = ["RO No", "Service Date", "Reg No", "Amount", "Odo Kms"]
+    rows = [header, ["R1", "01/01/2024", "KA01AB1234", "900", "5000"]]
+    plain = read_sheets([{"name": "Sheet1", "rows": rows}], [])
+    assert plain.mapped["Amount"] == "total_invoice_amount" and "Odo Kms" not in plain.mapped
+    # A brand whose "Amount" is the parts total and whose "Odo Kms" is the odometer: the profile wins.
+    brand = FormatProfile.model_validate(
+        {
+            "id": "acme_dms_v1",
+            "brand": "Acme",
+            "signature": header,
+            "fields": [
+                {"name": "Parts", "raw_names": ["Amount"], "targets": {"Amount": "visit.total_parts_amount"}},
+                {"name": "Km", "raw_names": ["Odo Kms"], "maps_to": "visit.odometer_reading"},
+            ],
+        }
+    )
+    reading = read_sheets([{"name": "Sheet1", "rows": rows}], [brand])
+    assert reading.formats[0]["profile"] == "acme_dms_v1"
+    assert (
+        reading.mapped["Amount"] == "total_parts_amount" and reading.mapped["Odo Kms"] == "odometer_reading"
+    )
+    assert reading.mapped["RO No"] == "repair_order_number"  # not in the profile: columns.py
+
+
+def test_t5_targets_are_checked() -> None:
+    field = {"name": "Km", "raw_names": ["Odo Kms"]}
+    with pytest.raises(ValidationError, match=r"not a columns\.py target"):
+        FormatProfile.model_validate(
+            {"id": "x", "brand": "X", "signature": ["a"], "fields": [{**field, "targets": {"Odo Kms": "km"}}]}
+        )
+    with pytest.raises(ValidationError, match="not in raw_names"):
+        FormatProfile.model_validate(
+            {"id": "x", "brand": "X", "signature": ["a"], "fields": [{**field, "targets": {"Kms": None}}]}
+        )
+    with pytest.raises(ValidationError, match=r"not a columns\.py target"):
+        FormatProfile.model_validate(
+            {"id": "x", "brand": "X", "signature": ["a"], "fields": [{**field, "maps_to": "visit.km"}]}
+        )

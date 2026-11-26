@@ -294,3 +294,44 @@ async def test_vehicle_service_history_workflow_end_to_end() -> None:
     assert output["extras"]["Sold Dealer Name"]["value"] == "EXAMPLE MOTORS"
     codes = {(r["code"], r["path"]) for r in output["review"]}
     assert ("TABLE_READ", "documents[1]") in codes and ("PAGES_RE_READ", "documents[2]") in codes
+
+
+class MappingTools(Tools):
+    """The DMS export comes back with one T4 request; apply_column_maps adds a note to it."""
+
+    async def invoke(
+        self, subject: PolicySubject, name: str, request: InvokeRequest, **kw: Any
+    ) -> ToolCallResult:
+        if name == "vehicle.apply_column_maps":
+            self.calls.append((name, request.args))
+            tables = [
+                {**t, "notes": [*t.get("notes", []), "mapped by a model"], "column_maps": []}
+                for t in request.args["tables"]
+            ]
+            return ToolCallResult(tool_call_id="tcl_maps", status="succeeded", result={"tables": tables})
+        result = await super().invoke(subject, name, request, **kw)
+        if name == "vehicle.read_table" and request.args["file_id"] == "fil_dms":
+            assert isinstance(result.result, dict)
+            result.result["column_maps"] = [
+                {"file_id": "fil_dms", "sheet": "Sheet1", "text_file_id": "fil_cols", "columns": ["Odo Kms"]}
+            ]
+        return result
+
+
+async def test_unknown_format_sheets_go_through_the_column_mapping_steps() -> None:
+    workflows = load_workflows(ROOT / "config/workflows")
+    tools, model = MappingTools(), Model()
+    Files.content["fil_cols"] = b'Columns to map (header: sample values):\n- "Odo Kms": 5000\n'
+    runner = WorkflowRunner(workflows, tools=tools, audit=NullAudit(), llm=model, files=Files())
+    documents = [{"file_id": "fil_dms", "name": "dms.xlsx", "kind": "xlsx"}]
+    result = await runner.invoke(
+        principal(), "vehicle-service-history", {"documents": documents}, idempotency_key=None
+    )
+    assert result.status == "succeeded", result.view()
+    columns = next(r for r in model.requests if "Map the unknown columns" in r.prompt)
+    assert '"Odo Kms": 5000' in columns.prompt
+    maps = dict(tools.calls)["vehicle.apply_column_maps"]
+    assert maps["requests"][0]["sheet"] == "Sheet1" and len(maps["answers"]) == 1
+    # Later steps use the re-read tables.
+    assert "mapped by a model" in dict(tools.calls)["vehicle.plan_classification"]["tables"][0]["notes"]
+    assert "mapped by a model" in dict(tools.calls)["vehicle.assemble_history"]["tables"][0]["notes"]

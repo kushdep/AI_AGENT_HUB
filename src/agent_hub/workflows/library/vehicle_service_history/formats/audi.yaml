@@ -51,6 +51,8 @@ fields:
   canonical: vin
   tier: 1
   maps_to: vehicle.vin
+  targets:
+    VIN: vehicle.vin
 - name: Corporate VIN
   section: Vehicle & Ownership Details
   data_type: Alphanumeric
@@ -62,6 +64,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Corporate VIN: null
 - name: Vehicle Registration Number (Reg. No.)
   section: Vehicle & Ownership Details
   data_type: Alphanumeric
@@ -73,6 +77,8 @@ fields:
   canonical: registration_number
   tier: 1
   maps_to: vehicle.registration_number
+  targets:
+    Reg. No.: vehicle.registration_number
 - name: Original Delivery Date (Nadcon)
   section: Vehicle & Ownership Details
   data_type: Date
@@ -84,6 +90,8 @@ fields:
   canonical: null
   tier: null
   maps_to: vehicle.original_delivery_date
+  targets:
+    Delivery Date (Nadcon): vehicle.original_delivery_date
 - name: Model Code / Series
   section: Vehicle & Ownership Details
   data_type: Text
@@ -95,6 +103,8 @@ fields:
   canonical: model
   tier: 1
   maps_to: vehicle.model
+  targets:
+    Model: vehicle.model
 - name: Model Description & Trim Variant
   section: Vehicle & Ownership Details
   data_type: Text
@@ -106,6 +116,8 @@ fields:
   canonical: variant
   tier: 2
   maps_to: vehicle.variant
+  targets:
+    Model Description: vehicle.variant
 - name: Customer Legal Name
   section: Vehicle & Ownership Details
   data_type: Text
@@ -117,6 +129,8 @@ fields:
   canonical: customer_name
   tier: 2
   maps_to: vehicle.customer_name
+  targets:
+    Customer Name: vehicle.customer_name
 - name: Customer Email Address
   section: Vehicle & Ownership Details
   data_type: Text
@@ -128,6 +142,8 @@ fields:
   canonical: null
   tier: null
   maps_to: ignore.contact
+  targets:
+    E-Mail id: ignore.contact
 - name: Sold Dealership Name & Code
   section: Vehicle & Ownership Details
   data_type: Text
@@ -140,6 +156,9 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Sold Dealer Name: null
+    Sold Dealer code: null
 - name: Servicing Dealership Name & Code
   section: Vehicle & Ownership Details
   data_type: Text
@@ -152,6 +171,9 @@ fields:
   canonical: dealer_name
   tier: 1
   maps_to: visit.dealer_name
+  targets:
+    Service Dealer Name: visit.dealer_name
+    Service Dealer: visit.dealer_code
 - name: 'Repair Order Number (RO #)'
   section: Service Visits & Repair Orders
   data_type: Alphanumeric
@@ -163,6 +185,8 @@ fields:
   canonical: repair_order_number
   tier: 1
   maps_to: visit.repair_order_number
+  targets:
+    RO No: visit.repair_order_number
 - name: Repair Order Status
   section: Service Visits & Repair Orders
   data_type: Dropdown / List
@@ -174,6 +198,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    RO Status: null
 - name: Repair Order Type (RO Type)
   section: Service Visits & Repair Orders
   data_type: Dropdown / List
@@ -185,6 +211,8 @@ fields:
   canonical: null
   tier: null
   maps_to: hint.service_category
+  targets:
+    RO Type: hint.service_category
 - name: Reason for Archiving
   section: Service Visits & Repair Orders
   data_type: Integer
@@ -196,6 +224,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Reason for Archiving: null
 - name: Repair Order Creation Date
   section: Service Visits & Repair Orders
   data_type: Date
@@ -207,6 +237,8 @@ fields:
   canonical: service_date
   tier: 1
   maps_to: visit.service_date
+  targets:
+    RO Creation Date: visit.service_date
 - name: Repair Order Posting Date
   section: Service Visits & Repair Orders
   data_type: Date
@@ -218,6 +250,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    RO Posting Date: null
 - name: Repair Order Closed Date
   section: Service Visits & Repair Orders
   data_type: Date
@@ -229,6 +263,8 @@ fields:
   canonical: delivery_date
   tier: 2
   maps_to: visit.delivery_date
+  targets:
+    RO Closed Date: visit.delivery_date
 - name: Turnaround Duration (No Of Days)
   section: Service Visits & Repair Orders
   data_type: Integer
@@ -240,6 +276,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    No Of Days: null
 - name: Next Service Due Date
   section: Service Visits & Repair Orders
   data_type: Date
@@ -251,6 +289,8 @@ fields:
   canonical: next_service_due_date
   tier: 1
   maps_to: visit.next_service_due_date
+  targets:
+    Next Service Due Date: visit.next_service_due_date
 - name: Invoice Footer Text & Advisory Remarks
   section: Service Visits & Repair Orders
   data_type: Text
@@ -262,6 +302,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Invoice Footer Text: null
 - name: Service Advisor (SA)
   section: Workshop, Labor & Technical Operations
   data_type: Text
@@ -273,6 +315,8 @@ fields:
   canonical: service_advisor
   tier: 3
   maps_to: visit.service_advisor
+  targets:
+    SA: visit.service_advisor
 - name: Customer Voice / Reported Concerns
   section: Workshop, Labor & Technical Operations
   data_type: Text
@@ -284,6 +328,8 @@ fields:
   canonical: customer_complaint
   tier: 2
   maps_to: visit.customer_complaint
+  targets:
+    Customer Voice: visit.customer_complaint
 - name: Mileage In & Mileage Out (Odometer)
   section: Workshop, Labor & Technical Operations
   data_type: Text
@@ -296,6 +342,9 @@ fields:
   canonical: odometer_reading
   tier: 1
   maps_to: visit.odometer_reading
+  targets:
+    Mileage In: visit.odometer_reading
+    Mileage Out: null
 - name: Same Day Delivery Flag
   section: Workshop, Labor & Technical Operations
   data_type: Dropdown / List
@@ -307,6 +356,8 @@ fields:
   canonical: null
   tier: null
   maps_to: null
+  targets:
+    Same Day Delivery: null
 - name: Labor Operation Description
   section: Workshop, Labor & Technical Operations
   data_type: Text
@@ -318,6 +369,8 @@ fields:
   canonical: operation_description
   tier: 1
   maps_to: line.operation_description
+  targets:
+    Labor Description: line.operation_description
 - name: Labor Operation Code
   section: Workshop, Labor & Technical Operations
   data_type: Text
@@ -329,6 +382,8 @@ fields:
   canonical: operation_code
   tier: 2
   maps_to: line.operation_code
+  targets:
+    Labor Code: line.operation_code
 - name: Spare Part Description
   section: Workshop, Labor & Technical Operations
   data_type: Text
@@ -340,6 +395,8 @@ fields:
   canonical: part_description
   tier: 1
   maps_to: line.part_description
+  targets:
+    Part Description: line.part_description
 - name: Spare Part Number (Part No)
   section: Workshop, Labor & Technical Operations
   data_type: Text
@@ -351,6 +408,8 @@ fields:
   canonical: part_number
   tier: 1
   maps_to: line.part_number
+  targets:
+    Part No: line.part_number
 - name: Labor Charges Amount
   section: Billing, Taxation & Warranty Governance
   data_type: Decimal / Currency
@@ -362,6 +421,8 @@ fields:
   canonical: total_labor_amount
   tier: 1
   maps_to: visit.total_labor_amount
+  targets:
+    Labor Amount: visit.total_labor_amount
 - name: Spare Parts / Item Amount
   section: Billing, Taxation & Warranty Governance
   data_type: Decimal / Currency
@@ -373,6 +434,8 @@ fields:
   canonical: total_parts_amount
   tier: 1
   maps_to: visit.total_parts_amount
+  targets:
+    Item Amount: visit.total_parts_amount
 - name: Total Repair Amount (Pre-Tax Subtotal)
   section: Billing, Taxation & Warranty Governance
   data_type: Decimal / Currency
@@ -384,6 +447,8 @@ fields:
   canonical: total_invoice_amount
   tier: 1
   maps_to: visit.total_invoice_amount
+  targets:
+    Amount: visit.total_invoice_amount
 - name: Value Added Tax (VAT Amount)
   section: Billing, Taxation & Warranty Governance
   data_type: Decimal / Currency
@@ -395,6 +460,8 @@ fields:
   canonical: tax_amount
   tier: 2
   maps_to: tax.vat
+  targets:
+    VAT: tax.vat
 - name: Service Tax Amount
   section: Billing, Taxation & Warranty Governance
   data_type: Decimal / Currency
@@ -406,6 +473,8 @@ fields:
   canonical: null
   tier: null
   maps_to: tax.service_tax
+  targets:
+    Service Tax: tax.service_tax
 - name: Warranty Items Flag & Count
   section: Billing, Taxation & Warranty Governance
   data_type: Integer
@@ -417,6 +486,8 @@ fields:
   canonical: null
   tier: null
   maps_to: hint.warranty_parts_amount
+  targets:
+    Warranty Items: hint.warranty_parts_amount
 - name: Warranty Labor Flag & Count
   section: Billing, Taxation & Warranty Governance
   data_type: Integer
@@ -428,6 +499,8 @@ fields:
   canonical: null
   tier: null
   maps_to: hint.warranty_labor_amount
+  targets:
+    Warranty Labor: hint.warranty_labor_amount
 - name: Central GST Amount (CGST)
   section: Billing, Taxation & Warranty Governance
   data_type: Decimal / Currency
@@ -439,6 +512,8 @@ fields:
   canonical: null
   tier: null
   maps_to: tax.cgst
+  targets:
+    CGST: tax.cgst
 - name: Integrated GST Amount (IGST)
   section: Billing, Taxation & Warranty Governance
   data_type: Decimal / Currency
@@ -450,6 +525,8 @@ fields:
   canonical: null
   tier: null
   maps_to: tax.igst
+  targets:
+    IGST: tax.igst
 - name: State GST Amount (SGST)
   section: Billing, Taxation & Warranty Governance
   data_type: Decimal / Currency
@@ -461,6 +538,8 @@ fields:
   canonical: null
   tier: null
   maps_to: tax.sgst
+  targets:
+    SGST: tax.sgst
 - name: Union Territory GST Amount (UTGST)
   section: Billing, Taxation & Warranty Governance
   data_type: Decimal / Currency
@@ -472,6 +551,8 @@ fields:
   canonical: null
   tier: null
   maps_to: tax.utgst
+  targets:
+    UTGST: tax.utgst
 - name: Total GST Settlement Amount
   section: Billing, Taxation & Warranty Governance
   data_type: Decimal / Currency
@@ -483,3 +564,5 @@ fields:
   canonical: null
   tier: null
   maps_to: tax.gst_total
+  targets:
+    GST Total: tax.gst_total

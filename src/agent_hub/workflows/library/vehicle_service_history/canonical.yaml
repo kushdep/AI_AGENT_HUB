@@ -1,0 +1,720 @@
+# Canonical fields shared by every format profile: built by scripts/build_format_profile.py
+# --canonical from the service-history data dictionary. Rebuild instead of editing by hand.
+title: MASTER SERVICE HISTORY DATA DICTIONARY & REPORT SPECIFICATION
+description: Canonical aftersales data architecture, field types, validation rules & report generation logic across
+  20 global OEMs. Standard Data Model for Service History Report PDF Generation & Cross-Brand Interoperability
+source: 'Service History data_Organized.xlsx: "Parameters - Data Dictionry" (fields) and "OEM Data Intelligence
+  Report" sections 1-2 (categories, universal presence)'
+tiers:
+  1: Core Essential
+  2: Diagnostic/Work Detail
+  3: Value-Add Innovation
+categories:
+- name: Vehicle Identification & Lineage
+  entity: Vehicle Master Entity
+  oem_sections: Vehicle & Ownership, Vehicle Identification, Customer & Vehicle, Product Lineage, Dealership & Customer
+  scope: 'Immutable asset records: VIN (17-char ISO), registration #, engine/transmission codes, model, trim, paint,
+    production/delivery dates'
+  presence: 1.0
+  breadth: 100% (20/20 OEMs) — Volkswagen, BMW, Audi, Benz, Skoda, Honda, Volvo, Ford, etc.
+- name: Service Lifecycle & R/O Operations
+  entity: Service Order Lifecycle Entity
+  oem_sections: Service Records, Visits & Work Orders, Service Visits & R/O, Service & Job Cards, Service Records
+    & R/O
+  scope: 'Operational visit intake: Repair Order / Job Card #, check-in / check-out timestamps, workshop TAT, mileage/odometer
+    in/out, service advisor'
+  presence: 1.0
+  breadth: 100% (20/20 OEMs) — Universal cross-brand reception & workshop turnaround tracking
+- name: Technical Workshop & Labour Execution
+  entity: Workshop Labour Operation Entity
+  oem_sections: Work Job & Technical Specifications, Workshop Operations, Work & Technical, Labour Description,
+    Service & Repair
+  scope: 'Diagnostic & repair execution: customer voice concern transcripts, flat-rate labor ops, standard operation
+    codes, technician IDs, labor hours'
+  presence: 1.0
+  breadth: 100% (20/20 OEMs) — Core shop-floor execution across mechanical, electrical & maintenance
+- name: Parts Catalog & Replacement Materials
+  entity: Parts Consumption Entity
+  oem_sections: Parts Specifications, Technical & Parts, Parts Operations, Parts & Pricing, Parts Labor & Claims
+  scope: 'Material consumption: genuine OEM part numbers, descriptions, superseded part tracking, bill of materials
+    (BOM), unit rates, quantities'
+  presence: 0.95
+  breadth: 95% (19/20 OEMs) — Ford, Mahindra, BYD, Benz, Volvo, Maruti, Hyundai, Honda, Audi, etc.
+- name: Invoicing, Billing & Settlement
+  entity: Invoice Financial Settlement Entity
+  oem_sections: Billing & Financial Metrics, Labour & Billing, Billing & Metrics, Billing & Governance, Labor Sublet
+    & Billing
+  scope: 'Fiscal settlement: invoice #, labor charges, part totals, commercial discounts, statutory taxes (GST/VAT),
+    net total bill, bill-to entity split'
+  presence: 0.95
+  breadth: 95% (19/20 OEMs) — Universal fiscal ledger (customer vs warranty vs insurance settlement)
+- name: Warranty, Service Contracts & Recalls
+  entity: Warranty And Recall Claim Entity
+  oem_sections: Warranty Item / Labor Status, Campaigns & Warranty, Warranty & Contracts, Billing & Warranty, Warranty
+    & Vehicle Status
+  scope: 'Compliance & coverage: OEM warranty codes, extended warranty contracts, goodwill approvals, recall bulletins,
+    technical service bulletins (TSB)'
+  presence: 0.65
+  breadth: 65% (13/20 OEMs) — Honda, BMW, Audi, Kia, JLR, BYD, Skoda, Volkswagen, Ford
+- name: Connected Telematics, EV Battery & CSI
+  entity: Connected Telematics And Experience Entity
+  oem_sections: Connect & Lease, Systems Maps & History, Dealer & CSI Metrics, Vehicle Metrics, Inspection & Recommendations
+  scope: 'Modern telemetry & customer insights: EV battery State of Health (SoH), charging cycles, telematics OTA
+    versions, lease contracts, dealer CSI scores'
+  presence: 0.4
+  breadth: 40% (8/20 OEMs) — Honda, BMW, Volvo, BYD, Renault, Maruti, Kia, Hyundai
+fields:
+- name: vin
+  category: Vehicle & Identification
+  raw_variations:
+  - VIN
+  - Chassis No
+  - Frame Number
+  - Vehicle Ident No
+  - Serial Number
+  data_type: String (CHAR 17)
+  rules: ISO 3779 standard; Exactly 17 uppercase alphanumeric chars; Excludes letters I, O, Q; Modulo 11 check digit
+    verification; NOT NULL; Primary Key
+  tier: 1
+  report_section: Header Title Banner & Every Page Subheader; Displayed in monospace font; Mask last 4 digits on
+    public resale views if requested
+  universal:
+    name: VIN Unique Identifier
+    category: Vehicle Identification & Lineage
+    data_type: Alphanumeric (17)
+    presence: 1.0
+    oems: 20/20 OEMs (Universal across all brands)
+    rules: Exact 17 chars ISO 3779 compliant; checksum verified; immutable globally
+- name: registration_number
+  category: Vehicle & Identification
+  raw_variations:
+  - Regn No
+  - Plate No
+  - Registration Mark
+  - License Plate
+  - Veh Reg No
+  data_type: String (VARCHAR 15)
+  rules: Regional state vehicle regex (e.g. ^[A-Z]{2}[0-9]{1,2}[A-Z]{0,3}[0-9]{4}$); Uppercase alphanumeric; Trim
+    whitespace; Optional for unregistered new cars
+  tier: 1
+  report_section: Header Hero Card & Vehicle ID Badge; Prominent bold sub-heading next to brand badge
+  universal:
+    name: Registration / License Plate Number
+    category: Vehicle Identification & Lineage
+    data_type: Alphanumeric
+    presence: 1.0
+    oems: 20/20 OEMs (Universal across all brands)
+    rules: Standard national transit license format; primary customer-facing search key
+- name: make
+  category: Vehicle & Identification
+  raw_variations:
+  - OEM
+  - Brand
+  - Manufacturer
+  - Make
+  - Vehicle Line
+  data_type: String (VARCHAR 30)
+  rules: Normalized lookup against standardized OEM master (e.g., Honda, BMW, Toyota, Maruti, Hyundai, Audi); NOT
+    NULL
+  tier: 1
+  report_section: Header Banner Primary Brand Logo, Brand Name & Metadata Header
+  universal: null
+- name: model
+  category: Vehicle & Identification
+  raw_variations:
+  - Car Model
+  - Series
+  - Vehicle Description
+  - Model Name
+  - Platform
+  data_type: String (VARCHAR 50)
+  rules: Alphanumeric model name; NOT NULL; Normalized against OEM vehicle catalog (e.g., 'City', '3 Series', 'Creta',
+    'Nexon')
+  tier: 1
+  report_section: Vehicle Overview Card; Top headline under brand name
+  universal:
+    name: Vehicle Model & Trim Variant
+    category: Vehicle Identification & Lineage
+    data_type: Text
+    presence: 1.0
+    oems: 20/20 OEMs (Universal across all brands)
+    rules: Official commercial model line, body type, and equipment grade designation
+- name: variant
+  category: Vehicle & Identification
+  raw_variations:
+  - Variant
+  - Trim
+  - Spec Level
+  - Edition
+  - Grade
+  - Version
+  data_type: String (VARCHAR 50)
+  rules: Alphanumeric; Normalized against OEM variant index (e.g., 'ZX CVT', 'xDrive 20d', 'SX (O)', 'LXi'); Optional
+    but recommended
+  tier: 2
+  report_section: Vehicle Specifications Grid; Displayed alongside engine & transmission badges
+  universal: null
+- name: model_year
+  category: Vehicle & Identification
+  raw_variations:
+  - Mfg Year
+  - Model Year
+  - Production Date
+  - Build Year
+  - MY
+  data_type: Integer (SMALLINT)
+  rules: 1980 <= year <= Current_Year + 1; YYYY format; Numeric 4 digits; NOT NULL
+  tier: 1
+  report_section: 'Vehicle Metadata Pill; Displayed as ''Model Year: YYYY'' in header block'
+  universal: null
+- name: engine_number
+  category: Vehicle & Identification
+  raw_variations:
+  - Engine No
+  - Motor Serial
+  - Engine ID
+  - Powerplant Number
+  data_type: String (VARCHAR 30)
+  rules: Alphanumeric string; 6-20 characters; Alphanumeric characters only; Uppercase; Preserved for regulatory
+    compliance
+  tier: 2
+  report_section: Technical Specifications Table; Secondary technical identifier block
+  universal: null
+- name: fuel_type
+  category: Vehicle & Identification
+  raw_variations:
+  - Fuel Type
+  - Propulsion
+  - Powertrain
+  - Energy Source
+  data_type: Enum
+  rules: 'Allowed: [''PETROL'', ''DIESEL'', ''CNG'', ''HYBRID'', ''BEV'', ''PHEV'']; Case-insensitive enum map;
+    NOT NULL'
+  tier: 1
+  report_section: Vehicle Overview Pill; Color-coded badge (e.g., Green for BEV/Hybrid, Blue for Petrol)
+  universal:
+    name: Fuel / Powertrain Type
+    category: Vehicle Identification & Lineage
+    data_type: Dropdown / List
+    presence: 0.9
+    oems: 18/20 OEMs (VW, BMW, Audi, Benz, Ford, etc.)
+    rules: 'Standardized set: Petrol (TSI/TGDI), Diesel (TDI/CRDI), BEV, PHEV, Hybrid'
+- name: dealer_code
+  category: Dealership & Ownership
+  raw_variations:
+  - Dealer Code
+  - Outlet ID
+  - Dealer SAP Code
+  - Workshop ID
+  - Service Center No
+  data_type: String (VARCHAR 20)
+  rules: Alphanumeric dealer identifier; Length 3-20; NOT NULL; Foreign Key to Authorized OEM Network Master
+  tier: 2
+  report_section: Service Visit Metadata Footer & Audit Log; Identifies authorized workshop facility
+  universal: null
+- name: dealer_name
+  category: Dealership & Ownership
+  raw_variations:
+  - Workshop Name
+  - Service Center
+  - Dealership Name
+  - Franchise Name
+  data_type: String (VARCHAR 100)
+  rules: Clean text; Max 100 chars; NOT NULL; Standardized against authorized OEM dealer directory
+  tier: 1
+  report_section: Service Event Timeline Block; Printed above each visit summary as servicing workshop
+  universal:
+    name: Servicing Dealership / Outlet Name
+    category: Service Lifecycle & R/O Operations
+    data_type: Text
+    presence: 0.95
+    oems: 19/20 OEMs (VW, Skoda, Toyota, Tata, Benz, etc.)
+    rules: Authorized OEM franchise dealer trading entity and workshop branch name
+- name: dealer_city
+  category: Dealership & Ownership
+  raw_variations:
+  - Workshop City
+  - Dealer State
+  - Service Location
+  - Branch Region
+  data_type: String (VARCHAR 50)
+  rules: Standardized city name; Validated against regional geography database; Proper Case
+  tier: 2
+  report_section: Service Event Timeline Header; Displayed as 'Dealer Name, City'
+  universal: null
+- name: customer_name
+  category: Dealership & Ownership
+  raw_variations:
+  - Customer Name
+  - Owner Name
+  - Registered Party
+  - Client Contact
+  data_type: String (VARCHAR 80)
+  rules: Text string; Masked in public resale reports (e.g., 'A**** S****') for GDPR / DPDP compliance; NOT NULL
+    in internal audits
+  tier: 2
+  report_section: Confidential Ownership Section; Rendered with privacy redaction on customer-facing reports
+  universal: null
+- name: ownership_sequence
+  category: Dealership & Ownership
+  raw_variations:
+  - Ownership Sequence
+  - Prior Owners Count
+  - Owner Number
+  - Hand Count
+  data_type: Integer (TINYINT)
+  rules: Integer >= 1 and <= 20; 1 indicates first owner; Validated against RTO / title history if integrated
+  tier: 3
+  report_section: Vehicle Summary Metadata Card; Rendered as '1st Owner' or '2nd Owner' badge
+  universal: null
+- name: repair_order_number
+  category: Service Visit & Repair Orders
+  raw_variations:
+  - RO No
+  - Repair Order Number
+  - Job Card No
+  - Work Order ID
+  - DMS Order No
+  data_type: String (VARCHAR 30)
+  rules: Unique DMS work order identifier; Alphanumeric 4-30 chars; Unique per service event; NOT NULL
+  tier: 1
+  report_section: Service History Timeline Key Identifier; Header of each individual historical visit container
+  universal:
+    name: 'Repair Order (RO) / Job Card #'
+    category: Service Lifecycle & R/O Operations
+    data_type: Alphanumeric
+    presence: 1.0
+    oems: 20/20 OEMs (Universal across all brands)
+    rules: Unique workshop check-in transaction reference ID generated by DMS
+- name: service_date
+  category: Service Visit & Repair Orders
+  raw_variations:
+  - Service Date
+  - RO Open Date
+  - Visit Date
+  - In-Date
+  - Booking Date
+  data_type: Date (DATE)
+  rules: ISO 8601 YYYY-MM-DD; 1990-01-01 <= Date <= CURRENT_DATE; NOT NULL
+  tier: 1
+  report_section: Chronological Timeline Left Spine; Main sorting key (latest first)
+  universal:
+    name: RO Creation / Check-In Date
+    category: Service Lifecycle & R/O Operations
+    data_type: Date (ISO)
+    presence: 1.0
+    oems: 20/20 OEMs (Universal across all brands)
+    rules: YYYY-MM-DD timestamp; vehicle check-in date <= Closed Date <= Today
+- name: delivery_date
+  category: Service Visit & Repair Orders
+  raw_variations:
+  - Delivery Date
+  - RO Close Date
+  - Invoiced Date
+  - Completion Date
+  - Out-Date
+  data_type: Date (DATE)
+  rules: ISO 8601 YYYY-MM-DD; delivery_date >= service_date; Max workshop turnaround duration <= 180 days
+  tier: 2
+  report_section: 'Service Event Detail Box; Shows turnaround time (''Checked in: YYYY-MM-DD | Out: YYYY-MM-DD'')'
+  universal:
+    name: RO Closed / Sign-Off Date
+    category: Service Lifecycle & R/O Operations
+    data_type: Date (ISO)
+    presence: 0.95
+    oems: 19/20 OEMs (VW, Benz, Audi, Volvo, Skoda, etc.)
+    rules: YYYY-MM-DD timestamp; vehicle release date >= Creation Date
+- name: odometer_reading
+  category: Service Visit & Repair Orders
+  raw_variations:
+  - Odometer
+  - Mileage
+  - Current KM
+  - Recorded KM
+  - Kms In
+  data_type: Integer (INTEGER)
+  rules: Positive integer; >= 0 and <= 1,000,000; Must be monotonically non-decreasing over time; Flag odometer
+    rollback anomaly
+  tier: 1
+  report_section: Service Visit Header & Odometer Progression Graph; Visual warning badge if rollback detected
+  universal:
+    name: Odometer Reading In (Mileage)
+    category: Service Lifecycle & R/O Operations
+    data_type: Numeric (km)
+    presence: 1.0
+    oems: 20/20 OEMs (Universal across all brands)
+    rules: Positive integer; strictly monotonic non-decreasing across vehicle lifecycle
+- name: service_type
+  category: Service Visit & Repair Orders
+  raw_variations:
+  - Service Type
+  - Order Type
+  - Visit Nature
+  - Maintenance Type
+  - Job Classification
+  data_type: Enum
+  rules: 'Allowed: [''PERIODIC_MAINTENANCE'', ''RUNNING_REPAIR'', ''ACCIDENTAL_BODYWORK'', ''WARRANTY_REPAIR'',
+    ''CAMPAIGN_RECALL'', ''PRE_DELIVERY_INSPECTION'']'
+  tier: 1
+  report_section: 'Service Event Badge; Color-coded chip (Green: Periodic, Amber: Running Repair, Red: Recall)'
+  universal: null
+- name: service_advisor
+  category: Service Visit & Repair Orders
+  raw_variations:
+  - Service Advisor
+  - SA Name
+  - Service Consultant
+  - Service Manager
+  data_type: String (VARCHAR 50)
+  rules: Clean text string; Max 50 chars; Standardized dealer contact
+  tier: 3
+  report_section: Visit Sign-off & Audit Block; Displayed under workshop contact details
+  universal:
+    name: Service Advisor Name
+    category: Service Lifecycle & R/O Operations
+    data_type: Text
+    presence: 0.85
+    oems: 17/20 OEMs (VW, Ford, Hyundai, MG, Kia, etc.)
+    rules: Certified service advisor full name or employee ID assigned to ticket
+- name: customer_complaint
+  category: Service Visit & Repair Orders
+  raw_variations:
+  - Customer Voice
+  - Customer Concern
+  - Reported Symptom
+  - Problem Statement
+  - Driver Remark
+  data_type: String (TEXT)
+  rules: Free-form text; Max 1000 chars; Sanitize HTML/special chars; Default to 'Scheduled Periodic Service' if
+    blank
+  tier: 2
+  report_section: Diagnostic & Investigation Card; Quoted text block 'Reported Customer Concern'
+  universal:
+    name: Customer Concern / Intake Symptom
+    category: Technical Workshop & Labour Execution
+    data_type: Text / Transcript
+    presence: 0.9
+    oems: 18/20 OEMs (VW, Ford, BYD, Volvo, Maruti, etc.)
+    rules: Customer verbatim complaint, technician audio note transcription, or fault code
+- name: operation_code
+  category: Operations, Labor & Technical
+  raw_variations:
+  - Labor Code
+  - Operation Code
+  - Flat Rate Op
+  - Defect Code
+  - Flat Rate Code
+  data_type: String (VARCHAR 30)
+  rules: Standard OEM flat-rate operation code; Alphanumeric 3-30 chars; Mapped to standard labor catalog
+  tier: 2
+  report_section: 'Itemized Labor Breakdown Table (Column 1: Op Code)'
+  universal: null
+- name: operation_description
+  category: Operations, Labor & Technical
+  raw_variations:
+  - Labor Description
+  - Operation Name
+  - Work Carried Out
+  - Repair Details
+  - Job Dec
+  data_type: String (VARCHAR 255)
+  rules: Descriptive text; Max 255 chars; NOT NULL for each labor item; Clear description of job done
+  tier: 1
+  report_section: 'Itemized Labor Breakdown Table (Column 2: Work Scope / Description)'
+  universal:
+    name: Labour Operation Description
+    category: Technical Workshop & Labour Execution
+    data_type: Text
+    presence: 0.95
+    oems: 19/20 OEMs (VW, BMW, Audi, Benz, Kia, etc.)
+    rules: OEM flat-rate technical labor catalogue description (PM, Mechanical, Electrical)
+- name: labor_hours
+  category: Operations, Labor & Technical
+  raw_variations:
+  - Standard Hours
+  - Labor Units
+  - Flat Rate Units
+  - Op Hours
+  - Hours Billed
+  data_type: Decimal (DECIMAL 4,2)
+  rules: Decimal >= 0.00 and <= 99.99; Validated against OEM Flat Rate Manual (FRM) standard hours
+  tier: 2
+  report_section: 'Itemized Labor Breakdown Table (Column 3: Labor Hours / Standard Units)'
+  universal: null
+- name: technician_id
+  category: Operations, Labor & Technical
+  raw_variations:
+  - Technician ID
+  - Assigned Mechanic
+  - Master Tech
+  - Tech Name
+  data_type: String (VARCHAR 30)
+  rules: Alphanumeric technician or bay identifier; Optional for quality assurance tracking
+  tier: 3
+  report_section: Workshop Quality & Certification Box; Internal workshop quality tracking
+  universal: null
+- name: technician_notes
+  category: Operations, Labor & Technical
+  raw_variations:
+  - Diagnostics Findings
+  - Workshop Observation
+  - Tech Notes
+  - Cause & Correction
+  data_type: String (TEXT)
+  rules: Free-form text; Max 1500 chars; Summarizes diagnostic diagnosis, root cause, and remedial action taken
+  tier: 2
+  report_section: Technical Findings Callout Box; Essential for major overhaul or accidental repair events
+  universal: null
+- name: qc_status
+  category: Operations, Labor & Technical
+  raw_variations:
+  - Quality Check Passed
+  - Final Inspection Status
+  - Road Test Done
+  - PDI Signoff
+  data_type: Enum
+  rules: 'Allowed: [''PASSED'', ''REJECTED'', ''WAIVED'', ''NOT_APPLICABLE'']; NOT NULL; Default: ''PASSED'''
+  tier: 3
+  report_section: Quality Assurance Stamp; Visual green checkmark stamp on completed visit summary
+  universal: null
+- name: part_number
+  category: Parts, Materials & Consumables
+  raw_variations:
+  - Part Number
+  - Material No
+  - Item Code
+  - Genuine Part SKU
+  - Spare ID
+  data_type: String (VARCHAR 40)
+  rules: OEM catalog part alphanumeric format; Max 40 chars; NOT NULL for itemized part entries
+  tier: 1
+  report_section: 'Itemized Parts Replaced Table (Column 1: Part Number)'
+  universal:
+    name: OEM Genuine Part Number
+    category: Parts Catalog & Replacement Materials
+    data_type: Alphanumeric
+    presence: 0.95
+    oems: 19/20 OEMs (VW, Ford, Mahindra, BYD, Benz, etc.)
+    rules: Official manufacturer parts catalogue SKU/part number; alphanumeric format
+- name: part_description
+  category: Parts, Materials & Consumables
+  raw_variations:
+  - Part Description
+  - Item Name
+  - Material Description
+  - Spare Name
+  data_type: String (VARCHAR 200)
+  rules: Clean text; Max 200 chars; NOT NULL (e.g., 'Engine Oil 0W-20 Synthetics', 'Brake Pad Set Front', 'Oil Filter')
+  tier: 1
+  report_section: 'Itemized Parts Replaced Table (Column 2: Part Name & Specification)'
+  universal:
+    name: Part Name & Technical Description
+    category: Parts Catalog & Replacement Materials
+    data_type: Text
+    presence: 0.95
+    oems: 19/20 OEMs (VW, Ford, Volvo, Kia, Maruti, etc.)
+    rules: Commercial and technical replacement component or fluid nomenclature
+- name: part_quantity
+  category: Parts, Materials & Consumables
+  raw_variations:
+  - Quantity
+  - Qty Issued
+  - Unit Count
+  - Units
+  - Billed Qty
+  data_type: Decimal (DECIMAL 8,2)
+  rules: Numeric > 0.00 and <= 9999.99; Supports fractional units for lubricants/fluids (e.g. 4.2 Liters)
+  tier: 1
+  report_section: 'Itemized Parts Replaced Table (Column 3: Qty & Unit of Measure)'
+  universal:
+    name: Part Quantity Consumed
+    category: Parts Catalog & Replacement Materials
+    data_type: Numeric (Qty)
+    presence: 0.8
+    oems: 16/20 OEMs (Ford, Mahindra, Benz, Volvo, etc.)
+    rules: Positive decimal/integer; quantity or liters billed to repair line item
+- name: part_unit_price
+  category: Parts, Materials & Consumables
+  raw_variations:
+  - Unit Price
+  - Part MRP
+  - Base Rate
+  - List Price
+  - Unit Cost
+  data_type: Currency (DECIMAL 10,2)
+  rules: Decimal >= 0.00; Two decimal places; Regional currency format; Matches OEM spare parts MRP master
+  tier: 2
+  report_section: 'Itemized Parts Replaced Table (Column 4: Unit Price)'
+  universal: null
+- name: part_category
+  category: Parts, Materials & Consumables
+  raw_variations:
+  - Part Category
+  - Item Group
+  - Component Family
+  - System (Brakes/Lube/Electrical)
+  data_type: Enum
+  rules: 'Allowed: [''ENGINE'', ''TRANSMISSION'', ''BRAKES'', ''SUSPENSION'', ''ELECTRICAL'', ''HVAC'', ''BODY_TRIM'',
+    ''FLUIDS_LUBRICANTS'', ''FILTERS'', ''TYRES_WHEELS'']'
+  tier: 2
+  report_section: Maintenance Component Distribution Chart / Summary Ledger by Vehicle Subsystem
+  universal: null
+- name: is_oem_genuine
+  category: Parts, Materials & Consumables
+  raw_variations:
+  - Genuine OEM Part
+  - Aftermarket
+  - OES Flag
+  - OEM Certified
+  data_type: Boolean (BOOLEAN)
+  rules: True / False; Defaults to True in authorized franchised dealerships; Alerts if aftermarket part fitted
+  tier: 2
+  report_section: Genuine Parts Guarantee Badge; 100% Genuine OEM parts certification seal
+  universal: null
+- name: invoice_number
+  category: Billing, Warranty & Commercials
+  raw_variations:
+  - Invoice Number
+  - Bill No
+  - Cash Receipt ID
+  - Tax Invoice No
+  - Fin Doc No
+  data_type: String (VARCHAR 40)
+  rules: Alphanumeric invoice identifier; Format adheres to tax regulations (e.g., GST / VAT); Unique per bill
+  tier: 1
+  report_section: Financial & Tax Documentation Box; Printed adjacent to RO number
+  universal:
+    name: Commercial Invoice Number
+    category: Invoicing, Billing & Settlement
+    data_type: Alphanumeric
+    presence: 0.9
+    oems: 18/20 OEMs (VW, Tata, BYD, Toyota, Volvo, etc.)
+    rules: Fiscal tax invoice number generated for final accounting settlement
+- name: total_parts_amount
+  category: Billing, Warranty & Commercials
+  raw_variations:
+  - Total Parts Amount
+  - Material Cost
+  - Parts Subtotal
+  - Gross Spare Amt
+  data_type: Currency (DECIMAL 12,2)
+  rules: Decimal >= 0.00; Must equal sum of (part_quantity * part_unit_price) minus line item discounts
+  tier: 1
+  report_section: Financial Cost Summary Card (Parts Total)
+  universal: null
+- name: total_labor_amount
+  category: Billing, Warranty & Commercials
+  raw_variations:
+  - Total Labor Amount
+  - Labor Subtotal
+  - Work Charge
+  - Total Service Charge
+  data_type: Currency (DECIMAL 12,2)
+  rules: Decimal >= 0.00; Must equal sum of billable labor operations
+  tier: 1
+  report_section: Financial Cost Summary Card (Labor Total)
+  universal:
+    name: Total Labour Cost / Amount
+    category: Invoicing, Billing & Settlement
+    data_type: Currency
+    presence: 0.95
+    oems: 19/20 OEMs (VW, Ford, Audi, Kia, Hyundai, etc.)
+    rules: Numeric decimal >= 0.00; total billed monetary charge for workshop labor ops
+- name: tax_amount
+  category: Billing, Warranty & Commercials
+  raw_variations:
+  - Tax Amount
+  - VAT
+  - GST
+  - Sales Tax
+  - Total Government Levies
+  data_type: Currency (DECIMAL 12,2)
+  rules: Decimal >= 0.00; Validated against regional statutory tax formula (e.g., 18% GST)
+  tier: 2
+  report_section: Financial Cost Breakdown Ledger (Taxes / Levies)
+  universal: null
+- name: total_invoice_amount
+  category: Billing, Warranty & Commercials
+  raw_variations:
+  - Total Invoice Amount
+  - Grand Total
+  - Bill Value
+  - Total Paid
+  - Net Payable
+  data_type: Currency (DECIMAL 12,2)
+  rules: 'Decimal >= 0.00; Cross-foot validation: total_parts_amount + total_labor_amount + tax_amount - discounts
+    == total_invoice_amount'
+  tier: 1
+  report_section: Prominent Total Cost Callout Banner & Lifetime Maintenance Spend KPI
+  universal:
+    name: Total Bill Amount / Net Payable
+    category: Invoicing, Billing & Settlement
+    data_type: Currency
+    presence: 1.0
+    oems: 20/20 OEMs (Universal across all brands)
+    rules: 'Final net settlement payable: (Labour + Parts - Discount) + Taxes >= 0.00'
+- name: settlement_type
+  category: Billing, Warranty & Commercials
+  raw_variations:
+  - Claim Type
+  - Settlement Type
+  - Warranty Status
+  - Bill To (Customer/OEM/Insurance)
+  data_type: Enum
+  rules: 'Allowed: [''CUSTOMER_PAID'', ''OEM_WARRANTY'', ''EXTENDED_WARRANTY'', ''INSURANCE_CLAIM'', ''SERVICE_PACKAGE_AMC'',
+    ''GOODWILL'']'
+  tier: 1
+  report_section: Financial Settlement Pill; Indicates whether expense was out-of-pocket or covered by OEM warranty/insurance
+  universal: null
+- name: battery_state_of_health
+  category: Connected Telematics & Diagnostics
+  raw_variations:
+  - Battery Health
+  - State of Health
+  - SOH (%)
+  - 12V Battery CCA Test
+  - Traction Battery %
+  data_type: Decimal (DECIMAL 5,2)
+  rules: Percentage 0.00% to 100.00%; Numeric 0.00 - 100.00; Crucial for EVs and modern hybrid vehicles
+  tier: 2
+  report_section: Battery & Powertrain Health Widget; Progress gauge with green/amber/red status
+  universal: null
+- name: diagnostic_trouble_codes
+  category: Connected Telematics & Diagnostics
+  raw_variations:
+  - Diagnostic Trouble Codes
+  - Fault Codes
+  - DTC Log
+  - OBD Scan Result
+  - Error Codes
+  data_type: JSON / Array
+  rules: Array of standard SAE J2012 DTC codes (e.g. ^[PCBU][0-9]{4}$); Empty array indicates clean scan
+  tier: 2
+  report_section: Vehicle Health & On-Board Diagnostics Scan; Clean checkmark if empty or list of resolved trouble
+    codes
+  universal: null
+- name: ecu_software_version
+  category: Connected Telematics & Diagnostics
+  raw_variations:
+  - Software Version
+  - Telematics Firmware
+  - ECU Map Version
+  - I-Level
+  - Sync Version
+  data_type: String (VARCHAR 40)
+  rules: Semantic versioning or OEM build string; Max 40 chars (e.g., 'F020-23-07-530')
+  tier: 3
+  report_section: Connected Vehicle & Firmware Ledger; Shows latest software upgrade date
+  universal: null
+- name: next_service_due_date
+  category: Connected Telematics & Diagnostics
+  raw_variations:
+  - Next Service Due Date
+  - Recommended Visit Date
+  - Service Reminder
+  - Next Service KM
+  data_type: Date (DATE)
+  rules: ISO 8601 YYYY-MM-DD; next_service_due_date > service_date; Calculated as min(Date + 12M, Odometer + 10,000KM)
+  tier: 1
+  report_section: Executive Call-to-Action Card; Highlighting upcoming scheduled maintenance milestone
+  universal: null

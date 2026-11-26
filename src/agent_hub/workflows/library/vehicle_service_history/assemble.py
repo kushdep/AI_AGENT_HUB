@@ -31,7 +31,12 @@ from agent_hub.workflows.library.vehicle_service_history.models import (
     Source,
     Vehicle,
 )
-from agent_hub.workflows.library.vehicle_service_history.rules import position_of, rule_label
+from agent_hub.workflows.library.vehicle_service_history.rules import (
+    key_work_by_rule,
+    position_of,
+    rule_label,
+    visit_rules,
+)
 from agent_hub.workflows.library.vehicle_service_history.taxonomy import (
     ACTIONS,
     BILLING_TYPES,
@@ -322,9 +327,14 @@ def _build_visit(
         source=[source],
         **values,
     )
-    # Step T10: a value the export's own words gave (through the format's value map) wins over the classifier.
+    # Classes: the export's own words (T10 value map) > C2's strong rules > the classifier > C2's weak rule.
+    by_rule = visit_rules(raw)
+    weak = {f: v for f, (v, _, strong) in by_rule.items() if not strong and _text(label.get(f)) is None}
+    strong = {f: v for f, (v, _, firm) in by_rule.items() if firm}
     known = {f: raw[f] for f in VISIT_CLASSIFIED if _text(raw.get(f))}
-    _apply_classes(visit, {**label, **known}, VISIT_CLASSIFIED, review, path)
+    _apply_classes(visit, {**label, **weak, **strong, **known}, VISIT_CLASSIFIED, review, path)
+    if not visit.key_work:  # C3: the classifier's key work, else phrases from the rule-labelled lines
+        visit.key_work = key_work_by_rule(raw.get("lines") or [])
     raw_lines = raw.get("lines") or []
     ruled = {j: rl for j, line in enumerate(raw_lines) if isinstance(line, dict) and (rl := rule_label(line))}
     line_labels = _by_index(label.get("lines"), "line_index")

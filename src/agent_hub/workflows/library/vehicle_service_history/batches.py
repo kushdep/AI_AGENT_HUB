@@ -5,6 +5,7 @@ batch of its own). Each visit is written as compact text, not JSON: the date, od
 service category and billing words, amounts and complaint, then one numbered line per labour or part line.
 Lines whose wording names their component (``rules``) are marked "(labelled: ...)", so the model groups only
 the rest.
+Visits that code decided completely (value maps, visit rules, line rules: step C4) are not sent at all.
 The model answers per visit with the service and settlement type, up to three key-work phrases and the
 components worked on, each naming the line numbers it covers; ``assemble.labels_for`` maps that back.
 """
@@ -14,7 +15,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from agent_hub.workflows.library.vehicle_service_history.rules import describe, rule_label
+from agent_hub.workflows.library.vehicle_service_history.rules import (
+    describe,
+    leftovers,
+    rule_label,
+    visit_rules,
+)
 
 MAX_VISITS = 4
 MAX_LINES = 48
@@ -49,9 +55,14 @@ def visit_text(index: int, visit: dict[str, Any]) -> str:
         facts.append(f"odometer {visit['odometer_reading']} km")
     raw_hints = visit.get("hints")
     hints: dict[str, Any] = raw_hints if isinstance(raw_hints, dict) else {}
-    known = [f"{label} {visit[key]}" for key, label in (("service_type", "service type"),
-             ("settlement_type", "settlement type")) if visit.get(key)]  # fmt: skip
-    if known:  # step T10: already read from the workshop's own words; the answer for these is not used
+    # T10 (the workshop's own words) and C2's strong rules: the classifier's answer for these is not used.
+    strong = {field: value for field, (value, _, firm) in visit_rules(visit).items() if firm}
+    known = [
+        f"{label} {value}"
+        for key, label in (("service_type", "service type"), ("settlement_type", "settlement type"))
+        if (value := visit.get(key) or strong.get(key))
+    ]
+    if known:
         facts.append("known: " + ", ".join(known))
     if hints.get("service_category"):
         facts.append(f"workshop service type: {hints['service_category']}")
@@ -85,13 +96,14 @@ def plan(documents: Sequence[tuple[int, str, dict[str, Any]]]) -> list[dict[str,
     """Batches for ``(document_index, document name, extraction)`` triples, in document and visit order.
 
     ``visit_indexes`` are positions in the extraction's ``service_visits`` list, as the assembler counts them.
+    Step C4: a visit code decided completely (``rules.leftovers`` is empty) is not sent.
     """
     batches: list[dict[str, Any]] = []
     for document_index, name, extraction in documents:
         current: list[tuple[int, dict[str, Any]]] = []
         lines = 0
         for index, visit in enumerate(extraction.get("service_visits") or []):
-            if not isinstance(visit, dict):
+            if not isinstance(visit, dict) or not leftovers(visit):
                 continue
             count = len(visit.get("lines") or [])
             if current and (len(current) >= MAX_VISITS or lines + count > MAX_LINES):

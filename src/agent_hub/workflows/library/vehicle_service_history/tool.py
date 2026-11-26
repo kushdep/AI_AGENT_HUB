@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections import Counter
 from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -39,6 +40,12 @@ from agent_hub.workflows.library.vehicle_service_history.mapping import (
     request_text,
 )
 from agent_hub.workflows.library.vehicle_service_history.models import ServiceHistory
+from agent_hub.workflows.library.vehicle_service_history.rules import (
+    key_work_by_rule,
+    leftovers,
+    rule_label,
+    visit_rules,
+)
 from agent_hub.workflows.library.vehicle_service_history.table import TableReading, read_sheets
 
 MAX_DOCUMENTS = 50
@@ -681,8 +688,47 @@ class Batch(BaseModel):
     text_file_id: str
 
 
+class CodeDecisions(BaseModel):
+    """Steps C2-C4: what code decided before the classifier, and what is left for it."""
+
+    visits: int = Field(default=0, description="Visits in all documents")
+    decided: int = Field(default=0, description="C4: visits decided completely by code, not sent to classify")
+    leftover_visits: int = Field(default=0, description="C4: visits sent to classify")
+    leftover_lines: int = Field(default=0, description="C4: lines no wording rule labels (visits sent)")
+    lines_by_rule: int = Field(default=0, description="C1: lines labelled by a wording rule")
+    left: dict[str, int] = Field(
+        default_factory=dict, description="C4: visits left for classify per reason (service_type, ...)"
+    )
+    rules: dict[str, int] = Field(default_factory=dict, description="C2: visits per visit rule applied")
+    key_work_by_rule: int = Field(default=0, description="C3: visits with key work from labelled lines")
+
+
 class PlanResult(BaseModel):
     batches: list[Batch]
+    code: CodeDecisions = Field(default_factory=CodeDecisions)
+
+
+def _code_decisions(documents: list[tuple[int, str, dict[str, Any]]]) -> CodeDecisions:
+    found = CodeDecisions()
+    left: Counter[str] = Counter()
+    rules: Counter[str] = Counter()
+    for _, _, extraction in documents:
+        for visit in extraction.get("service_visits") or []:
+            if not isinstance(visit, dict):
+                continue
+            lines = [line for line in visit.get("lines") or [] if isinstance(line, dict)]
+            found.visits += 1
+            found.lines_by_rule += sum(1 for line in lines if rule_label(line) is not None)
+            rules.update(rule for _, rule, _ in visit_rules(visit).values())
+            found.key_work_by_rule += bool(key_work_by_rule(lines))
+            if reasons := leftovers(visit):
+                found.leftover_visits += 1
+                found.leftover_lines += reasons.get("lines", 0)
+                left.update(reasons.keys())
+            else:
+                found.decided += 1
+    found.left, found.rules = dict(left), dict(rules)
+    return found
 
 
 @hub_tool(
@@ -730,8 +776,22 @@ async def plan_classification(args: PlanArgs, ctx: ToolExecContext) -> PlanResul
                 text_file_id=text_file_id,
             )
         )
-    ctx.report(batches=len(batches), visits=sum(len(b.visit_indexes) for b in batches))
-    return PlanResult(batches=batches)
+    code = _code_decisions(documents)
+    ctx.report(
+        batches=len(batches),
+        visits=sum(len(b.visit_indexes) for b in batches),
+        # C2-C4 events: visits decided by code, what is left for the classifier and why, rules applied.
+        visits_total=code.visits,
+        visits_decided_by_code=code.decided,
+        leftover_visits=code.leftover_visits,
+        leftover_lines=code.leftover_lines,
+        leftover_reasons=code.left,
+        lines_labelled_by_rule=code.lines_by_rule,
+        visit_rules=code.rules,
+        key_work_by_rule=code.key_work_by_rule,
+        classify_skipped=code.visits > 0 and not batches,
+    )
+    return PlanResult(batches=batches, code=code)
 
 
 # --- vehicle.assemble_history -------------------------------------------------------------------------

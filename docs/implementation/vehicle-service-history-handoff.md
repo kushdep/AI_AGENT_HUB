@@ -51,7 +51,7 @@ Reference inputs (on the user's machine, not in the repo):
 
 ## 4. Status
 
-Built: S1, S2, T1–T11 (T4, T10, T11 marked **to reconsider**; T5 profile-first), D1–D3, rule labels + classify, assemble.
+Built: S1, S2, T1–T11 (T4, T10, T11 marked **to reconsider**; T5 profile-first), D1–D3, C1–C7 (C2–C4 to reconsider), assemble.
 
 Recently built:
 - **T1**: per-sheet `rows_read` / `truncated` / `hidden`; blank rows not counted toward the limit; CSV
@@ -113,8 +113,12 @@ Recently built:
 5. ✅ **T11** make: column → trusted profile brand (`hint_matched` not false, `FormatProfile.make`; the VIN's
    name when it agrees) → VIN; conflict note. Fuel from the model name (`table.fuel_of`). Monitor
    `vehicle_make_source`, `vehicle_make_conflict`, `vehicle_fuel_source`.
-6. Stage **E** (E2 tiers, E4 value maps, E8 profile rules); C2's other rules (warranty > 0 → Warranty, …).
-7. Trim the 19 unchecked signatures once real exports arrive. 8. D4/D5a document layouts later (14
+6. ✅ **C2–C4** (to reconsider): `rules.visit_rules` (warranty > 0 → Warranty, free service → Free, package → type;
+   weak `billed` → Customer Paid), `rules.key_work_by_rule`, `rules.leftovers`; `batches.plan` sends only
+   visits with leftovers; `plan_classification` returns `code` (`CodeDecisions`) and reports the counts.
+   Audi.xlsx: 17 / 21 visits sent, 6 batches.
+7. Stage **E** (E2 tiers, E4 value maps, E8 profile rules).
+8. Trim the 19 unchecked signatures once real exports arrive. 9. D4/D5a document layouts later (14
    document profiles exist, untrimmed).
 
 Later, not started: HLD roadmap phases 1–5 (response = DB shape, registry, evaluator, reliability, backend
@@ -151,7 +155,7 @@ Already broken before this work (not ours): lint-imports "Only the storage layer
 (`common/jsonutil` imports `bson`); ruff errors in `operations/migrate_ids.py`, `store/migrate.py`,
 `tests/integration/test_store_live.py`.
 
-Baseline: 1001 passed, 1 skipped (the live-Mongo store test needs `HUB_TEST_MONGO_URL`).
+Baseline: 1006 passed, 1 skipped (the live-Mongo store test needs `HUB_TEST_MONGO_URL`).
 
 ## 7. Running the workflow locally
 

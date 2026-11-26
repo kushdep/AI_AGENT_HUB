@@ -82,7 +82,7 @@ flowchart TD
 | 2 | `parse` | tool `doc.parse` | Converts PDF/DOCX/images to Markdown with page markers through docling-serve; flags pages with too little text. |
 | 3 | `vision` | LLM (`vision`) | Transcribes each low-quality page from its image. |
 | 4 | `visits` | LLM (`fast`) | Extracts vehicle, visits and lines from the text, in the same shape step 1 produces. |
-| 5 | `batches` | tool `vehicle.plan_classification` | Splits all visits into batches of ≤4 visits / ≈48 lines, so each call fits an 8k-token model. Labels lines whose wording names their component. |
+| 5 | `batches` | tool `vehicle.plan_classification` | Splits all visits into batches of ≤4 visits / ≈48 lines, so each call fits an 8k-token model. Labels lines whose wording names their component. Visits that code decided completely (value maps, visit rules such as warranty amount → Warranty, line wording rules) are not sent (C2–C4, to reconsider); with none left, `classify` makes no call. |
 | 6 | `classify` | LLM (`fast`) | Per batch: service type, settlement type, key work, and components for the lines still unlabelled. |
 | 7 | `checks` | tool `vehicle.assemble_history` | Merges everything in upload order, applies labels, validates, and returns the response. |
 

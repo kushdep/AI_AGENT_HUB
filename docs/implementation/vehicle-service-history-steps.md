@@ -117,9 +117,9 @@ T4 decisions taken (applied as recommended; **all marked to reconsider**):
 | ID | Step | Logic | Output | Decision | Monitor |
 |---|---|---|---|---|---|
 | C1 ✅ | Line rules | Wording rules: component, action, position ("5W30" → Engine Oil / Replaced; "Pick Up & Drop" → no component) | line labels | — | lines labelled by rule |
-| C2 | Visit value maps | ~~Profile maps → service type~~ (done in T10, read time) + category; warranty amount > 0 → Warranty; free service → Free; else Customer Paid when amounts are billed | visit labels | — | visits decided by code |
-| C3 | Key work | Up to 3 phrases from labelled lines, most important first ("Battery replaced", "Engine oil changed") | `key_work` | — | visits with key work from code |
-| C4 | Find leftovers | Lines without a label, visits without a service type | leftover list | none → skip **C5–C7**; some → **C5** | leftover lines, leftover visits |
+| C2 ✅ ⚠ to reconsider | Visit rules | `rules.visit_rules(visit)` → `{field: (value, rule, strong)}`, only for fields the export left empty (a T10 value-map value stays). Service type: a package naming a free service → Free Service (`free_package`); a numbered or km service ("3rd Service", "30,000 km", "PMS-10K") → Regular Service (`numbered_package`). Settlement: warranty parts / labour amount > 0 → Warranty (`warranty_amount`); Free Service → Free (`free_service`); else, with no billing word, a known service type other than Accident Repair and an amount billed → Customer Paid (`billed`). **Precedence in assemble:** value map (T10) > strong rule > classifier > weak rule (`billed` only fills what the classifier left empty, since an insurer may still be billed). Strong decisions are shown to the classifier as "known: …" | visit labels | — | `visit_rules` (rule → visits) (Audi.xlsx: `billed` 20) |
+| C3 ✅ ⚠ to reconsider | Key work | `rules.key_work_by_rule(lines)`: one phrase per rule-labelled component with its strongest action (replaced > repaired > painted > inspected: "Engine Oil replaced"), the highest line amounts first, washing and "Other" last, "no component" lines left out, up to 3. Used when the classifier gives no key work (the visit was not sent, or its batch failed) | `key_work` | classifier's key work first | `key_work_by_rule` (visits) (Audi.xlsx: 20) |
+| C4 ✅ ⚠ to reconsider | Find leftovers | `rules.leftovers(visit)`: service type or settlement type that neither T10 nor C2 gave, and lines no C1 rule labels; empty = decided by code. `batches.plan` sends only visits with leftovers (labelled lines still go along as context). No leftovers anywhere → no batches: the `classify` for_each runs over `[]` and makes no call. A skipped visit gets no `service_package` read from its text (only the export's own column) | `plan_classification.code` (`CodeDecisions`) | none → skip **C5–C7**; some → **C5** | `visits_total`, `visits_decided_by_code`, `leftover_visits`, `leftover_lines`, `leftover_reasons`, `lines_labelled_by_rule`, `classify_skipped` (Audi.xlsx: 4 / 21 decided, 17 sent, 85 unlabelled lines, 6 batches instead of 7) |
 | C5 ✅ | Batch leftovers | ≤ 4 visits and ≈ 48 lines per batch, written as numbered text; labelled lines marked "(labelled: …)" | batches | — | batches, visits and lines per batch |
 | C6 ✅ | Model classify | One call per batch; answer forced to the template enums | answers per batch | batch failed → its visits stay unclassified + review | per batch: duration, tokens, status |
 | C7 ✅ | Validate answers | Value allowed? Line number exists? One line under two components? Invalid → dropped + review. Rule labels win over model labels | applied labels | — | labels applied, dropped, conflicts; **share decided by code vs model** |
@@ -168,6 +168,6 @@ Computed from the step events, per run and per format, to see where time goes an
 | T11 | make Audi (VIN and format agree), fuel DIESEL (from "35 TDI") |
 | E2–E7 | all Tier 1 fields present → pass, no repair |
 | C1 | 163 / 248 lines labelled by rule |
-| C2–C3 | 21 / 21 visits typed by code |
-| C4–C6 | 85 leftover lines → 2–3 batches → 2–3 model calls |
+| C2–C3 | settlement Customer Paid by rule on 20 visits; key work from labelled lines on 20 |
+| C4–C6 | 4 visits decided by code; 17 visits (85 unlabelled lines) → 6 batches → 6 model calls |
 | A5 | 21 visits, 248 lines, review: info and warnings only |

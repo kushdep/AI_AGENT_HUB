@@ -115,3 +115,112 @@ def describe(label: dict[str, Any]) -> str:
     if label["component"] is None:
         return "labelled: no component"
     return "labelled: " + ", ".join(v for v in (label["component"], label["action"]) if v)
+
+
+# --- C2: visit rules -----------------------------------------------------------------------------------
+# TO RECONSIDER as labelled exports arrive. A *strong* rule wins over the classifier; the one *weak* rule
+# ("billed" -> Customer Paid) only fills what the classifier left empty, but still lets a visit skip it (C4).
+WARRANTY_HINTS = ("warranty_parts_amount", "warranty_labor_amount")
+BILLED_AMOUNTS = ("total_invoice_amount", "total_parts_amount", "total_labor_amount")
+_FREE_PACKAGE = re.compile(r"\bfree\b|\bfoc\b", re.I)
+# "3rd Service", "30,000 km Service", "PMS-10K", "1st Paid Service".
+_NUMBERED_PACKAGE = re.compile(r"\b\d+ ?(?:st|nd|rd|th)\b|\b\d[\d,]* ?k(?:m|ms)?\b", re.I)
+
+
+def _amount(value: Any) -> float | None:
+    try:
+        return float(str(value).replace(",", "").strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def visit_rules(visit: dict[str, Any]) -> dict[str, tuple[str, str, bool]]:
+    """C2: ``{field: (value, rule, strong)}`` for the visit classes the record decides by itself.
+
+    Only fields the export left empty are decided (a value-map value from T10 stays as it is):
+    - service type: a package naming a free service -> Free Service (``free_package``); a numbered or km
+      service ("3rd Service", "30,000 km") -> Regular Service (``numbered_package``);
+    - settlement type: a warranty amount above 0 -> Warranty (``warranty_amount``); a free service -> Free
+      (``free_service``); else, with no billing word, a known service type other than Accident Repair and an
+      amount billed -> Customer Paid (``billed``, weak: an insurer may still be billed).
+    """
+    found: dict[str, tuple[str, str, bool]] = {}
+    service = str(visit.get("service_type") or "").strip() or None
+    package = str(visit.get("service_package") or "").strip()
+    if service is None and package and re.search(r"\bservice\b|\bpms\b", package, re.I):
+        if _FREE_PACKAGE.search(package):
+            service = "Free Service"
+            found["service_type"] = (service, "free_package", True)
+        elif _NUMBERED_PACKAGE.search(package):
+            service = "Regular Service"
+            found["service_type"] = (service, "numbered_package", True)
+    if str(visit.get("settlement_type") or "").strip():
+        return found
+    raw_hints = visit.get("hints")
+    hints: dict[str, Any] = raw_hints if isinstance(raw_hints, dict) else {}
+    if any((_amount(hints.get(k)) or 0) > 0 for k in WARRANTY_HINTS):
+        found["settlement_type"] = ("Warranty", "warranty_amount", True)
+    elif service == "Free Service":
+        found["settlement_type"] = ("Free", "free_service", True)
+    elif (
+        service not in (None, "Accident Repair")
+        and not hints.get("billing")
+        and any((_amount(visit.get(k)) or 0) > 0 for k in BILLED_AMOUNTS)
+    ):
+        found["settlement_type"] = ("Customer Paid", "billed", False)
+    return found
+
+
+# --- C3: key work from labelled lines -------------------------------------------------------------------
+KEY_WORK = 3
+_ACTION_WORDS = {
+    "Replaced": "replaced",
+    "Repaired": "repaired",
+    "Paint Work": "painted",
+    "Inspected": "inspected",
+}
+_ACTION_RANK = ("Replaced", "Repaired", "Paint Work", "Inspected")
+_MINOR_WORK = {"Washing & Cleaning", "Other"}  # named last, whatever they cost
+
+
+def key_work_by_rule(lines: list[Any]) -> list[str]:
+    """C3: up to three phrases from the rule-labelled lines ("Engine Oil replaced", "Brake Pads replaced").
+
+    One phrase per component, with its strongest action (replaced > repaired > painted > inspected); the
+    components with the highest line amounts first, then in line order, washing and "Other" last. Lines
+    needing no component are left out. TO RECONSIDER: the classifier's own key work is used whenever it
+    gives one.
+    """
+    weight: dict[str, float] = {}
+    actions: dict[str, set[str]] = {}
+    for line in lines:
+        if not isinstance(line, dict) or (label := rule_label(line)) is None or not label["component"]:
+            continue
+        component = str(label["component"])
+        weight[component] = weight.get(component, 0.0) + max(_amount(line.get("amount")) or 0.0, 0.0)
+        actions.setdefault(component, set()).update([label["action"]] if label["action"] else [])
+    order = sorted(weight, key=lambda c: (c in _MINOR_WORK, -weight[c]))  # stable: ties keep line order
+    phrases = []
+    for component in order[:KEY_WORK]:
+        action = next((a for a in _ACTION_RANK if a in actions[component]), None)
+        phrases.append(f"{component} {_ACTION_WORDS[action]}" if action else component)
+    return phrases
+
+
+# --- C4: what is left for the classifier ----------------------------------------------------------------
+def leftovers(visit: dict[str, Any]) -> dict[str, int]:
+    """C4: what the classifier still has to decide for one visit; empty = decided by code, not sent.
+
+    ``{"service_type": 1}`` / ``{"settlement_type": 1}`` when no value map (T10) or visit rule (C2) gave it,
+    ``{"lines": n}`` for lines no wording rule (C1) labels. TO RECONSIDER: a skipped visit also gets no
+    ``service_package`` read from its text by the model (only the export's own package column).
+    """
+    left: dict[str, int] = {}
+    decided = visit_rules(visit)
+    for field in ("service_type", "settlement_type"):
+        if not str(visit.get(field) or "").strip() and field not in decided:
+            left[field] = 1
+    lines = [line for line in visit.get("lines") or [] if isinstance(line, dict)]
+    if unlabelled := sum(1 for line in lines if rule_label(line) is None):
+        left["lines"] = unlabelled
+    return left

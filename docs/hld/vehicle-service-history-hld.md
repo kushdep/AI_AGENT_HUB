@@ -189,8 +189,11 @@ of its 18 universal fields. It is T4's allowed list and E2/E3/E8's source of tie
 fields by the sheet's rows (its summary line says 18).
 
 **Detection** scores the file's header row against each profile's signature; a high match (for example ≥ 80% of
-the signature; built with 0.8) selects the format, otherwise the file is treated as unknown (today: read
-with `columns.py` plus a review note naming the closest format). **T4 (✅ built, to reconsider):** the unknown
+the signature; built with 0.8) selects the format. A **brand hint** (the brand the caller gives, else the make
+the VIN names) lets that brand's profiles match from 0.6 (to reconsider), because most signatures are not yet
+trimmed against a real export; it never overrides another brand's strong match, and a disagreement between the
+hint and the export becomes a review note. A format chosen through the hint under 0.8 still sends its unknown columns to T4, since its signature is unchecked. Otherwise the file is treated as unknown (read with `columns.py` plus
+a review note naming the closest format). **T4 (✅ built, to reconsider):** the unknown
 columns that hold data are mapped by a model to `columns.py` targets, a code guard keeps only safe mappings, and
 the result is stored as a **draft profile** (`approval: pending`, per tenant, MongoDB `format_profiles`). The
 sheet is read at once with the draft, with review notes, and later uploads of the same export use the draft
@@ -412,4 +415,6 @@ flowchart LR
   `columns.py` roles, not the 42 canonical fields; a failed mapping call still marks the workflow failed; sheets
   T2 skipped never reach the model.
 - ~~The detection threshold for a known format~~: decided and built, ≥ 80% of the profile's signature headers.
+- The brand-hint threshold (built: 0.6 for the given or VIN brand's profiles): to check against a real export
+  of each brand, together with trimming its signature.
 - Which document layouts are frequent enough to get a code extractor.

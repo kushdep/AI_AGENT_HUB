@@ -35,6 +35,7 @@ from agent_hub.workflows.library.vehicle_service_history.columns import (
     role_of,
 )
 from agent_hub.workflows.library.vehicle_service_history.formats import (
+    MATCH_THRESHOLD,
     FormatProfile,
     detect_format,
     load_profiles,
@@ -45,7 +46,27 @@ SAMPLES = 3  # T4: sample values per unknown column shown to the model
 SAMPLE_CHARS = 60
 MAX_UNMAPPED = 40  # T4: unknown columns per sheet sent to the model
 MIN_MAPPED = 3
-EMPTY = {"", "-", "--", "<blank>", "blank", "na", "n/a", "nil", "null", "none"}
+# T6: what dealers write for "no value" (with em and en dashes). Compared in lower case, also without trailing
+# dots ("N.A.", "Nil.").
+EMPTY = {
+    "",
+    "-",
+    "--",
+    "---",
+    "\u2014",
+    "\u2013",
+    "<blank>",
+    "blank",
+    "na",
+    "n/a",
+    "n.a",
+    "nil",
+    "null",
+    "none",
+}
+EXCEL_ERROR = re.compile(r"#(?:N/A|VALUE!|REF!|DIV/0!|NAME\?|NUM!|NULL!|SPILL!|CALC!|GETTING_DATA)", re.I)
+INVISIBLE = re.compile(r"[\u200b-\u200d\u2060\ufeff]")  # zero-width characters and byte-order marks
+CURRENCY = re.compile(r"^(?:rs\.?|inr|₹|\$|usd)\s*", re.I)
 VISIT_NUMBERS = {
     "total_parts_amount",
     "total_labor_amount",
@@ -69,6 +90,7 @@ class TableReading:
     formats: list[dict[str, Any]] = field(default_factory=list)  # T3: detected format per sheet used
     # T4: sheets of an unknown format that still have unknown columns with data, for the model to map.
     unmapped: list[dict[str, Any]] = field(default_factory=list)
+    visit_reads: list[dict[str, Any]] = field(default_factory=list)  # T7-T9: per sheet used
     unused: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     extraction: dict[str, Any] | None = None
@@ -93,21 +115,34 @@ class _Column:
 
 # --- cells ---------------------------------------------------------------------------------------------
 def clean(value: Any) -> str | None:
+    """T6: one cell as text, or None when it holds nothing (placeholders, Excel errors, only spaces)."""
     if value is None:
         return None
-    text = re.sub(r"_x000D_|\s+", " ", str(value)).strip().strip(",").strip()
-    return None if text.lower() in EMPTY else text
+    text = INVISIBLE.sub("", str(value))
+    text = re.sub(r"_x000D_|\s+", " ", text).strip().strip(",").strip()
+    key = text.lower()
+    if key in EMPTY or key.rstrip(".") in EMPTY or EXCEL_ERROR.fullmatch(text):
+        return None
+    return text
 
 
 def number(value: Any) -> float | None:
+    """T6: an amount or count. Currency marks ("Rs.", "INR", "₹", a trailing "/-"), thousands separators and
+    units ("5,000 km", "12.5%") are dropped; "(500)" is -500. None when it is not one number ("1e3", "1.2.3").
+    """
     text = clean(value)
     if text is None:
         return None
-    cleaned = re.sub(r"[^\d.\-]", "", text.replace(",", ""))
+    text = CURRENCY.sub("", text.replace(",", "")).removesuffix("/-").strip()
+    if re.search(r"\d[^\d.\s]+\d", text):  # digits split by letters: not one number
+        return None
+    negative = text.startswith("(") and text.endswith(")")
+    cleaned = re.sub(r"[^\d.\-]", "", text)
     try:
-        return round(float(cleaned), 2) if cleaned not in ("", "-", ".") else None
+        found = round(float(cleaned), 2) if cleaned not in ("", "-", ".") else None
     except ValueError:
         return None
+    return -abs(found) if negative and found is not None else found
 
 
 def split_items(text: str | None) -> list[str]:
@@ -228,18 +263,56 @@ def _columns(header: list[str], profile: FormatProfile | None = None) -> list[_C
 
 
 # --- rows -> visits -----------------------------------------------------------------------------------
+Row = dict[tuple[str | None, str], str | None]  # (role, field) -> clean cell value
+
+
 def _row_values(row: list[str], columns: list[_Column]) -> dict[tuple[str | None, str], str | None]:
     return {(c.role, c.name): clean(row[c.index]) if c.index < len(row) else None for c in columns}
 
 
-def _visit_key(values: dict[tuple[str | None, str], str | None], position: int) -> tuple[Any, ...]:
+def _visit_key(values: Row, position: int) -> tuple[Any, ...]:
     for name in ("repair_order_number", "invoice_number"):
         if value := values.get((VISIT, name)):
-            return (name, re.sub(r"\W", "", value).upper())
+            return (name, _norm_key(value))
     date, km = values.get((VISIT, "service_date")), values.get((VISIT, "odometer_reading"))
     if date and km:
         return ("visit", date, km)
     return ("row", position)
+
+
+def _norm_key(value: str) -> str:
+    return re.sub(r"\W", "", value).upper()
+
+
+KEY_NAMES = {"repair_order_number": "ro", "invoice_number": "invoice", "visit": "date_km", "row": "row"}
+
+
+def _group(body: list[Row]) -> tuple[dict[tuple[Any, ...], list[Row]], Counter[str], int]:
+    """T7: rows -> visits. ``(groups, keys used per visit, continuation rows)``.
+
+    A row without a repair order, invoice or service date but with line data continues the visit above it
+    (exports that print the visit's cells only on its first row, like merged cells). Rows that carry only the
+    invoice number join the repair order that another row pairs with that invoice.
+    """
+    alias: dict[tuple[Any, ...], tuple[Any, ...]] = {}
+    for values in body:
+        ro, invoice = values.get((VISIT, "repair_order_number")), values.get((VISIT, "invoice_number"))
+        if ro and invoice:
+            alias.setdefault(("invoice_number", _norm_key(invoice)), ("repair_order_number", _norm_key(ro)))
+    numbered = any((VISIT, n) in body[0] for n in ("repair_order_number", "invoice_number"))
+    groups: dict[tuple[Any, ...], list[Row]] = {}
+    continued, last = 0, None
+    for position, values in enumerate(body):
+        keyless = not any(values.get((VISIT, k)) for k in VISIT_KEYS)
+        has_line = any(v is not None for (role, _), v in values.items() if role == LINE)
+        if last is not None and numbered and keyless and has_line:
+            groups[last].append(values)
+            continued += 1
+            continue
+        key = _visit_key(values, position)
+        last = key = alias.get(key, key)
+        groups.setdefault(key, []).append(values)
+    return groups, Counter(KEY_NAMES[str(k[0])] for k in groups), continued
 
 
 def _line_type(value: str | None) -> str | None:
@@ -279,7 +352,9 @@ def _row_line(values: dict[tuple[str | None, str], str | None]) -> list[dict[str
                 "part_description": get("part_description") or (description if kind == "part" else None),
                 "part_quantity": number(get("part_quantity")),
                 "part_unit_price": number(get("part_unit_price")),
-                "amount": number(get("amount")) if kind == "part" else None,
+                # The row's amount belongs to its part line when the row is a part or made no labour line
+                # (e.g. line type "Sublet" with a part number).
+                "amount": number(get("amount")) if kind == "part" or not lines else None,
             }
         )
     return [line for line in lines if any(v is not None for k, v in line.items() if k != "line_type")]
@@ -318,9 +393,51 @@ def _close(a: float, b: float) -> bool:
     return abs(a - b) <= max(1.0, 0.01 * max(abs(a), abs(b)))
 
 
+def _per_line_columns(groups: Sequence[list[Row]]) -> tuple[set[str], bool]:
+    """T8/T9, line-per-row sheets: visit amount columns (and the tax columns) whose value differs between the
+    rows of any one visit hold each line's own value. Decided for the whole sheet, so a one-line visit is read
+    the same way as the others."""
+    fields = {
+        name
+        for name in VISIT_NUMBERS
+        for group in groups
+        if len({n for row in group if (n := number(row.get((VISIT, name)))) is not None}) > 1
+    }
+    tax = any(len({t for row in group if (t := _taxes(row)) is not None}) > 1 for group in groups)
+    return fields, tax
+
+
+def _per_line_amounts(
+    group: list[Row], fields: set[str], notes: Counter[str], stats: Counter[str]
+) -> list[Row]:
+    """Sum each per-line visit amount for the visit; the invoice amount also becomes each line's amount."""
+    group = [dict(row) for row in group]
+    for name in sorted(fields):
+        found = [(row, n) for row in group if (n := number(row.get((VISIT, name)))) is not None]
+        if not found:
+            continue
+        for row, n in found:
+            if name == "total_invoice_amount" and row.get((LINE, "amount")) is None:
+                row[(LINE, "amount")] = str(n)
+            row[(VISIT, name)] = None
+        group[0][(VISIT, name)] = str(round(sum(n for _, n in found), 2))
+        stats[f"summed:{name}"] += 1
+        notes[
+            f"{name} differs between the lines of a visit, so it was read per line and summed per visit."
+        ] += 1
+    return group
+
+
 def _build_visit(
-    group: list[dict[tuple[str | None, str], str | None]], per_line: bool, notes: Counter[str]
+    group: list[Row],
+    per_line: bool,
+    notes: Counter[str],
+    stats: Counter[str],
+    line_fields: set[str] | None = None,
+    line_tax: bool = False,
 ) -> dict[str, Any]:
+    if per_line and line_fields:
+        group = _per_line_amounts(group, line_fields, notes, stats)
     first = group[0]
 
     def value(role: str, name: str) -> str | None:
@@ -331,23 +448,33 @@ def _build_visit(
         name: number(value(VISIT, name)) if name in VISIT_NUMBERS else value(VISIT, name) for name in names
     }
     if visit.get("tax_amount") is None:
-        visit["tax_amount"] = _taxes(first)
+        # T9: tax columns per row. Rows of one visit with different tax each carry their own line's tax.
+        per_row = [t for row in group if (t := _taxes(row)) is not None]
+        if per_line and line_tax and len(per_row) > 1:
+            visit["tax_amount"] = round(sum(per_row), 2)
+            stats["tax_from_lines"] += 1
+            notes["Tax differs between the lines of a visit, so the lines' tax was summed."] += 1
+        else:
+            visit["tax_amount"] = per_row[0] if per_row else None
     parts, labour, total, tax = (
         visit.get("total_parts_amount"),
         visit.get("total_labor_amount"),
         visit.get("total_invoice_amount"),
         visit.get("tax_amount"),
     )
+    discount = visit.get("discount_amount") or 0.0
     if (
         total is not None
         and parts is not None
         and labour is not None
         and tax
-        and _close(total, parts + labour)
+        and (_close(total, parts + labour) or (discount and _close(total, parts + labour - discount)))
     ):
         visit["total_invoice_amount"] = round(total + tax, 2)
+        stats["tax_added"] += 1
         notes[
-            "The amount column equals parts + labour before tax, so tax was added to give the invoice total."
+            "The amount column equals parts + labour (less discount) before tax, so tax was added to give "
+            "the invoice total."
         ] += 1
     hints = {name: v for (role, name) in first if role == HINT and (v := value(role, name)) is not None}
     if hints:
@@ -359,6 +486,7 @@ def _build_visit(
     else:
         lines, unpaired = _list_lines(first)
         if unpaired:
+            stats["codes_unattached"] += 1
             notes[
                 "Labour/part descriptions and codes are listed in separate sorted orders, so codes were "
                 "not attached to lines."
@@ -411,13 +539,29 @@ def _unmapped(
     }
 
 
+def vin_brand(header: list[str], rows: list[list[str]]) -> str | None:
+    """T3 brand hint: the make the VIN column's manufacturer code (first 3 characters) names most often."""
+    indexes = [c.index for c in _columns(header) if (c.role, c.name) == (VEHICLE, "vin")]
+    makes = Counter(
+        make
+        for row in rows
+        for i in indexes
+        if i < len(row) and (vin := clean(row[i])) and (make := WMI_MAKES.get(_norm_key(vin)[:3]))
+    )
+    return makes.most_common(1)[0][0] if makes else None
+
+
 def read_sheets(
-    sheets: Sequence[dict[str, Any]], profiles: Sequence[FormatProfile] | None = None
+    sheets: Sequence[dict[str, Any]],
+    profiles: Sequence[FormatProfile] | None = None,
+    brand: str | None = None,
 ) -> TableReading:
     """Read every qualifying sheet (``{"name", "rows"}`` as ``documents.extract`` returns them).
 
     ``profiles`` are the formats to detect (default: the packaged ones; the tool adds the tenant's drafts).
+    ``brand`` is the caller's brand hint for T3; without it, each sheet's VIN gives one when it can.
     """
+    brand = (brand or "").strip() or None
     profiles = load_profiles() if profiles is None else profiles
     by_id = {p.id: p for p in profiles}
     reading = TableReading()
@@ -434,7 +578,10 @@ def read_sheets(
             continue
         header = rows[found.row]
         # T3: which known export format the header belongs to (None = unknown, read with columns.py).
-        match = detect_format(header, profiles)
+        # The brand hint is the caller's, else the make the sheet's VINs name.
+        from_vin = None if brand else vin_brand(header, rows[found.row + 1 :])
+        hint, hint_source = (brand, "input") if brand else (from_vin, "vin") if from_vin else (None, None)
+        match = detect_format(header, profiles, hint)
         profile = by_id.get(match.profile) if match.profile else None
         columns = _columns(header, profile)
         below = rows[found.row + 1 :]
@@ -453,6 +600,9 @@ def read_sheets(
                 "known": found.known,
                 "anchors": found.anchors,
                 "repeated": len(below) - len(data_rows),
+                # T6: data rows kept, and rows dropped because no known column holds a value in them.
+                "kept": len(body),
+                "dropped": len(data_rows) - len(body),
             }
         )
         reading.formats.append(
@@ -463,21 +613,50 @@ def read_sheets(
                 "score": match.score,
                 "candidates": match.candidates,
                 "approval": profile.approval if profile is not None else None,
+                "hint": hint,
+                "hint_source": hint_source,
+                "hint_matched": match.hint_matched,
+                "hinted": match.hinted,
             }
         )
-        if profile is None and (request := _unmapped(name, header, columns, body)) is not None:
-            request["closest"] = match.candidates[0] if match.candidates else None
+        # T4 runs for an unknown format, and for one the brand hint let through under MATCH_THRESHOLD: such
+        # a profile's signature is unchecked (rough), so its unknown columns go to the model, not to extras.
+        weak = profile is not None and bool(match.hint_matched) and match.score < MATCH_THRESHOLD
+        if (profile is None or weak) and (request := _unmapped(name, header, columns, body)) is not None:
+            # T4 context: the hinted brand's profile when there is one, else the closest profile.
+            request["closest"] = match.hinted or (match.candidates[0] if match.candidates else None)
+            request["brand"] = match.hinted["brand"] if match.hinted else hint
+            request["reason"] = "weak_match" if weak else "unknown_format"
             reading.unmapped.append(request)
         reading.sheets.append(name)
         reading.rows += len(body)
         reading.mapped.update({c.header: c.name for c in columns if c.role not in (None, IGNORE)})
-        groups: dict[tuple[Any, ...], list[dict[tuple[str | None, str], str | None]]] = {}
-        for position, values in enumerate(body):
-            groups.setdefault(_visit_key(values, position), []).append(values)
+        # T7: group rows into visits and choose the layout.
+        groups, keys, continued = _group(body)
         per_line = any(len(g) > 1 for g in groups.values()) or any(
             c.role == LINE and c.name in ("line_type", "description", "amount") for c in columns
         )
-        visits.extend(_build_visit(group, per_line, notes) for group in groups.values())
+        stats: Counter[str] = Counter()
+        line_fields, line_tax = _per_line_columns(list(groups.values())) if per_line else (set(), False)
+        built = [
+            _build_visit(group, per_line, notes, stats, line_fields, line_tax) for group in groups.values()
+        ]
+        visits.extend(built)
+        kinds = Counter(str(line.get("line_type")) for v in built for line in v["lines"])
+        reading.visit_reads.append(
+            {
+                "sheet": name,
+                "layout": "line_per_row" if per_line else "visit_per_row",  # T7
+                "visits": len(built),
+                "keys": dict(keys),  # T7: visits per key used (ro, invoice, date_km, row)
+                "continued": continued,  # T7: rows joined to the visit above them
+                "lines": {k: kinds[k] for k in ("labour", "part", "other")},  # T8
+                "codes_unattached": stats["codes_unattached"],  # T8: visits whose codes were not attached
+                "tax_added": stats["tax_added"],  # T9
+                "tax_from_lines": stats["tax_from_lines"],  # T9
+                "summed": sorted(k.split(":", 1)[1] for k in stats if k.startswith("summed:")),  # T8/T9
+            }
+        )
         all_rows.extend(body)
         for column in columns:
             if column.role is not None:

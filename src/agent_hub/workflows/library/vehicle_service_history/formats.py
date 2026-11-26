@@ -12,6 +12,11 @@ the header (spellings compared as ``columns.normalise_header`` does). A score of
 ``MATCH_THRESHOLD`` selects the format; otherwise the format is unknown and the sheet is read with the
 general column dictionary (``columns.py``), as before.
 
+A **brand hint** (the brand the caller gives, or the make the sheet's VIN names) lets that brand's profiles
+match from ``HINT_THRESHOLD``: 19 of the 20 signatures still hold every raw name of their brand sheet, so a
+real export of that brand may score well under 0.8. The hint never overrides: another brand scoring at least
+``MATCH_THRESHOLD`` and higher still wins, and the answer says the hint did not match (a review note).
+
 Step T4 drafts a profile for a sheet whose format is unknown (a model maps its unknown columns); drafts are
 stored per tenant (``store.format_profiles``) with ``approval: pending`` and passed to ``detect_format`` with
 the packaged ones. Step T5 reads a matched sheet **profile-first**: a header a profile field lists in
@@ -37,7 +42,17 @@ from agent_hub.workflows.library.vehicle_service_history.columns import (
 
 FORMATS_DIR = Path(__file__).with_name("formats")
 MATCH_THRESHOLD = 0.8
+# TO RECONSIDER once each brand has a real export: the score a hinted brand's profile needs.
+HINT_THRESHOLD = 0.6
 CANDIDATES = 3
+# Brand words that say nothing about the brand, and short names people use for a brand.
+BRAND_NOISE = {"motor", "motors", "india", "ltd", "limited", "cars", "auto", "automobiles", "and"}
+BRAND_ALIASES = {
+    "vw": "volkswagen",
+    "merc": "mercedes",
+    "jlr": "jaguar land rover",
+    "maruti": "maruti suzuki",
+}
 
 
 SourceKind = Literal["spreadsheet", "pdf", "word", "document", "unknown"]
@@ -144,8 +159,25 @@ class FormatMatch:
 
     profile: str | None  # the chosen profile's id; None = unknown format
     brand: str | None
-    score: float  # the best profile's score, chosen or not
-    candidates: list[dict[str, Any]] = field(default_factory=list)  # best first: {profile, brand, score}
+    score: float  # the chosen profile's score; when none is chosen, the best score
+    candidates: list[dict[str, Any]] = field(default_factory=list)  # chosen first: {profile, brand, score}
+    hint: str | None = None  # the brand hint used, if any
+    # True: the chosen profile is the hinted brand's; False: another brand's; None: no hint or no format.
+    hint_matched: bool | None = None
+    hinted: dict[str, Any] | None = None  # the hinted brand's best profile, chosen or not
+
+
+def _brand_words(text: str) -> frozenset[str]:
+    key = normalise_header(text.replace("&", " "))
+    key = BRAND_ALIASES.get(key, key)
+    words = set(key.split())
+    return frozenset(words - BRAND_NOISE or words)
+
+
+def same_brand(hint: str, brand: str) -> bool:
+    """ "Tata" and "Tata Motors", "Jaguar" and "Jaguar Land Rover", "VW" and "Volkswagen" are one brand."""
+    a, b = _brand_words(hint), _brand_words(brand)
+    return bool(a and b) and (a <= b or b <= a)
 
 
 def load_profiles(directory: Path = FORMATS_DIR) -> tuple[FormatProfile, ...]:
@@ -167,25 +199,39 @@ def _load(directory: Path) -> tuple[FormatProfile, ...]:
     return tuple(profiles.values())
 
 
-def detect_format(header: Sequence[str], profiles: Sequence[FormatProfile] | None = None) -> FormatMatch:
-    """Score ``header`` against every profile; the best one at or above ``MATCH_THRESHOLD`` is chosen.
+def detect_format(
+    header: Sequence[str], profiles: Sequence[FormatProfile] | None = None, hint: str | None = None
+) -> FormatMatch:
+    """Score ``header`` against every profile and choose its format.
 
-    Ties go to the profile with the larger signature (more evidence), then to the id.
+    1. the best profile at or above ``MATCH_THRESHOLD``;
+    2. else, with a ``hint``, the hinted brand's best profile at or above ``HINT_THRESHOLD``;
+    3. else unknown (step T4).
+
+    Ties go to the hinted brand, then to the larger signature (more evidence), then to the id. Scores are
+    rounded to 2 decimals before they are compared, as they are reported.
     """
     found = {normalise_header(h) for h in header if h}
+    hint = (hint or "").strip() or None
     scored = []
     for profile in load_profiles() if profiles is None else profiles:
         keys = profile.keys
         hits = len(keys & found)
-        if hits:
-            scored.append((hits / len(keys), len(keys), profile))
-    scored.sort(key=lambda s: (-s[0], -s[1], s[2].id))
-    candidates = [
-        {"profile": p.id, "brand": p.brand, "score": round(s, 2)} for s, _, p in scored[:CANDIDATES]
-    ]
-    if not scored:
-        return FormatMatch(None, None, 0.0)
-    score, best = round(scored[0][0], 2), scored[0][2]  # decided on the score that is reported
-    if score < MATCH_THRESHOLD:
-        return FormatMatch(None, None, score, candidates)
-    return FormatMatch(best.id, best.brand, score, candidates)
+        hinted = hint is not None and same_brand(hint, profile.brand)
+        if hits or hinted:  # the hinted brand's profiles are kept even at 0 (reported, and T4's context)
+            scored.append((round(hits / len(keys), 2), hinted, len(keys), profile))
+    scored.sort(key=lambda s: (-s[0], not s[1], -s[2], s[3].id))
+    view = lambda s: {"profile": s[3].id, "brand": s[3].brand, "score": s[0]}  # noqa: E731
+    best_hinted = next((s for s in scored if s[1]), None)
+    chosen = scored[0] if scored and scored[0][0] >= MATCH_THRESHOLD else None
+    if chosen is None and best_hinted is not None and best_hinted[0] >= HINT_THRESHOLD:
+        chosen = best_hinted
+    order = ([chosen] if chosen else []) + [s for s in scored if s is not chosen and s[0] > 0]
+    candidates = [view(s) for s in order[:CANDIDATES]]
+    hinted_view = view(best_hinted) if best_hinted else None
+    if chosen is None:
+        best = max((s[0] for s in scored), default=0.0)
+        return FormatMatch(None, None, best, candidates, hint, None, hinted_view)
+    matched = chosen[1] if hint is not None else None
+    profile = chosen[3]
+    return FormatMatch(profile.id, profile.brand, chosen[0], candidates, hint, matched, hinted_view)

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -28,7 +28,11 @@ from agent_hub.tools.errors import ToolFailure
 from agent_hub.tools.native.decorator import hub_tool
 from agent_hub.workflows.library.vehicle_service_history import batches as batching
 from agent_hub.workflows.library.vehicle_service_history.assemble import assemble, combine
-from agent_hub.workflows.library.vehicle_service_history.formats import FormatProfile, load_profiles
+from agent_hub.workflows.library.vehicle_service_history.formats import (
+    MATCH_THRESHOLD,
+    FormatProfile,
+    load_profiles,
+)
 from agent_hub.workflows.library.vehicle_service_history.mapping import (
     check_answer,
     draft_profile,
@@ -101,6 +105,12 @@ class ReadTableArgs(BaseModel):
         default=None,
         description="The kind the upload router detected; when given, the file is not detected again",
     )
+    brand: str | None = Field(
+        default=None,
+        max_length=100,
+        description="Step T3 brand hint (e.g. Audi): that brand's formats match at a lower score. Without "
+        "it, the sheet's VIN gives one when its manufacturer code is known.",
+    )
 
 
 class ParseItem(BaseModel):
@@ -124,6 +134,33 @@ class SheetHeader(BaseModel):
     known: int = Field(description="Distinct known fields the header names")
     anchors: list[str] = Field(default_factory=list, description="Visit keys the header names")
     repeated: int = Field(0, description="Copies of the header found further down and dropped")
+    kept: int = Field(0, description="Step T6: data rows kept")
+    dropped: int = Field(0, description="Step T6: rows dropped because no known column holds a value")
+
+
+class LineCounts(BaseModel):
+    labour: int = 0
+    part: int = 0
+    other: int = 0
+
+
+class SheetVisits(BaseModel):
+    """Steps T7 to T9 for one used sheet: how rows became visits and lines, and what was derived."""
+
+    sheet: str
+    layout: str = Field(description="T7: visit_per_row (lines in comma lists) or line_per_row")
+    visits: int
+    keys: dict[str, int] = Field(description="T7: visits per key used: ro, invoice, date_km, row")
+    continued: int = Field(0, description="T7: rows with no visit key joined to the visit above them")
+    lines: LineCounts = Field(description="T8: lines by type")
+    codes_unattached: int = Field(
+        0, description="T8: visits whose codes were not attached (lists sorted apart)"
+    )
+    tax_added: int = Field(0, description="T9: visits whose pre-tax amount got the tax added")
+    tax_from_lines: int = Field(0, description="T9: visits whose tax was summed from their lines")
+    summed: list[str] = Field(
+        default_factory=list, description="T8/T9: visit amount columns read per line and summed per visit"
+    )
 
 
 class SkippedSheet(BaseModel):
@@ -148,6 +185,12 @@ class SheetFormat(BaseModel):
     approval: str | None = Field(
         default=None, description="approved, or pending for a format drafted by step T4 and not yet reviewed"
     )
+    hint: str | None = Field(default=None, description="Brand hint used (given, or the VIN's make)")
+    hint_source: str | None = Field(default=None, description="input or vin")
+    hint_matched: bool | None = Field(
+        default=None, description="The chosen format is the hinted brand's (false: another brand's)"
+    )
+    hinted: FormatCandidate | None = Field(default=None, description="The hinted brand's best profile")
 
 
 class ColumnMapRequest(BaseModel):
@@ -162,6 +205,11 @@ class ColumnMapRequest(BaseModel):
     known: dict[str, str] = Field(description="header -> role.field already known to columns.py")
     columns: list[str] = Field(description="The unknown headers asked about")
     closest: FormatCandidate | None = None
+    brand: str | None = Field(default=None, description="The brand hint, used as the draft's brand")
+    reason: Literal["unknown_format", "weak_match"] = Field(
+        default="unknown_format",
+        description="unknown_format: no profile matched; weak_match: the brand hint chose one under 0.8",
+    )
 
 
 class ReadTableResult(BaseModel):
@@ -174,6 +222,7 @@ class ReadTableResult(BaseModel):
     extension: str = ""
     extension_mismatch: bool = False
     path: str = Field(default="D", description='"T" when read here as a spreadsheet, "D" for doc.parse')
+    brand_hint: str | None = Field(default=None, description="The brand hint the caller gave (T3)")
     sheets: list[str] = Field(default_factory=list)
     sheet_reads: list[SheetRead] = Field(default_factory=list, description="Step T1: every sheet read")
     truncated: bool = False
@@ -182,6 +231,7 @@ class ReadTableResult(BaseModel):
         default_factory=list, description="Step T2: sheets with no usable header row, with the reason"
     )
     formats: list[SheetFormat] = Field(default_factory=list, description="Step T3: format per sheet used")
+    visit_reads: list[SheetVisits] = Field(default_factory=list, description="Steps T7-T9 per sheet used")
     rows: int = 0
     visits: int = 0
     lines: int = 0
@@ -223,13 +273,39 @@ def _draft_note(found: dict[str, Any]) -> str:
 def _unknown_format_note(found: dict[str, Any]) -> str:
     best = found["candidates"][0] if found["candidates"] else None
     closest = f" (closest: {best['brand']}, score {best['score']})" if best else ""
-    return (
+    note = (
         f"Sheet {found['sheet']}: export format not recognised{closest}; read with the general column list."
     )
+    if found.get("hint") and not found.get("hinted"):
+        note += f" There is no format profile for {found['hint']} yet."
+    return note
+
+
+def _hint_note(found: dict[str, Any]) -> str | None:
+    """T3: say when the brand hint and the export disagree, or when the hint let a weak match through."""
+    hint, sheet = found.get("hint"), found["sheet"]
+    where = "brand given" if found.get("hint_source") == "input" else "VIN"
+    if not hint or found["profile"] is None:
+        return None
+    if found.get("hint_matched") is False:
+        return (
+            f"Sheet {sheet}: the {where} says {hint}, but the export matches {found['brand']}'s format "
+            f"({found['profile']}, score {found['score']}); check the brand or the file."
+        )
+    if found["score"] < MATCH_THRESHOLD:
+        return (
+            f"Sheet {sheet}: read as {found['brand']}'s format at score {found['score']}, accepted because "
+            f"the {where} names {hint} (without it {MATCH_THRESHOLD} is needed)."
+        )
+    return None
 
 
 async def _read_document(
-    ctx: ToolExecContext, file_id: str, kind_hint: str | None, profiles: list[FormatProfile]
+    ctx: ToolExecContext,
+    file_id: str,
+    kind_hint: str | None,
+    profiles: list[FormatProfile],
+    brand: str | None = None,
 ) -> ReadTableResult:
     """Steps S1/S2 and T1 to T5 for one document; T4 requests are listed, not answered."""
     data, stored = await _read_file(ctx, file_id)
@@ -252,6 +328,7 @@ async def _read_document(
         "sha256": getattr(stored, "sha256", None),
         "extension": extension(name),
         "extension_mismatch": extension_mismatch(name, kind),
+        "brand_hint": brand,
     }
     result = ReadTableResult(**intake, tabular=False)
     if kind in TABLE_KINDS:
@@ -272,11 +349,12 @@ async def _read_document(
         intake.update(sheet_reads=sheet_reads, truncated=extraction.truncated)
         result = ReadTableResult(**intake, tabular=False)
         # T2 onwards: header, columns, visits, lines.
-        reading = await asyncio.to_thread(read_sheets, extraction.sheets, profiles)
+        reading = await asyncio.to_thread(read_sheets, extraction.sheets, profiles, brand)
         intake.update(
             headers=[SheetHeader(**h) for h in reading.headers],
             skipped_sheets=[SkippedSheet(**k) for k in reading.skipped],
             formats=[SheetFormat(**f) for f in reading.formats],
+            visit_reads=[SheetVisits(**v) for v in reading.visit_reads],
         )
         result = ReadTableResult(**intake, tabular=False)
         if reading.tabular and reading.extraction is not None:
@@ -286,6 +364,7 @@ async def _read_document(
                 notes.append(f"Only the first {MAX_ROWS:,} rows were read from: {', '.join(cut)}.")
             notes.extend(f"Sheet {k['sheet']} was not read: {k['reason']}." for k in reading.skipped)
             notes.extend(_unknown_format_note(f) for f in reading.formats if f["profile"] is None)
+            notes.extend(n for f in reading.formats if (n := _hint_note(f)) is not None)
             notes.extend(_draft_note(f) for f in reading.formats if f.get("approval") == "pending")
             result = ReadTableResult(
                 **intake,
@@ -324,6 +403,8 @@ async def _column_maps(
                 known=request["known"],
                 columns=[c["header"] for c in request["columns"]],
                 closest=request.get("closest"),
+                brand=request.get("brand"),
+                reason=request.get("reason", "unknown_format"),
             )
         )
     return requests
@@ -345,7 +426,7 @@ async def _column_maps(
     tags=["vehicle", "document", "extraction"],
 )
 async def read_table(args: ReadTableArgs, ctx: ToolExecContext) -> ReadTableResult:
-    result = await _read_document(ctx, args.file_id, args.kind, await _profiles(ctx))
+    result = await _read_document(ctx, args.file_id, args.kind, await _profiles(ctx), args.brand)
     if not result.tabular:
         result.parse = [ParseItem(file_id=args.file_id)]
     # The S1/S2 (intake) and T events of this document, in the step's audit details.
@@ -360,15 +441,35 @@ async def read_table(args: ReadTableArgs, ctx: ToolExecContext) -> ReadTableResu
         known_columns={h.sheet: h.known for h in result.headers},
         repeated_headers=sum(h.repeated for h in result.headers),
         skipped_sheets=[k.model_dump() for k in result.skipped_sheets],
+        # T6 event: rows kept and dropped (empty, or values only in unknown / contact columns) per sheet.
+        rows_kept={h.sheet: h.kept for h in result.headers},
+        rows_dropped={h.sheet: h.dropped for h in result.headers},
         # T3 event: chosen format, its score and the runner-up per sheet.
         format_profiles={f.sheet: f.profile for f in result.formats},
         format_scores={f.sheet: f.score for f in result.formats},
+        format_brand_hint={f.sheet: f.hint for f in result.formats},
+        format_hint_source={f.sheet: f.hint_source for f in result.formats},
+        format_hint_matched={f.sheet: f.hint_matched for f in result.formats},
         format_runner_up={
             f.sheet: f.candidates[1].model_dump() if len(f.candidates) > 1 else None for f in result.formats
         },
         draft_formats=[f.profile for f in result.formats if f.approval == "pending"],
+        # T7 event: layout, key used and rows continued per sheet.
+        layouts={v.sheet: v.layout for v in result.visit_reads},
+        visit_keys={v.sheet: v.keys for v in result.visit_reads},
+        rows_continued={v.sheet: v.continued for v in result.visit_reads},
+        # T8 event: lines by type, visits whose codes were not attached.
+        lines_by_type={
+            k: sum(getattr(v.lines, k) for v in result.visit_reads) for k in ("labour", "part", "other")
+        },
+        visits_codes_unattached=sum(v.codes_unattached for v in result.visit_reads),
+        # T9 event: visits with tax added or summed from lines, amounts summed from lines.
+        visits_tax_added=sum(v.tax_added for v in result.visit_reads),
+        visits_tax_from_lines=sum(v.tax_from_lines for v in result.visit_reads),
+        amounts_summed_from_lines={v.sheet: v.summed for v in result.visit_reads if v.summed},
         # T4 event (request side): sheets sent to the columns model step and how many columns each.
         column_map_requests={r.sheet: len(r.columns) for r in result.column_maps},
+        column_map_reasons={r.sheet: r.reason for r in result.column_maps},  # unknown_format / weak_match
         kind=result.kind,
         detected_by="router" if args.kind in KNOWN_KINDS else "read_table",
         size=result.size,
@@ -474,6 +575,7 @@ async def apply_column_maps(args: ApplyColumnMapsArgs, ctx: ToolExecContext) -> 
                 "known": dict(request.get("known") or {}),
                 "columns": [{"header": h} for h in request.get("columns") or []],
                 "closest": request.get("closest"),
+                "brand": request.get("brand"),
             }
             mapped, unmapped, rejected = check_answer(asked, answer)
             draft = DraftFormat(
@@ -506,7 +608,11 @@ async def apply_column_maps(args: ApplyColumnMapsArgs, ctx: ToolExecContext) -> 
         # Read again with the drafts: T3 now matches each sheet to its draft and T5 reads it profile-first.
         known = {p.id for p in new}
         again = await _read_document(
-            ctx, str(table["file_id"]), table.get("kind"), [p for p in profiles if p.id not in known] + new
+            ctx,
+            str(table["file_id"]),
+            table.get("kind"),
+            [p for p in profiles if p.id not in known] + new,
+            table.get("brand_hint"),
         )
         again.notes = [*again.notes, *notes]
         tables.append(again.model_dump(mode="json"))

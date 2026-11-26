@@ -75,6 +75,13 @@ Recently built:
   `FormatMatch(profile, brand, score, candidates)`. Score = share of the signature found; ≥ 0.8 → known.
   Unknown → still read with `columns.py` plus a `TABLE_READ` note naming the closest format. Monitor
   `format_profiles`, `format_scores`, `format_runner_up`.
+  **Brand hint** (⚠ to reconsider): optional workflow input `brand` → `read_table(brand=)`, else the VIN's
+  make (`table.vin_brand`). Best ≥ 0.8 wins; else the hinted brand's best ≥ 0.6 (`HINT_THRESHOLD`); else
+  unknown → T4 (hinted profile = model context, hint = draft brand). A hinted match under 0.8 also sends
+  its unknown columns to T4 (`reason: weak_match`, monitor `column_map_reasons`); its draft (whole header)
+  then wins at 1.0 next time. `same_brand` matches loosely. Notes on
+  disagreement or a sub-0.8 hinted match; monitor `format_brand_hint`, `format_hint_source`,
+  `format_hint_matched`. Invoke with the multipart part `input={"brand":"Audi"}` next to the `documents` parts.
   Signatures: only Audi is `signature_checked: true` (16 headers trimmed against Audi.xlsx; a rebuild keeps
   it). The other 19 hold every raw name the sheet quotes, so they only match an export carrying ~all of
   them: trim each against a real export, then set `signature_checked: true`. Audi.xlsx: Audi 1.0,
@@ -139,7 +146,7 @@ Already broken before this work (not ours): lint-imports "Only the storage layer
 (`common/jsonutil` imports `bson`); ruff errors in `operations/migrate_ids.py`, `store/migrate.py`,
 `tests/integration/test_store_live.py`.
 
-Baseline: 968 passed, 1 skipped (the live-Mongo store test needs `HUB_TEST_MONGO_URL`).
+Baseline: 984 passed, 1 skipped (the live-Mongo store test needs `HUB_TEST_MONGO_URL`).
 
 ## 7. Running the workflow locally
 

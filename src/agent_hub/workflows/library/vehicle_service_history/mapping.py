@@ -13,6 +13,8 @@ TO RECONSIDER (decided for now, open for review):
   mapped column is read by the existing code; canonical name and tier are attached where they exist;
 - a draft is used before review (the sheet is read with it at once, with a note saying so);
 - sheets that step T2 skipped (no header row with 3 known columns) never reach T4;
+- a format the brand hint chose under 0.8 (``reason: weak_match``) also goes to T4; its draft (whole header,
+  so it scores 1.0 next time) then replaces that packaged profile for this export, value maps included (T10);
 - a draft is made only when the sheet has unknown columns with data.
 """
 
@@ -54,6 +56,12 @@ def _closest(request: dict[str, Any]) -> FormatProfile | None:
 def request_text(document: str, request: dict[str, Any]) -> str:
     """The text file the ``columns`` step appends to its prompt."""
     out = [f"Spreadsheet: {document}, sheet {request['sheet']}", ""]
+    if request.get("reason") == "weak_match" and (closest := request.get("closest")):
+        out += [
+            f"This sheet was read as {closest['brand']}'s export format (score {closest['score']}), but "
+            "these columns are not in that format.",
+            "",
+        ]
     out.append("Columns already understood (do not map these again):")
     out.extend(f'- "{header}" -> {target}' for header, target in request["known"].items())
     out += ["", "Columns to map (header: sample values):"]
@@ -143,7 +151,11 @@ def draft_profile(
     closest = request.get("closest") or {}
     return FormatProfile(
         id=draft_id(request["header"]),
-        brand=str(closest.get("brand") or "Unknown") if (closest.get("score") or 0) >= 0.5 else "Unknown",
+        brand=str(
+            request.get("brand")  # the T3 brand hint (given, or the VIN's make)
+            or (closest.get("brand") if (closest.get("score") or 0) >= 0.5 else None)
+            or "Unknown"
+        ),
         title=f"Drafted from {document}, sheet {request['sheet']}",
         source=document,
         source_kind="spreadsheet",

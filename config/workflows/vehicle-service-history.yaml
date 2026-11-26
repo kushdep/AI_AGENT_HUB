@@ -41,6 +41,9 @@ spec:
         default: []
         items: {type: object}
       hints: {type: string, default: "", description: Optional extra instructions for the extractor}
+      # Step T3 brand hint (e.g. "Audi", "Tata", "VW"): that brand's export formats match at a lower score.
+      # Without it, each sheet's VIN gives the hint when its manufacturer code is known.
+      brand: {type: string, default: "", maxLength: 100, description: Optional vehicle brand (make) of the uploads}
   steps:
     # Spreadsheet exports are read by column here; every other document gets parse: [{file_id}].
     - id: tables
@@ -49,6 +52,7 @@ spec:
       args:
         file_id: "${item.file_id}"
         kind: "${item.kind?}"  # detected once by the upload router
+        brand: "${input.brand?}"
 
     # Step T4 (TO RECONSIDER): sheets whose export format no profile matched and that still have unknown
     # columns with data. The model maps each unknown column to one target; vehicle.apply_column_maps checks

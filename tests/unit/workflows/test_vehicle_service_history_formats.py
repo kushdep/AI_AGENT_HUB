@@ -161,3 +161,68 @@ def test_t5_targets_are_checked() -> None:
         FormatProfile.model_validate(
             {"id": "x", "brand": "X", "signature": ["a"], "fields": [{**field, "maps_to": "visit.km"}]}
         )
+
+
+# 11 of the Audi profile's 16 signature headers: score 0.69, under 0.8 but over the 0.6 a hint needs.
+AUDI_PART = [
+    "VIN", "Reg. No.", "RO No", "RO Type", "RO Creation Date", "Mileage In", "Customer Voice",
+    "Labor Description", "Part Description", "Labor Amount", "Item Amount",
+]  # fmt: skip
+
+
+def test_brand_names_match_loosely() -> None:
+    from agent_hub.workflows.library.vehicle_service_history.formats import same_brand
+
+    assert same_brand("Tata", "Tata Motors") and same_brand("Land Rover", "Jaguar Land Rover")
+    assert (
+        same_brand("VW", "Volkswagen")
+        and same_brand("nissan", "Nissan & Datsun")
+        and same_brand("MG", "MG Motor")
+    )
+    assert not same_brand("Audi", "BMW") and not same_brand("Motors", "Tata Motors")
+
+
+def test_brand_hint_lets_that_brand_match_lower() -> None:
+    plain = detect_format(AUDI_PART)
+    assert plain.profile is None and plain.score == 0.69 and plain.hint is None
+    hinted = detect_format(AUDI_PART, hint="audi")
+    assert (hinted.profile, hinted.score, hinted.hint, hinted.hint_matched) == (
+        "audi_dms_v1",
+        0.69,
+        "audi",
+        True,
+    )
+    assert hinted.candidates[0]["profile"] == "audi_dms_v1"
+    # Under the hint threshold it stays unknown, and the hinted brand's best profile is still reported.
+    weak = detect_format(AUDI_PART[:8], hint="Audi")
+    assert weak.profile is None and weak.hinted == {"profile": "audi_dms_v1", "brand": "Audi", "score": 0.5}
+    # A hint for a brand without profiles changes nothing.
+    assert detect_format(AUDI_PART, hint="Porsche").profile is None
+
+
+def test_brand_hint_never_overrides_a_strong_match() -> None:
+    match = detect_format(AUDI_HEADER, hint="Maruti Suzuki")
+    assert (match.profile, match.score, match.hint_matched) == ("audi_dms_v1", 1.0, False)
+    assert match.hinted is not None and match.hinted["brand"] == "Maruti Suzuki"
+
+
+def test_brand_hint_breaks_ties() -> None:
+    twin = MARUTI.model_copy(update={"id": "suzuki_dms_v1", "brand": "Suzuki Clone"})
+    header = list(MARUTI.signature)
+    assert detect_format(header, [twin, MARUTI]).profile == "maruti_dms_v1"  # same size: by id
+    assert detect_format(header, [twin, MARUTI], hint="Suzuki Clone").profile == "suzuki_dms_v1"
+
+
+def test_read_sheets_takes_the_hint_from_the_vin() -> None:
+    columns = [AUDI_HEADER.index(h) for h in AUDI_PART]
+    rows = [[row[i] for i in columns] for row in AUDI_ROWS]
+    reading = read_sheets([{"name": "Sheet1", "rows": [AUDI_PART, *rows]}])
+    (found,) = reading.formats
+    assert (found["profile"], found["hint"], found["hint_source"], found["hint_matched"]) == (
+        "audi_dms_v1",
+        "Audi",  # WAU... is Audi's manufacturer code
+        "vin",
+        True,
+    )
+    given = read_sheets([{"name": "Sheet1", "rows": [AUDI_PART, *rows]}], brand="BMW")
+    assert given.formats[0]["profile"] is None and given.formats[0]["hint_source"] == "input"

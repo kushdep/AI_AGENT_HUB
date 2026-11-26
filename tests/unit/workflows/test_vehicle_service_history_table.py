@@ -15,7 +15,9 @@ from agent_hub.workflows.library.vehicle_service_history import batches as batch
 from agent_hub.workflows.library.vehicle_service_history.assemble import combine, labels_for
 from agent_hub.workflows.library.vehicle_service_history.columns import role_of
 from agent_hub.workflows.library.vehicle_service_history.table import (
+    clean,
     find_header,
+    number,
     pair,
     read_sheets,
     split_items,
@@ -366,6 +368,55 @@ def test_t2_skipped_sheets_and_repeated_headers() -> None:
     assert reading.skipped[1]["reason"] == "no data rows under the header row"
 
 
+def test_t6_cells() -> None:
+    assert clean("  Brake   pad,  ") == "Brake pad" and clean("Oil_x000D_filter") == "Oil filter"
+    assert clean("\ufeffVIN\u200b") == "VIN" and clean("\xa0Kms\xa0") == "Kms"
+    empty = ["-", "--", "—", "NA", "N.A.", "n/a", "Nil.", "NULL", "none", "<blank>", ".", " ", None]
+    assert [clean(v) for v in empty] == [None] * len(empty)
+    assert [clean(v) for v in ("#N/A", "#VALUE!", "#REF!", "#DIV/0!", "#NAME?")] == [None] * 5
+    assert clean("NA Motors") == "NA Motors" and clean("Brake pad.") == "Brake pad."  # words stay
+
+
+def test_t6_numbers() -> None:
+    cases = {
+        "1,080.50": 1080.5,
+        "1,08,050.00": 108050.0,  # Indian grouping
+        "Rs. 500": 500.0,  # the dot of "Rs." is not a decimal point
+        "Rs.1,080.50": 1080.5,
+        "INR 1,200": 1200.0,
+        "₹ 5,494.84": 5494.84,
+        "₹1,080/-": 1080.0,
+        "(500)": -500.0,
+        "-500": -500.0,
+        "5,000 km": 5000.0,
+        "12.5%": 12.5,
+        "0": 0.0,
+    }
+    assert {text: number(text) for text in cases} == cases
+    assert [number(v) for v in ("1e3", "1.2.3", "abc", "-", "#N/A", None)] == [None] * 6
+    assert number(3) == 3.0
+
+
+def test_t6_rows_kept_and_dropped() -> None:
+    blank = ["-", "NA", "", "nil"] + [""] * (len(AUDI_HEADER) - 4)  # placeholders only
+    contact_only = [""] * len(AUDI_HEADER)
+    contact_only[AUDI_HEADER.index("E-Mail id")] = "x@example.com"  # a contact column is not data
+    rows = [AUDI_HEADER, AUDI_ROWS[0], blank, contact_only, AUDI_ROWS[1]]
+    reading = read_sheets([{"name": "Sheet1", "rows": rows}])
+    assert [(h["kept"], h["dropped"], h["repeated"]) for h in reading.headers] == [(2, 2, 0)]
+    assert reading.rows == 2 and reading.visits == 2
+
+
+async def test_read_table_reports_the_t6_event() -> None:
+    blank = ",".join(["-"] * len(AUDI_HEADER))
+    rows = [",".join(f'"{c}"' for c in row) for row in [AUDI_HEADER, AUDI_ROWS[0], AUDI_ROWS[1]]]
+    files = _Files({"fil_csv": ("Audi.csv", "\n".join([rows[0], rows[1], blank, rows[2]]).encode())})
+    ctx = ToolExecContext(tenant_id="t1", user_id="u1", tool_call_id="tcl_1", files=files)
+    table = await read_table(ReadTableArgs(file_id="fil_csv", kind="csv"), ctx)
+    assert (table.headers[0].kept, table.headers[0].dropped) == (2, 1)
+    assert ctx.audit_details["rows_kept"] == {"csv": 2} and ctx.audit_details["rows_dropped"] == {"csv": 1}
+
+
 async def test_read_table_reports_the_t2_event() -> None:
     csv_text = "\n".join(",".join(f'"{c}"' for c in row) for row in [AUDI_HEADER, *AUDI_ROWS]).encode()
     files = _Files({"fil_csv": ("Audi.csv", csv_text)})
@@ -398,3 +449,139 @@ async def test_read_table_reports_the_t3_event() -> None:
     assert ctx.audit_details["format_runner_up"] == {"csv": runner_up}
     assert ctx.audit_details["format_scores"]["csv"] == closest["score"] < 0.8
     assert any(f"export format not recognised (closest: {closest['brand']}" in n for n in other.notes)
+
+
+LINE_HEADER = ["RO No", "Invoice No", "RO Date", "Reg No", "Description", "Line Type", "Amount", "GST Total"]
+
+
+def _visits(rows: list[list[str]], header: list[str] = LINE_HEADER) -> tuple[list[dict[str, Any]], Any]:
+    reading = read_sheets([{"name": "Sheet1", "rows": [header, *rows]}], [])
+    assert reading.extraction is not None
+    return reading.extraction["service_visits"], reading
+
+
+def test_t7_continuation_rows_and_invoice_aliases() -> None:
+    visits, reading = _visits(
+        [
+            ["R1", "I1", "01/01/2024", "KA01", "Oil change", "Labour", "500", ""],
+            [
+                "",
+                "",
+                "",
+                "",
+                "Oil filter",
+                "Part",
+                "300",
+                "",
+            ],  # merged cells: visit cells on the first row only
+            ["", "I1", "01/01/2024", "KA01", "Wash", "Labour", "100", ""],  # only the invoice number
+            ["R2", "", "01/06/2024", "KA01", "Brake pad", "Part", "2000", ""],
+        ]
+    )
+    assert [(v["repair_order_number"], len(v["lines"])) for v in visits] == [("R1", 3), ("R2", 1)]
+    (sheet,) = reading.visit_reads
+    assert (sheet["layout"], sheet["keys"], sheet["continued"]) == ("line_per_row", {"ro": 2}, 1)
+    # Without a repair order or invoice column, a keyless row is its own visit (nothing to continue).
+    alone, _ = _visits(
+        [["01/01/2024", "KA01", "5000", "Oil"], ["", "", "", "Wash"]],
+        ["RO Date", "Reg No", "Kms In", "Customer Voice"],
+    )
+    assert len(alone) == 2
+
+
+def test_t8_per_line_amounts_and_sublet_lines() -> None:
+    visits, reading = _visits(
+        [
+            ["R1", "", "01/01/2024", "KA01", "Oil change", "Labour", "500", ""],
+            ["R1", "", "01/01/2024", "KA01", "Oil filter", "Part", "300", ""],
+            ["R2", "", "01/06/2024", "KA01", "Brake pad", "Part", "2000", ""],
+        ]
+    )
+    # "Amount" differs between a visit's rows: it is each line's amount, summed for the visit; the one-line
+    # visit is read the same way.
+    assert [(v["total_invoice_amount"], [line["amount"] for line in v["lines"]]) for v in visits] == [
+        (800.0, [500.0, 300.0]),
+        (2000.0, [2000.0]),
+    ]
+    assert reading.visit_reads[0]["summed"] == ["total_invoice_amount"]
+    assert reading.visit_reads[0]["lines"] == {"labour": 1, "part": 2, "other": 0}
+    # A repeated visit total stays the visit total.
+    same, reading = _visits(
+        [
+            ["R1", "", "01/01/2024", "KA01", "Oil change", "Labour", "944", ""],
+            ["R1", "", "01/01/2024", "KA01", "Oil filter", "Part", "944", ""],
+        ]
+    )
+    assert same[0]["total_invoice_amount"] == 944.0 and reading.visit_reads[0]["summed"] == []
+    # A "Sublet" row with part data keeps its amount on the part line.
+    sublet, _ = _visits(
+        [["R1", "01/01/2024", "KA01", "Sublet", "P1", "Glass work", "4000"]],
+        ["RO No", "RO Date", "Reg No", "Line Type", "Part No", "Part Description", "Line Amount"],
+    )
+    assert [(line["line_type"], line["amount"]) for line in sublet[0]["lines"]] == [("part", 4000.0)]
+
+
+def test_t9_tax_per_line_and_discount() -> None:
+    visits, reading = _visits(
+        [
+            ["R1", "", "01/01/2024", "KA01", "Oil change", "Labour", "944", "90"],
+            ["R1", "", "01/01/2024", "KA01", "Oil filter", "Part", "944", "54"],
+            ["R2", "", "01/06/2024", "KA01", "Wash", "Labour", "118", "18"],
+        ]
+    )
+    assert [v["tax_amount"] for v in visits] == [144.0, 18.0]  # lines' tax summed, one-line visit as is
+    assert reading.visit_reads[0]["tax_from_lines"] == 1
+    # The amount is parts + labour less discount, before tax: tax is added.
+    header = [
+        "RO No",
+        "RO Date",
+        "Reg No",
+        "Parts Amount",
+        "Labour Amount",
+        "Discount",
+        "Total Amount",
+        "GST Total",
+    ]
+    discounted, reading = _visits([["R1", "01/01/2024", "KA01", "1000", "500", "100", "1400", "252"]], header)
+    assert discounted[0]["total_invoice_amount"] == 1652.0 and reading.visit_reads[0]["tax_added"] == 1
+
+
+async def test_read_table_reports_the_t7_to_t9_events() -> None:
+    csv_text = "\n".join(",".join(f'"{c}"' for c in row) for row in [AUDI_HEADER, *AUDI_ROWS]).encode()
+    files = _Files({"fil_csv": ("Audi.csv", csv_text)})
+    ctx = ToolExecContext(tenant_id="t1", user_id="u1", tool_call_id="tcl_1", files=files)
+    table = await read_table(ReadTableArgs(file_id="fil_csv", kind="csv"), ctx)
+    (sheet,) = table.visit_reads
+    assert (sheet.layout, sheet.visits, sheet.keys) == ("visit_per_row", 2, {"ro": 2})
+    details = ctx.audit_details
+    assert details["layouts"] == {"csv": "visit_per_row"} and details["visit_keys"] == {"csv": {"ro": 2}}
+    assert details["rows_continued"] == {"csv": 0}
+    assert details["lines_by_type"] == {"labour": 3, "part": 2, "other": 0}
+    assert details["visits_codes_unattached"] == sheet.codes_unattached
+    assert details["visits_tax_added"] == sheet.tax_added and details["visits_tax_from_lines"] == 0
+
+
+async def test_read_table_reports_the_brand_hint() -> None:
+    audi_csv = "\n".join(",".join(f'"{c}"' for c in row) for row in [AUDI_HEADER, *AUDI_ROWS]).encode()
+    files = _Files({"fil_audi": ("Audi.csv", audi_csv)})
+    ctx = ToolExecContext(tenant_id="t1", user_id="u1", tool_call_id="tcl_1", files=files)
+    table = await read_table(ReadTableArgs(file_id="fil_audi", kind="csv", brand="Maruti"), ctx)
+    (found,) = table.formats
+    assert (found.profile, found.hint, found.hint_source, found.hint_matched) == (
+        "audi_dms_v1",
+        "Maruti",
+        "input",
+        False,
+    )
+    assert any("the brand given says Maruti, but the export matches Audi's format" in n for n in table.notes)
+    assert ctx.audit_details["format_brand_hint"] == {"csv": "Maruti"}
+    assert ctx.audit_details["format_hint_source"] == {"csv": "input"}
+    assert ctx.audit_details["format_hint_matched"] == {"csv": False}
+    # Without a brand, the VIN gives the hint (and it agrees).
+    table = await read_table(ReadTableArgs(file_id="fil_audi", kind="csv"), ctx)
+    assert (table.formats[0].hint, table.formats[0].hint_source, table.formats[0].hint_matched) == (
+        "Audi",
+        "vin",
+        True,
+    )
+    assert not any("says" in n for n in table.notes)

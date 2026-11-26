@@ -188,3 +188,46 @@ async def test_failed_model_call_keeps_the_first_reading() -> None:
     answer = {"columns": [{"header": "Odo Kms", "target": "visit.odometer_reading"}]}
     stored = await apply_column_maps(args.model_copy(update={"answers": [answer]}), ctx)
     assert not stored.drafts[0].saved and any("not stored" in n for n in stored.tables[0]["notes"])
+
+
+def test_brand_hint_is_the_draft_brand_and_its_profile_the_context() -> None:
+    reading = read_sheets([{"name": "Sheet1", "rows": [HEADER, *ROWS]}], brand="Tata")
+    (request,) = reading.unmapped
+    assert request["brand"] == "Tata Motors" and request["closest"]["profile"] == "tata_pdf_v1"
+    assert "Closest known export format: Tata Motors" in request_text("dms.csv", request)
+    draft = draft_profile("dms.csv", request, {"Odo Kms": "visit.odometer_reading"}, [])
+    assert draft.brand == "Tata Motors"
+    # The VIN column (MA3... = Maruti Suzuki) gives the hint when none is given.
+    by_vin = read_sheets([{"name": "Sheet1", "rows": [HEADER, *ROWS]}])
+    assert by_vin.formats[0]["hint"] is None  # "Frame ID" is not a known VIN column, so no hint
+
+
+def test_weak_hinted_match_still_sends_unknown_columns_to_the_model() -> None:
+    from unit.workflows.test_vehicle_service_history_formats import AUDI_PART
+
+    header = [*AUDI_PART, "Odo Reading X"]
+    row = ["WAUZZZ8V0JA000001", "KA01AB1234", "R1", "Paid", "01/01/2024", "5000", "noise", "Oil change", "",
+           "1200", "", "5010"]  # fmt: skip
+    sheet = [{"name": "Sheet1", "rows": [header, row]}]
+    reading = read_sheets(sheet, brand="Audi")
+    (found,) = reading.formats
+    assert (found["profile"], found["score"], found["hint_matched"]) == ("audi_dms_v1", 0.69, True)
+    (request,) = reading.unmapped
+    assert request["reason"] == "weak_match" and request["columns"] == [
+        {"header": "Odo Reading X", "samples": ["5010"]}
+    ]
+    assert request["brand"] == "Audi" and request["closest"]["profile"] == "audi_dms_v1"
+    assert "read as Audi's export format (score 0.69)" in request_text("audi.csv", request)
+    # The draft has the whole header, so the next read picks it at 1.0 and asks nothing.
+    draft = draft_profile("audi.csv", request, {"Odo Reading X": "visit.odometer_reading"}, [])
+    assert draft.brand == "Audi"
+    again = read_sheets(sheet, [*load_profiles(), draft], brand="Audi")
+    assert (again.formats[0]["profile"], again.formats[0]["score"], again.unmapped) == (draft.id, 1.0, [])
+    # Another brand's hint: no profile is chosen, so it is an unknown format (as before).
+    assert read_sheets(sheet, brand="Tata").unmapped[0]["reason"] == "unknown_format"
+    # A full match (>= 0.8) needs no hint, and its unknown columns still go to extras, not to the model.
+    audi = next(p for p in load_profiles() if p.id == "audi_dms_v1")
+    full = [*audi.signature, "Odo Reading X"]
+    cells = {"VIN": "WAUZZZ8V0JA000001", "RO No": "R1", "Odo Reading X": "5010"}
+    strong = read_sheets([{"name": "Sheet1", "rows": [full, [cells.get(h, "x") for h in full]]}])
+    assert strong.formats[0]["score"] == 1.0 and strong.unmapped == []

@@ -1,0 +1,247 @@
+# Format profile for Toyota: built by scripts/build_format_profile.py from the
+# "Toyota" sheet of the service-history data dictionary. Rebuild instead of
+# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+id: toyota_pdf_v1
+brand: Toyota
+title: TOYOTA OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
+source: Raw PDF Extraction
+source_kind: pdf
+standard: Multi-Section OEM Service History Data Dictionary
+status: Production Ready
+parameter_count: 19
+sections:
+- name: Vehicle & Ownership
+  parameters: 4
+- name: Service Records
+  parameters: 5
+- name: Work & Technical
+  parameters: 5
+- name: Billing & Financial
+  parameters: 5
+summary: 19 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM PDF Data Elements
+  Standardized & Validated | Toyota Aftersales Service & Repair Architecture | ETL & Report Extraction Ready
+signature_checked: false
+signature:
+- VIN
+- Customer name
+- Delear code/ Branch code
+- Dealer Name
+- Job Order No.
+- Job order date
+- Mileage in
+- Service Supervisor
+- Remarks for next service
+- Customer request
+- Operation / labor code
+- Description of Labor
+- Part number
+- Part issue quantity
+- Invoice no.
+- Invoice Date
+fields:
+- name: VIN (Vehicle Identification Number)
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Exact 17 characters, ISO 3779 standard (No letters I, O, Q)
+  description: Unique global chassis identification number assigned by Toyota OEM
+  extraction_note: 'raw file value : B2: ''VIN'''
+  raw_names:
+  - VIN
+  canonical: vin
+  tier: 1
+  maps_to: vehicle.vin
+- name: Customer Name
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Full legal individual name or commercial entity trading name
+  description: Primary registered vehicle owner recorded in dealer management system
+  extraction_note: 'raw file value : B3: ''Customer name '''
+  raw_names:
+  - Customer name
+  canonical: customer_name
+  tier: 2
+  maps_to: vehicle.customer_name
+- name: Dealer Code / Branch Code
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Standard Toyota authorized franchise dealer / branch code
+  description: Unique commercial identifier of servicing Toyota dealership branch
+  extraction_note: 'raw file value : B8: ''Delear code/ Branch code '''
+  raw_names:
+  - Delear code/ Branch code
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Dealer Name
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Authorized Toyota dealership network trading entity name
+  description: Full commercial business name of the servicing Toyota dealership
+  extraction_note: 'raw file value : B9: ''Dealer Name'''
+  raw_names:
+  - Dealer Name
+  canonical: dealer_name
+  tier: 1
+  maps_to: visit.dealer_name
+- name: Job Order Number
+  section: Service Records
+  data_type: Alphanumeric
+  rules: Unique repair order / workshop job card code (e.g., JO-XXXXX)
+  description: Sequential workshop transaction identifier generated upon vehicle intake
+  extraction_note: 'raw file value : B4: ''Job Order No.'''
+  raw_names:
+  - Job Order No.
+  canonical: repair_order_number
+  tier: 1
+  maps_to: visit.repair_order_number
+- name: Job Order Date
+  section: Service Records
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be historical date <= Today
+  description: Official date when repair order / job card was opened in workshop
+  extraction_note: 'raw file value : B5: ''Job order date'''
+  raw_names:
+  - Job order date
+  canonical: service_date
+  tier: 1
+  maps_to: visit.service_date
+- name: Mileage In
+  section: Service Records
+  data_type: Numeric (km)
+  rules: Positive integer; strictly monotonic non-decreasing across service visits
+  description: Vehicle odometer reading recorded upon entry to the workshop
+  extraction_note: 'raw file value : B7: ''Mileage in'''
+  raw_names:
+  - Mileage in
+  canonical: odometer_reading
+  tier: 1
+  maps_to: visit.odometer_reading
+- name: Service Supervisor
+  section: Service Records
+  data_type: Text
+  rules: Certified Toyota Service Supervisor / Service Advisor employee name
+  description: Designated workshop supervisor managing technician workflow and quality
+  extraction_note: 'raw file value : B10: ''Service Supervisor'''
+  raw_names:
+  - Service Supervisor
+  canonical: service_advisor
+  tier: 3
+  maps_to: visit.service_advisor
+- name: Remarks for Next Service
+  section: Service Records
+  data_type: Text
+  rules: Descriptive technical notes, future maintenance intervals, or wear warnings
+  description: Advisory recommendations for upcoming periodic service or component wear
+  extraction_note: 'raw file value : B18: ''Remarks for next service '''
+  raw_names:
+  - Remarks for next service
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Request
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: Detailed description of customer complaint, requested repairs, or symptoms
+  description: Verbatim customer voice and primary service complaints captured at reception
+  extraction_note: 'raw file value : B17: ''Customer request '''
+  raw_names:
+  - Customer request
+  canonical: customer_complaint
+  tier: 2
+  maps_to: visit.customer_complaint
+- name: Operation / Labor Code
+  section: Work Job & Technical Specifications
+  data_type: Alphanumeric
+  rules: Standard Toyota OEM flat-rate operation code (e.g., 010100)
+  description: Standardized labor operation code defining technical repair schedule
+  extraction_note: 'raw file value : B11: ''Operation / labor code '''
+  raw_names:
+  - Operation / labor code
+  canonical: operation_code
+  tier: 2
+  maps_to: line.operation_code
+- name: Description of Labor
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: Standard Toyota labor operation description (e.g., Periodic Maintenance)
+  description: Detailed scope of diagnostic, mechanical, or electrical repair performed
+  extraction_note: 'raw file value : B12: ''Description of Labor '''
+  raw_names:
+  - Description of Labor
+  canonical: operation_description
+  tier: 1
+  maps_to: line.operation_description
+- name: Part Number
+  section: Work Job & Technical Specifications
+  data_type: Alphanumeric
+  rules: 10 or 12 digit Toyota Genuine Part number format (e.g., 04152-YZZA1)
+  description: Unique OEM catalog identifier for installed replacement part or consumable
+  extraction_note: 'raw file value : B13: ''Part number'''
+  raw_names:
+  - Part number
+  canonical: part_number
+  tier: 1
+  maps_to: line.part_number
+- name: Part Issue Quantity
+  section: Work Job & Technical Specifications
+  data_type: Numeric / Decimal
+  rules: Numeric quantity > 0.0 (discrete units, sets, or fluid volume in liters)
+  description: Number of units or volume of genuine parts/fluids issued for the job
+  extraction_note: 'raw file value : B14: ''Part issue quantity '''
+  raw_names:
+  - Part issue quantity
+  canonical: part_quantity
+  tier: 1
+  maps_to: line.part_quantity
+- name: Invoice Number
+  section: Billing & Financial Metrics
+  data_type: Alphanumeric
+  rules: Unique fiscal tax invoice reference number (e.g., INV-TY-XXXXX)
+  description: Official commercial billing invoice generated for workshop settlement
+  extraction_note: 'raw file value : B15: ''Invoice no.'''
+  raw_names:
+  - Invoice no.
+  canonical: invoice_number
+  tier: 1
+  maps_to: visit.invoice_number
+- name: Invoice Date
+  section: Billing & Financial Metrics
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be >= Job Order Date
+  description: Official issuance date of the service invoice upon repair completion
+  extraction_note: 'raw file value : B16: ''Invoice Date'''
+  raw_names:
+  - Invoice Date
+  canonical: delivery_date
+  tier: 2
+  maps_to: visit.delivery_date
+- name: Job Nature / Bill Category
+  section: Billing & Financial Metrics
+  data_type: Dropdown / List
+  rules: Customer | Insurance | Warranty
+  description: Primary billing liability classification and financial settlement entity
+  extraction_note: 'raw file value : B6 & C6: ''Job nature: Customer, Insurance, warranty'''
+  raw_names: []
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Total Invoice Amount
+  section: Billing & Financial Metrics
+  data_type: Currency
+  rules: Numeric decimal >= 0.00; Sum of parts, labor, supplies and taxes
+  description: Total monetary amount charged and settled for the service invoice
+  extraction_note: Extracted from invoice financial settlement summary block
+  raw_names: []
+  canonical: total_invoice_amount
+  tier: 1
+  maps_to: null
+- name: File Type / Format
+  section: Billing & Financial Metrics
+  data_type: Document / System
+  rules: Electronic PDF / OCR digital extract
+  description: Underlying electronic source document format utilized for data extraction
+  extraction_note: 'raw file value : B1 & C1: ''File Type: PDF'''
+  raw_names: []
+  canonical: null
+  tier: null
+  maps_to: null

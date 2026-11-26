@@ -1,0 +1,241 @@
+# Format profile for Isuzu: built by scripts/build_format_profile.py from the
+# "ISUZU" sheet of the service-history data dictionary. Rebuild instead of
+# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+id: isuzu_raw_v1
+brand: Isuzu
+title: ISUZU OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
+source: Raw Extraction
+source_kind: unknown
+standard: Multi-Section OEM Service History Data Dictionary
+status: Production Ready
+parameter_count: 18
+sections:
+- name: Vehicle & Ownership
+  parameters: 8
+- name: Service Records
+  parameters: 4
+- name: Billing & Repair
+  parameters: 2
+- name: Work & Technical
+  parameters: 4
+summary: 18 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM Data Elements
+  Standardized & Validated | Isuzu Motors Aftersales Service & Repair Architecture | ETL & Report Extraction Ready
+signature_checked: false
+signature:
+- Vehicle
+- Registration
+- Engine
+- Chassis
+- Sold on
+- Selling Dealer
+- Fuel
+- Exterior
+- Opened
+- Dealer
+- Job#
+- Kms
+- Repair Type
+- Inv#
+- Complaints Recorded
+- Labour/Job Work done
+- Parts Issued
+- Technical Advice
+fields:
+- name: Vehicle (Model & Variant)
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Standard Isuzu model nomenclature (e.g., D-MAX, V-Cross, MU-X, S-CAB, Hi-Lander)
+  description: Commercial model line, vehicle trim package, and body style configuration
+  extraction_note: 'raw file value : A2: ''Vehicle'''
+  raw_names:
+  - Vehicle
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Registration Number
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Standard regional motor vehicle license plate format (e.g., DL01AB1234)
+  description: Official government vehicle registration mark issued by transport authority
+  extraction_note: 'raw file value : A4: ''Registration'''
+  raw_names:
+  - Registration
+  canonical: registration_number
+  tier: 1
+  maps_to: vehicle.registration_number
+- name: Engine Number
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: OEM engine serial identification string (e.g., 4JJ3 / RZ4E series standard format)
+  description: Unique factory serial number stamped on the internal combustion engine block
+  extraction_note: 'raw file value : A6: ''Engine'''
+  raw_names:
+  - Engine
+  canonical: engine_number
+  tier: 2
+  maps_to: vehicle.engine_number
+- name: Chassis Number (VIN)
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: 'Exact 17 characters, ISO 3779 standard (No letters I, O, Q; Isuzu WMI: MP1/JA)'
+  description: Unique global vehicle identification number stamped on the chassis frame
+  extraction_note: 'raw file value : A8: ''Chassis'''
+  raw_names:
+  - Chassis
+  canonical: vin
+  tier: 1
+  maps_to: vehicle.vin
+- name: Sold on (Sale / Delivery Date)
+  section: Vehicle & Ownership Details
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be historical date <= Today
+  description: Official retail sale / handover date when the vehicle was delivered to first buyer
+  extraction_note: 'raw file value : A10: ''Sold on'''
+  raw_names:
+  - Sold on
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Selling Dealer
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Authorized Isuzu franchise dealership name and dealer network code
+  description: Original selling franchise dealer responsible for vehicle retail handover
+  extraction_note: 'raw file value : A12: ''Selling Dealer'''
+  raw_names:
+  - Selling Dealer
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Fuel Type
+  section: Vehicle & Ownership Details
+  data_type: Dropdown / List
+  rules: Diesel | Petrol | Electric | Hybrid | CNG
+  description: Powertrain fuel classification and engine combustion type
+  extraction_note: 'raw file value : A14: ''Fuel'''
+  raw_names:
+  - Fuel
+  canonical: fuel_type
+  tier: 1
+  maps_to: vehicle.fuel_type
+- name: Exterior Color
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Standard Isuzu OEM exterior paint code or marketing color designation
+  description: Factory exterior paint finish / body color code
+  extraction_note: 'raw file value : A16: ''Exterior'''
+  raw_names:
+  - Exterior
+  canonical: null
+  tier: null
+  maps_to: vehicle.color
+- name: Opened (RO Intake Date)
+  section: Service Records
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be valid workshop intake date
+  description: Official timestamp when repair order / workshop job card was opened
+  extraction_note: 'raw file value : A18: ''Opened'''
+  raw_names:
+  - Opened
+  canonical: service_date
+  tier: 1
+  maps_to: visit.service_date
+- name: Servicing Dealer
+  section: Service Records
+  data_type: Text
+  rules: Authorized Isuzu workshop facility name and dealer outlet code
+  description: Servicing Isuzu dealership location executing maintenance and repairs
+  extraction_note: 'raw file value : A20: ''Dealer'''
+  raw_names:
+  - Dealer
+  canonical: dealer_name
+  tier: 1
+  maps_to: visit.dealer_name
+- name: Job# (Repair Order Number)
+  section: Service Records
+  data_type: Alphanumeric
+  rules: Unique dealer management system repair order code (e.g., RO/JC-XXXXX)
+  description: Sequential workshop transaction identifier generated upon intake
+  extraction_note: 'raw file value : A22: ''Job#'''
+  raw_names:
+  - Job#
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Kms (Odometer Reading)
+  section: Service Records
+  data_type: Integer
+  rules: Non-negative integer >= 0; monotonically non-decreasing over service lifecycle
+  description: Vehicle cumulative odometer mileage recorded at workshop gate intake
+  extraction_note: 'raw file value : A24: ''Kms'''
+  raw_names:
+  - Kms
+  canonical: odometer_reading
+  tier: 1
+  maps_to: visit.odometer_reading
+- name: Repair Type
+  section: Billing & Repair Metrics
+  data_type: Dropdown / List
+  rules: Periodic Maintenance | Running Repair | Warranty Claim | Accidental Repair | Recall Campaign
+  description: Primary operational classification of the repair order transaction
+  extraction_note: 'raw file value : A26: ''Repair Type'''
+  raw_names:
+  - Repair Type
+  canonical: null
+  tier: null
+  maps_to: hint.service_category
+- name: Invoice Number (Inv#)
+  section: Billing & Repair Metrics
+  data_type: Alphanumeric
+  rules: Standard tax invoice format generated by dealer accounting / DMS system
+  description: Commercial tax invoice identifier issued for completed parts and labour
+  extraction_note: 'raw file value : A28: ''Inv#'''
+  raw_names:
+  - Inv#
+  canonical: invoice_number
+  tier: 1
+  maps_to: visit.invoice_number
+- name: Complaints Recorded
+  section: Work & Technical Specifications
+  data_type: Text
+  rules: Customer concern verbatim text; defect description and reported symptoms
+  description: Voice of customer reported issues logged during service advisor walkaround
+  extraction_note: 'raw file value : A30: ''Complaints Recorded'''
+  raw_names:
+  - Complaints Recorded
+  canonical: customer_complaint
+  tier: 2
+  maps_to: visit.customer_complaint
+- name: Labour / Job Work Done
+  section: Work & Technical Specifications
+  data_type: Text
+  rules: Standard flat-rate labour operation codes, technician tasks, and sublet jobs
+  description: Itemized breakdown of diagnostic and mechanical labour operations performed
+  extraction_note: 'raw file value : A32: ''Labour/Job Work done'''
+  raw_names:
+  - Labour/Job Work done
+  canonical: operation_description
+  tier: 1
+  maps_to: line.operation_description
+- name: Parts Issued
+  section: Work & Technical Specifications
+  data_type: Text
+  rules: OEM part numbers, descriptions, issue quantities, and unit classification
+  description: Catalogue of replacement parts, lubricants, consumables, and hardware issued
+  extraction_note: 'raw file value : A34: ''Parts Issued'''
+  raw_names:
+  - Parts Issued
+  canonical: part_description
+  tier: 1
+  maps_to: line.part_description
+- name: Technical Advice
+  section: Work & Technical Specifications
+  data_type: Text
+  rules: Certified workshop technician diagnostic remarks and maintenance recommendations
+  description: Expert technical observations, future service recommendations, and advisories
+  extraction_note: 'raw file value : A36: ''Technical Advice'''
+  raw_names:
+  - Technical Advice
+  canonical: null
+  tier: null
+  maps_to: null

@@ -1,0 +1,491 @@
+# Format profile for Skoda: built by scripts/build_format_profile.py from the
+# "Skoda" sheet of the service-history data dictionary. Rebuild instead of
+# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+id: skoda_dms_v1
+brand: Skoda
+title: SKODA OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
+source: Raw Excel / DMS Extraction
+source_kind: spreadsheet
+standard: Multi-Section OEM Service History Data Dictionary
+status: Production Ready
+parameter_count: 39
+sections:
+- name: Vehicle & Ownership
+  parameters: 15
+- name: Service Records
+  parameters: 14
+- name: Work & Technical
+  parameters: 6
+- name: Dealer & Financial
+  parameters: 4
+summary: 39 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM Excel/DMS Data
+  Elements Standardized & Validated | Skoda Aftersales Service & Repair Architecture | ETL & Report Extraction Ready
+signature_checked: false
+signature:
+- VIN (Vehicle Identification Number)
+- Model
+- Registration Number (Reg no)
+- Engine Number
+- Fuel Type
+- Delivery Date (Nadcon)
+- IACS Year
+- Customer Name
+- Customer Phone No / Phone No
+- Customer Email
+- Customer Address
+- Customer City
+- Pin Code
+- Bill To Customer No
+- Sell To Customer
+- RO Numbers
+- RO Status
+- RO Creation Dates
+- RO Completion Dates
+- RO Closed Dates
+- Express Service
+- Same Day Delivery
+- Dialogue Reception
+- Reason for Archiving
+- Repeat Repair / Revisit
+- No. of Days in Service
+- Odometer Mileage In (KMS)
+- Odometer Mileage Out
+- Customer Voice / Complaints Recorded
+- 'Instruction Numbers: I'
+- Labor Codes
+- Labor Operations
+- Key Part Numbers Used
+- Parts Description Summary
+- Selling Dealer Name / No
+- Service Dealers
+- Service Advisors (SA)
+- Invoice Numbers
+fields:
+- name: VIN (Vehicle Identification Number)
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Exact 17 characters, ISO 3779 standard (No letters I, O, Q)
+  description: Unique global vehicle chassis identification number assigned by Skoda OEM
+  extraction_note: 'raw file value : B2: ''VIN (Vehicle Identification Number):'''
+  raw_names:
+  - VIN (Vehicle Identification Number)
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Model
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Standard Skoda passenger car lines (e.g., Octavia, Superb, Kushaq, Slavia, Kodiaq)
+  description: Commercial model line, platform specification, and trim variant
+  extraction_note: 'raw file value : B3: ''Model:'''
+  raw_names:
+  - Model
+  canonical: model
+  tier: 1
+  maps_to: vehicle.model
+- name: Registration Number (Reg no)
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Standard regional motor vehicle license plate format (e.g., DL-XX-XX-XXXX)
+  description: Official government motor vehicle registration identifier issued by transit authority
+  extraction_note: 'raw file value : B4: ''Registration Number (Reg no):'''
+  raw_names:
+  - Registration Number (Reg no)
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Engine Number
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: OEM factory engine serial identifier (e.g., CWN-XXXXXX / TSI code)
+  description: Unique engine block stamping and powertrain manufacturing serial number
+  extraction_note: 'raw file value : B5: ''Engine Number:'''
+  raw_names:
+  - Engine Number
+  canonical: engine_number
+  tier: 2
+  maps_to: vehicle.engine_number
+- name: Fuel Type
+  section: Vehicle & Ownership Details
+  data_type: Dropdown / List
+  rules: Petrol (TSI) | Diesel (TDI) | Electric (iV) | Hybrid / CNG
+  description: Powertrain fuel classification and internal combustion engine technology
+  extraction_note: 'raw file value : B6: ''Fuel Type:'''
+  raw_names:
+  - Fuel Type
+  canonical: fuel_type
+  tier: 1
+  maps_to: vehicle.fuel_type
+- name: Delivery Date (Nadcon)
+  section: Vehicle & Ownership Details
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); historical date <= Today
+  description: Official retail customer delivery and handover date logged in Nadcon sales portal
+  extraction_note: 'raw file value : B7: ''Delivery Date (Nadcon):'''
+  raw_names:
+  - Delivery Date (Nadcon)
+  canonical: null
+  tier: null
+  maps_to: vehicle.original_delivery_date
+- name: IACS Year
+  section: Vehicle & Ownership Details
+  data_type: Integer / Year
+  rules: 4-digit valid calendar year (e.g., 2021, 2022, 2023, 2024)
+  description: International Aftersales Customer Satisfaction (IACS) tracking survey model year
+  extraction_note: 'raw file value : B8: ''IACS Year:'''
+  raw_names:
+  - IACS Year
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Name
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Valid primary account holder / registered entity name
+  description: Full legal name of the primary vehicle owner registered in OEM customer master
+  extraction_note: 'raw file value : B9: ''Customer Name:'''
+  raw_names:
+  - Customer Name
+  canonical: customer_name
+  tier: 2
+  maps_to: vehicle.customer_name
+- name: Customer Phone No / Phone No
+  section: Vehicle & Ownership Details
+  data_type: Phone / Numeric
+  rules: Standard 10-digit mobile phone number or E.164 international format
+  description: Primary and secondary telephonic contact numbers for owner notifications
+  extraction_note: 'raw file value : B11: ''Customer Phone No / Phone No:'''
+  raw_names:
+  - Customer Phone No / Phone No
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Email
+  section: Vehicle & Ownership Details
+  data_type: Email
+  rules: Valid RFC 5322 standard email address format (user@domain.com)
+  description: Registered electronic mail address for digital invoice and service alerts
+  extraction_note: 'raw file value : B12: ''Customer Email:'''
+  raw_names:
+  - Customer Email
+  canonical: null
+  tier: null
+  maps_to: ignore.contact
+- name: Customer Address
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Full residential or corporate street mailing address
+  description: Registered physical street domicile address of the vehicle owner
+  extraction_note: 'raw file value : B13: ''Customer Address:'''
+  raw_names:
+  - Customer Address
+  canonical: null
+  tier: null
+  maps_to: ignore.contact
+- name: Customer City
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Recognized municipal city / district location name
+  description: Domicile city or municipality associated with vehicle registration
+  extraction_note: 'raw file value : B14: ''Customer City:'''
+  raw_names:
+  - Customer City
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Pin Code
+  section: Vehicle & Ownership Details
+  data_type: Numeric / Postal
+  rules: Standard 6-digit postal code (PIN / ZIP code)
+  description: Postal index number identifying the geographic delivery zone of customer
+  extraction_note: 'raw file value : B15: ''Pin Code:'''
+  raw_names:
+  - Pin Code
+  canonical: null
+  tier: null
+  maps_to: ignore.contact
+- name: Bill To Customer No
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Unique Skoda DMS customer account code (e.g., CUST-XXXXX)
+  description: Master customer account identifier billed for service operations and invoices
+  extraction_note: 'raw file value : B16: ''Bill To Customer No:'''
+  raw_names:
+  - Bill To Customer No
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Sell To Customer
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Retail purchasing individual or corporate purchasing entity
+  description: Original retail purchaser / purchaser account recorded during new vehicle delivery
+  extraction_note: 'raw file value : B17: ''Sell To Customer'''
+  raw_names:
+  - Sell To Customer
+  canonical: null
+  tier: null
+  maps_to: null
+- name: RO Numbers
+  section: Service Records & Workshop Operations
+  data_type: Alphanumeric
+  rules: Unique Skoda workshop Repair Order code (e.g., RO-SK-XXXXX)
+  description: Sequential dealer workshop job card / repair order identification number
+  extraction_note: 'raw file value : B18: ''RO Numbers:'''
+  raw_names:
+  - RO Numbers
+  canonical: repair_order_number
+  tier: 1
+  maps_to: visit.repair_order_number
+- name: RO Types
+  section: Service Records & Workshop Operations
+  data_type: Dropdown / List
+  rules: PRE-DELIVERY - INSPECTION | ACCIDENT REPAIRS | FIRST FREE SERVICE | PAID SERVICE | RUNNING REPAIRS
+  description: Commercial classification and operational scope of the authorized service visit
+  extraction_note: 'raw file value : B19 & C19: ''PRE-DELIVERY - INSPECTION, ACCIDENT REPAIRS, etc.'''
+  raw_names: []
+  canonical: null
+  tier: null
+  maps_to: null
+- name: RO Status
+  section: Service Records & Workshop Operations
+  data_type: Dropdown / Status
+  rules: Open | In Progress | Work Completed | Invoiced | Closed | Cancelled
+  description: Current operational lifecycle status of the repair order in Skoda DMS
+  extraction_note: 'raw file value : B24: ''RO Status:'''
+  raw_names:
+  - RO Status
+  canonical: null
+  tier: null
+  maps_to: null
+- name: RO Creation Dates
+  section: Service Records & Workshop Operations
+  data_type: Date / Timestamp
+  rules: ISO Timestamp (YYYY-MM-DD hh:mm); <= RO Completion / Closed Date
+  description: Official date and time timestamp when vehicle check-in and RO were logged
+  extraction_note: 'raw file value : B25: ''RO Creation Dates:'''
+  raw_names:
+  - RO Creation Dates
+  canonical: service_date
+  tier: 1
+  maps_to: visit.service_date
+- name: RO Completion Dates
+  section: Service Records & Workshop Operations
+  data_type: Date / Timestamp
+  rules: ISO Timestamp (YYYY-MM-DD hh:mm); >= RO Creation Date
+  description: Date and time when all workshop technicians completed assigned job tasks
+  extraction_note: 'raw file value : B26: ''RO Completion Dates:'''
+  raw_names:
+  - RO Completion Dates
+  canonical: delivery_date
+  tier: 2
+  maps_to: visit.delivery_date
+- name: RO Closed Dates
+  section: Service Records & Workshop Operations
+  data_type: Date / Timestamp
+  rules: ISO Timestamp (YYYY-MM-DD hh:mm); >= RO Completion Date
+  description: Official timestamp when final invoice was settled and gate pass issued
+  extraction_note: 'raw file value : B27: ''RO Closed Dates:'''
+  raw_names:
+  - RO Closed Dates
+  canonical: delivery_date
+  tier: 2
+  maps_to: visit.delivery_date
+- name: Express Service
+  section: Service Records & Workshop Operations
+  data_type: Dropdown (Y/N)
+  rules: Yes | No (Boolean indicator)
+  description: Designates whether vehicle qualified for expedited 60-minute quick service
+  extraction_note: 'raw file value : B28: ''Express Service:'''
+  raw_names:
+  - Express Service
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Same Day Delivery
+  section: Service Records & Workshop Operations
+  data_type: Dropdown (Y/N)
+  rules: Yes | No (Boolean indicator)
+  description: Tracks workshop SLA for returning vehicle to customer on the day of intake
+  extraction_note: 'raw file value : B29: ''Same Day Delivery:'''
+  raw_names:
+  - Same Day Delivery
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Dialogue Reception
+  section: Service Records & Workshop Operations
+  data_type: Dropdown (Y/N)
+  rules: Yes | No (Boolean indicator)
+  description: Joint interactive vehicle underbody inspection conducted by SA with customer
+  extraction_note: 'raw file value : B30: ''Dialogue Reception:'''
+  raw_names:
+  - Dialogue Reception
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Reason for Archiving
+  section: Service Records & Workshop Operations
+  data_type: Text
+  rules: Standard audit reason codes (e.g., Invoiced, Order Cancelled, Customer Refusal)
+  description: Formal administrative rationale for closing out and archiving the repair order
+  extraction_note: 'raw file value : B31: ''Reason for Archiving:'''
+  raw_names:
+  - Reason for Archiving
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Repeat Repair / Revisit
+  section: Service Records & Workshop Operations
+  data_type: Dropdown (Y/N)
+  rules: Yes | No (Boolean recurrence flag within 90 days / 3,000 km)
+  description: Quality metric tracking unresolved defects and repeat workshop visits
+  extraction_note: 'raw file value : B32: ''Repeat Repair / Revisit:'''
+  raw_names:
+  - Repeat Repair / Revisit
+  canonical: null
+  tier: null
+  maps_to: null
+- name: No. of Days in Service
+  section: Service Records & Workshop Operations
+  data_type: Integer / Days
+  rules: 'Non-negative integer >= 0 (calculated: RO Closed Date - RO Creation Date)'
+  description: Total workshop dwell turnaround time in calendar days from intake to delivery
+  extraction_note: 'raw file value : B33: ''No. of Days in Service:'''
+  raw_names:
+  - No. of Days in Service
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Odometer Mileage In (KMS)
+  section: Service Records & Workshop Operations
+  data_type: Numeric (km)
+  rules: Positive integer >= 0; strictly monotonic non-decreasing across visits
+  description: Cumulative odometer mileage reading recorded at service reception intake
+  extraction_note: 'raw file value : B34: ''Odometer Mileage In (KMS):'''
+  raw_names:
+  - Odometer Mileage In (KMS)
+  canonical: odometer_reading
+  tier: 1
+  maps_to: visit.odometer_reading
+- name: Odometer Mileage Out
+  section: Service Records & Workshop Operations
+  data_type: Numeric (km)
+  rules: Positive integer >= Odometer Mileage In (accounts for road testing)
+  description: Final odometer mileage reading recorded at vehicle handover / gate pass
+  extraction_note: 'raw file value : B35: ''Odometer Mileage Out:'''
+  raw_names:
+  - Odometer Mileage Out
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Voice / Complaints Recorded
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: Narrative text capturing customer-reported symptoms, noises, or defects
+  description: Verbatim customer statement of issues documented during service reception
+  extraction_note: 'raw file value : B50: ''Customer Voice / Complaints Recorded:'''
+  raw_names:
+  - Customer Voice / Complaints Recorded
+  canonical: customer_complaint
+  tier: 2
+  maps_to: visit.customer_complaint
+- name: Instruction Numbers
+  section: Work Job & Technical Specifications
+  data_type: Alphanumeric
+  rules: Unique workshop repair directive / technical work instruction code
+  description: Specific technical repair instruction number assigned to technician line item
+  extraction_note: 'raw file value : B45: ''Instruction Numbers: I'''
+  raw_names:
+  - 'Instruction Numbers: I'
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Labor Codes
+  section: Work Job & Technical Specifications
+  data_type: Alphanumeric
+  rules: Standard Skoda OEM flat-rate operation code (e.g., 01 03 00 00)
+  description: Standardized OEM labor operation code defining technical flat-rate schedule
+  extraction_note: 'raw file value : B46: ''Labor Codes:'''
+  raw_names:
+  - Labor Codes
+  canonical: operation_code
+  tier: 2
+  maps_to: line.operation_code
+- name: Labor Operations
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: Descriptive OEM flat-rate technical labor description
+  description: Scope of mechanical, electrical, periodic maintenance, or diagnostic labor
+  extraction_note: 'raw file value : B47: ''Labor Operations:'''
+  raw_names:
+  - Labor Operations
+  canonical: operation_description
+  tier: 1
+  maps_to: line.operation_description
+- name: Key Part Numbers Used
+  section: Work Job & Technical Specifications
+  data_type: Alphanumeric
+  rules: Official Skoda OEM Genuine Part number (e.g., 5Q0-XXXXXX / 6RU-XXXXXX)
+  description: Catalog part number for genuine replacement spare parts and fluids consumed
+  extraction_note: 'raw file value : B48: ''Key Part Numbers Used'''
+  raw_names:
+  - Key Part Numbers Used
+  canonical: part_number
+  tier: 1
+  maps_to: line.part_number
+- name: Parts Description Summary
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: Standard OEM catalog part nomenclature and technical description
+  description: Line-item commercial and technical nomenclature of components replaced
+  extraction_note: 'raw file value : B49: ''Parts Description Summary:'''
+  raw_names:
+  - Parts Description Summary
+  canonical: part_description
+  tier: 1
+  maps_to: line.part_description
+- name: Selling Dealer Name / No
+  section: Dealer & Financial Metrics
+  data_type: Text / Alphanumeric
+  rules: Authorized Skoda selling dealership trading entity name and dealer ID
+  description: Official franchise dealer code and facility name that completed original sale
+  extraction_note: 'raw file value : B37: ''Selling Dealer Name / No:'''
+  raw_names:
+  - Selling Dealer Name / No
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Service Dealers
+  section: Dealer & Financial Metrics
+  data_type: Text
+  rules: Authorized Skoda service center franchise network entity name and code
+  description: Authorized dealership workshop facility executing the repair order
+  extraction_note: 'raw file value : B38: ''Service Dealers:'''
+  raw_names:
+  - Service Dealers
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Service Advisors (SA)
+  section: Dealer & Financial Metrics
+  data_type: Text
+  rules: Certified Skoda Service Advisor employee full name and ID
+  description: Customer-facing service advisor overseeing vehicle diagnostic and delivery
+  extraction_note: 'raw file value : B42: ''Service Advisors (SA):'''
+  raw_names:
+  - Service Advisors (SA)
+  canonical: service_advisor
+  tier: 3
+  maps_to: visit.service_advisor
+- name: Invoice Numbers
+  section: Dealer & Financial Metrics
+  data_type: Alphanumeric
+  rules: Unique fiscal tax invoice reference number (e.g., INV-SK-XXXXX)
+  description: Official commercial tax invoice generated upon settlement of the repair order
+  extraction_note: 'raw file value : B44: ''Invoice Numbers:'''
+  raw_names:
+  - Invoice Numbers
+  canonical: invoice_number
+  tier: 1
+  maps_to: visit.invoice_number

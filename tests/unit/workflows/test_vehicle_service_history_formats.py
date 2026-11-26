@@ -1,0 +1,101 @@
+"""Step T3: the format registry and format detection."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from agent_hub.workflows.library.vehicle_service_history.formats import (
+    MATCH_THRESHOLD,
+    FormatProfile,
+    detect_format,
+    load_profiles,
+)
+from agent_hub.workflows.library.vehicle_service_history.table import read_sheets
+from unit.workflows.test_vehicle_service_history_table import AUDI_HEADER, AUDI_ROWS
+
+MARUTI = FormatProfile(
+    id="maruti_dms_v1",
+    brand="Maruti Suzuki",
+    signature=("Registration Number", "JC Number", "JC Date", "Mileage", "Bill Date", "Bill Amount"),
+)
+
+
+def test_shipped_profiles_load() -> None:
+    profiles = load_profiles()
+    assert len(profiles) == 20  # one per brand sheet of the data dictionary
+    for p in profiles:
+        assert p.fields and p.parameter_count == len(p.fields), p.id
+        assert all(f.tier is not None for f in p.fields if f.canonical), p.id
+    audi = next(p for p in profiles if p.id == "audi_dms_v1")
+    assert audi.brand == "Audi" and audi.source_kind == "spreadsheet" and "ro no" in audi.keys
+    assert audi.signature_checked and len(audi.signature) == 16  # trimmed against a real export
+    # Every data point of the brand sheet is kept, plus the canonical field, tier and contract field.
+    vin = audi.fields[0]
+    assert (vin.name, vin.section, vin.data_type) == (
+        "Vehicle Identification Number (VIN)",
+        "Vehicle & Ownership Details",
+        "Alphanumeric",
+    )
+    assert "17 characters" in vin.rules and vin.description and "'VIN'" in vin.extraction_note
+    assert (vin.raw_names, vin.canonical, vin.tier, vin.maps_to) == (("VIN",), "vin", 1, "vehicle.vin")
+    mileage = next(f for f in audi.fields if "Mileage In" in f.raw_names)
+    assert (mileage.canonical, mileage.maps_to) == ("odometer_reading", "visit.odometer_reading")
+
+
+def test_audi_header_is_detected_with_spelling_differences() -> None:
+    match = detect_format(AUDI_HEADER)
+    assert (match.profile, match.brand, match.score) == ("audi_dms_v1", "Audi", 1.0)
+    # Case, punctuation and spacing do not matter (same rule as columns.normalise_header).
+    loose = [h.upper().replace(".", "") + " " for h in AUDI_HEADER]
+    assert detect_format(loose).profile == "audi_dms_v1"
+
+
+def test_threshold_and_candidates() -> None:
+    audi = next(p for p in load_profiles() if p.id == "audi_dms_v1")
+    profiles = [audi, MARUTI]
+    needed = -(-len(audi.signature) * 8 // 10)  # smallest count reaching 80 %
+    enough = detect_format(audi.signature[:needed], profiles)
+    assert enough.profile == "audi_dms_v1" and enough.score >= MATCH_THRESHOLD
+    short = detect_format(audi.signature[: needed - 1], profiles)
+    assert short.profile is None and short.score < MATCH_THRESHOLD
+    assert short.candidates[0]["profile"] == "audi_dms_v1"  # still reported as the closest
+    # A Maruti header picks Maruti; Audi shows up as the runner-up through a shared column.
+    maruti = detect_format([*MARUTI.signature, "VIN"], [MARUTI, audi])
+    assert maruti.profile == "maruti_dms_v1" and maruti.score == 1.0
+    assert [c["profile"] for c in maruti.candidates] == ["maruti_dms_v1", "audi_dms_v1"]
+    # Nothing in common: unknown, no candidates.
+    assert detect_format(["Foo", "Bar"], profiles) == detect_format([], profiles)
+    assert detect_format(["Foo"], profiles).candidates == []
+
+
+def test_broken_profiles_are_rejected(tmp_path: Path) -> None:
+    with pytest.raises(ValidationError):
+        FormatProfile(id="x", brand="X", signature=("RO No", "ro-no"))  # same header twice
+    with pytest.raises(ValidationError):
+        FormatProfile(id="Bad Id", brand="X", signature=("RO No",))
+    (tmp_path / "a.yaml").write_text("id: dup\nbrand: A\nsignature: [RO No]\n")
+    (tmp_path / "b.yaml").write_text("id: dup\nbrand: B\nsignature: [Job No]\n")
+    with pytest.raises(ValueError, match="used twice"):
+        load_profiles(tmp_path)
+    unknown_key = tmp_path / "unknown_key"
+    unknown_key.mkdir()
+    (unknown_key / "b.yaml").write_text("id: b\nbrand: B\nsignature: [Job No]\ncolour: red\n")
+    with pytest.raises(ValueError, match=r"b\.yaml is invalid"):
+        load_profiles(unknown_key)
+
+
+def test_read_sheets_records_the_format_per_sheet() -> None:
+    other = {
+        "name": "Other",
+        "rows": [["RO No", "Service Date", "KM", "Amount"], ["R1", "01/01/2024", "5", "9"]],
+    }
+    reading = read_sheets([{"name": "Sheet1", "rows": [AUDI_HEADER, *AUDI_ROWS]}, other])
+    assert [(f["sheet"], f["profile"]) for f in reading.formats] == [
+        ("Sheet1", "audi_dms_v1"),
+        ("Other", None),
+    ]
+    assert reading.formats[1]["score"] < MATCH_THRESHOLD
+    assert reading.visits == 3  # an unknown format is still read with the general column list

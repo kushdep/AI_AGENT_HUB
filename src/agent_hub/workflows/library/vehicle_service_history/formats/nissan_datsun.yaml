@@ -1,0 +1,416 @@
+# Format profile for Nissan & Datsun: built by scripts/build_format_profile.py from the
+# "Nissan & Datsun" sheet of the service-history data dictionary. Rebuild instead of
+# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+id: nissan_datsun_pdf_v1
+brand: Nissan & Datsun
+title: NISSAN & DATSUN OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
+source: Raw PDF Extraction
+source_kind: pdf
+standard: Multi-Section OEM Service History Data Dictionary
+status: Production Ready
+parameter_count: 32
+sections:
+- name: Vehicle & Ownership
+  parameters: 10
+- name: Service Records
+  parameters: 8
+- name: Work & Technical
+  parameters: 7
+- name: Billing & Metrics
+  parameters: 7
+summary: 32 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM PDF Data Elements
+  Standardized & Validated | Nissan & Datsun Aftersales Service & Repair Architecture | ETL & Report Extraction
+  Ready
+signature_checked: false
+signature:
+- Registration No
+- Vin
+- Model and Color
+- Variant
+- Engine NO
+- Date of Sale
+- Selling Dealer Code & Name
+- Customer Name
+- Address / Location
+- Phone
+- Email
+- Service event count ( serial number)
+- Job No / Job#
+- Job Dt / Job Date
+- Dealer Code / Dealer Codq
+- Dealer Name
+- Address
+- Kms / Km
+- Customer Verbatim
+- Lab/ Part / Lab/Part
+- Description
+- Qty
+- Recommendation
+- EW
+- Invoice No
+- Invoice Dt
+- Part Amt / Total Parts Amt
+- Lab Amt / Total Lab Amt
+- Total Amt
+- PSF Rating
+- PSF Remarks
+- CSI
+- SSI
+- IQS
+fields:
+- name: Registration Number
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Standard regional motor vehicle license plate format (e.g., DL-XX-XX-XXXX)
+  description: Official government motor vehicle registration number issued by transit authority
+  extraction_note: 'raw file value : A13: ''Registration No'''
+  raw_names:
+  - Registration No
+  canonical: registration_number
+  tier: 1
+  maps_to: vehicle.registration_number
+- name: Chassis Number (VIN)
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Exact 17 characters, ISO 3779 standard (No letters I, O, Q)
+  description: Unique global vehicle identification number assigned by Nissan OEM
+  extraction_note: 'raw file value : A14: ''Vin'''
+  raw_names:
+  - Vin
+  canonical: vin
+  tier: 1
+  maps_to: vehicle.vin
+- name: Model and Color
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Standard Nissan / Datsun model nomenclature (e.g., Magnite, Kicks, Redi-GO, GO+)
+  description: Commercial vehicle model name combined with factory exterior paint code / color
+  extraction_note: 'raw file value : A15: ''Model and Color'''
+  raw_names:
+  - Model and Color
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Vehicle Variant
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: OEM vehicle trim levels (e.g., XE, XL, XV, XV Premium, Turbo CVT)
+  description: Commercial equipment specification, powertrain configuration, and trim grade
+  extraction_note: 'raw file value : A16: ''Variant'''
+  raw_names:
+  - Variant
+  canonical: variant
+  tier: 2
+  maps_to: vehicle.variant
+- name: Engine Number
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Standard Nissan powertrain serial number format (e.g., HRA0, BR10DE, HR12DE)
+  description: Unique factory serial identifier stamped on the internal combustion engine block
+  extraction_note: 'raw file value : A17: ''Engine NO'''
+  raw_names:
+  - Engine NO
+  canonical: engine_number
+  tier: 2
+  maps_to: vehicle.engine_number
+- name: Date of Sale
+  section: Vehicle & Ownership Details
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be historical date <= Today
+  description: Official customer retail delivery and vehicle invoice date logged at sale
+  extraction_note: 'raw file value : A18: ''Date of Sale'''
+  raw_names:
+  - Date of Sale
+  canonical: null
+  tier: null
+  maps_to: vehicle.original_delivery_date
+- name: Selling Dealer Code & Name
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Authorized Nissan/Datsun franchise dealer code and legal trading name
+  description: Commercial franchise dealership facility that completed the original new vehicle sale
+  extraction_note: 'raw file value : A19: ''Selling Dealer Code & Name'''
+  raw_names:
+  - Selling Dealer Code & Name
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Name
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Full legal individual name or registered commercial entity name
+  description: Primary registered vehicle owner recorded in Nissan dealer management system
+  extraction_note: 'raw file value : A3: ''Customer Name'''
+  raw_names:
+  - Customer Name
+  canonical: customer_name
+  tier: 2
+  maps_to: vehicle.customer_name
+- name: Customer Address / Location
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Complete residential or corporate address including city and postal code
+  description: Official registered residential or billing address of the vehicle owner
+  extraction_note: 'raw file value : A4: ''Address / Location'''
+  raw_names:
+  - Address / Location
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Contact (Phone & Email)
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: 10-digit telephone/mobile number and standard RFC 5322 email syntax
+  description: Primary contact telephone number and digital email address of vehicle owner
+  extraction_note: 'raw file value : s A5 & A6: ''Phone'', ''Email'''
+  raw_names:
+  - Phone
+  - Email
+  canonical: null
+  tier: null
+  maps_to: ignore.contact
+- name: Service Event Count (Serial Number)
+  section: Service Records
+  data_type: Numeric (Integer)
+  rules: Positive integer >= 1; sequential order index of workshop visits
+  description: Cumulative chronological service event number tracking vehicle lifecycle visits
+  extraction_note: 'raw file value : A25: ''Service event count ( serial number)'''
+  raw_names:
+  - Service event count ( serial number)
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Job Card Number (Job No)
+  section: Service Records
+  data_type: Alphanumeric
+  rules: Unique repair order / workshop job card identifier (e.g., JC-ND-XXXXX)
+  description: Sequential repair order transaction number opened upon vehicle check-in
+  extraction_note: 'raw file value : A27: ''Job No / Job#'''
+  raw_names:
+  - Job No / Job#
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Job Order Date
+  section: Service Records
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be historical date <= Today
+  description: Official calendar date when repair order was created in Nissan DMS
+  extraction_note: 'raw file value : A28: ''Job Dt / Job Date'''
+  raw_names:
+  - Job Dt / Job Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Servicing Dealer Code
+  section: Service Records
+  data_type: Alphanumeric
+  rules: Standard Nissan authorized dealer network branch identifier
+  description: Unique franchise dealer code identifying servicing workshop facility
+  extraction_note: 'raw file value : A29: ''Dealer Code / Dealer Codq'''
+  raw_names:
+  - Dealer Code / Dealer Codq
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Servicing Dealer Name
+  section: Service Records
+  data_type: Text
+  rules: Authorized Nissan / Datsun workshop dealership network commercial entity
+  description: Full commercial business entity name of the workshop executing repairs
+  extraction_note: 'raw file value : A8: ''Dealer Name'''
+  raw_names:
+  - Dealer Name
+  canonical: dealer_name
+  tier: 1
+  maps_to: visit.dealer_name
+- name: Servicing Dealer Address & Contact
+  section: Service Records
+  data_type: Text
+  rules: Physical facility postal address, phone contact number, and dealer email
+  description: Physical geographic address and contact communication details of servicing dealership
+  extraction_note: 'raw file value : s A9, A10, A11: ''Address'', ''Phone'', ''Email'''
+  raw_names:
+  - Address
+  - Phone
+  - Email
+  canonical: null
+  tier: null
+  maps_to: ignore.contact
+- name: Odometer Reading (Kms)
+  section: Service Records
+  data_type: Numeric (km)
+  rules: Positive integer >= 0; strictly non-decreasing across service visits
+  description: Cumulative vehicle running distance recorded upon workshop intake
+  extraction_note: 'raw file value : A30: ''Kms / Km'''
+  raw_names:
+  - Kms / Km
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Service Type / RO Type
+  section: Service Records
+  data_type: Dropdown / List
+  rules: RR (Running Repair) | BP (Body & Paint) | 2FS (2nd Free) | 3FS (3rd Free)
+  description: Commercial service category, periodic maintenance tier, or accidental repair classification
+  extraction_note: 'raw file value : A31 & B31: ''RR, BP, 2FS, 3FS'''
+  raw_names: []
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Verbatim
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: Verbatim customer narrative capturing reported symptoms, noises, or concerns
+  description: Direct voice of customer documenting observed vehicle symptoms or repair requests
+  extraction_note: 'raw file value : A38: ''Customer Verbatim'''
+  raw_names:
+  - Customer Verbatim
+  canonical: customer_complaint
+  tier: 2
+  maps_to: visit.customer_complaint
+- name: Issue Type
+  section: Work Job & Technical Specifications
+  data_type: Dropdown / List
+  rules: PMP (Periodic Maintenance) | Paid | Free service
+  description: Financial warranty, scheduled maintenance, or customer-paid fault category
+  extraction_note: 'raw file value : A42 & B42: ''PMP, Paid, Free service'''
+  raw_names: []
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Item Classification (Lab / Part)
+  section: Work Job & Technical Specifications
+  data_type: Dropdown / List
+  rules: Labour | Part | Sublet
+  description: DMS billing classification distinguishing physical parts from technician labor
+  extraction_note: 'raw file value : A39: ''Lab/ Part / Lab/Part'''
+  raw_names:
+  - Lab/ Part / Lab/Part
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Item / Repair Description
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: Standard OEM replacement part catalog description or labor repair narrative
+  description: Detailed description of mechanical/electrical service performed or part installed
+  extraction_note: 'raw file value : A40: ''Description'''
+  raw_names:
+  - Description
+  canonical: null
+  tier: null
+  maps_to: line.description
+- name: Part Quantity / Billed Units
+  section: Work Job & Technical Specifications
+  data_type: Numeric / Decimal
+  rules: Numeric value > 0.0 (discrete units, sets, or fluid volume in liters)
+  description: Total quantity of spare parts issued or flat-rate technician labor hours consumed
+  extraction_note: 'raw file value : A41: ''Qty'''
+  raw_names:
+  - Qty
+  canonical: part_quantity
+  tier: 1
+  maps_to: line.part_quantity
+- name: Workshop Recommendation
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: Technical advisory remarks, component wear notices, or future maintenance needs
+  description: Service advisor and technician technical recommendations for future vehicle upkeep
+  extraction_note: 'raw file value : A43: ''Recommendation'''
+  raw_names:
+  - Recommendation
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Extended Warranty (EW) Status
+  section: Work Job & Technical Specifications
+  data_type: Dropdown / Flag
+  rules: Active | Expired | Not Enrolled | Yes | No
+  description: Enrolment and validity status of Nissan OEM extended warranty policy coverage
+  extraction_note: 'raw file value : A23: ''EW'''
+  raw_names:
+  - EW
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Invoice Number
+  section: Billing & Financial Metrics
+  data_type: Alphanumeric
+  rules: Unique fiscal tax invoice reference number (e.g., INV-ND-XXXXX)
+  description: Official commercial tax invoice number generated upon repair order settlement
+  extraction_note: 'raw file value : A26: ''Invoice No'''
+  raw_names:
+  - Invoice No
+  canonical: invoice_number
+  tier: 1
+  maps_to: visit.invoice_number
+- name: Invoice Date
+  section: Billing & Financial Metrics
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be >= Job Date
+  description: Official commercial settlement date of service invoice and gate pass generation
+  extraction_note: 'raw file value : A37: ''Invoice Dt'''
+  raw_names:
+  - Invoice Dt
+  canonical: delivery_date
+  tier: 2
+  maps_to: visit.delivery_date
+- name: Parts Billed Amount
+  section: Billing & Financial Metrics
+  data_type: Currency
+  rules: Numeric decimal >= 0.00; Sum of line item part quantities * unit prices
+  description: Total gross monetary billing expenditure on OEM replacement parts and fluids
+  extraction_note: 'raw file value : s A32 & A33: ''Part Amt / Total Parts Amt'''
+  raw_names:
+  - Part Amt / Total Parts Amt
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Labour Billed Amount
+  section: Billing & Financial Metrics
+  data_type: Currency
+  rules: Numeric decimal >= 0.00; Sum of billed technician flat-rate labor operations
+  description: Total gross monetary billing expenditure for workshop mechanical/body labor
+  extraction_note: 'raw file value : s A34 & A35: ''Lab Amt / Total Lab Amt'''
+  raw_names:
+  - Lab Amt / Total Lab Amt
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Total Invoice Amount
+  section: Billing & Financial Metrics
+  data_type: Currency
+  rules: 'Calculated: (Parts Amount + Labour Amount) + Taxes; Numeric >= 0.00'
+  description: Final aggregate monetary invoice charge settled by vehicle owner or insurer
+  extraction_note: 'raw file value : A36: ''Total Amt'''
+  raw_names:
+  - Total Amt
+  canonical: total_invoice_amount
+  tier: 1
+  maps_to: visit.total_invoice_amount
+- name: Post Service Feedback (PSF Rating & Remarks)
+  section: Billing & Financial Metrics
+  data_type: Text / Rating
+  rules: Numeric rating (1-5 or 1-10 scale) with accompanying customer feedback verbatim
+  description: Post-service follow-up feedback score and qualitative customer remarks
+  extraction_note: 'raw file value : s A44 & A45: ''PSF Rating'', ''PSF Remarks'''
+  raw_names:
+  - PSF Rating
+  - PSF Remarks
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Satisfaction & Quality Indices (CSI / SSI / IQS)
+  section: Billing & Financial Metrics
+  data_type: Metrics / Score
+  rules: Numeric percentage or index scale (e.g., 0-1000 standard JD Power / OEM index)
+  description: Customer Service Index (CSI), Sales Satisfaction (SSI), and Initial Quality (IQS) scores
+  extraction_note: 'raw file value : s A20, A21, A22: ''CSI'', ''SSI'', ''IQS'''
+  raw_names:
+  - CSI
+  - SSI
+  - IQS
+  canonical: null
+  tier: null
+  maps_to: null

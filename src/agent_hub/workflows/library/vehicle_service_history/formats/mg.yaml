@@ -1,0 +1,385 @@
+# Format profile for MG Motor: built by scripts/build_format_profile.py from the
+# "MG Motors" sheet of the service-history data dictionary. Rebuild instead of
+# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+id: mg_pdf_v1
+brand: MG Motor
+title: MG MOTORS OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
+source: Raw PDF Extraction
+source_kind: pdf
+standard: Multi-Section OEM Service History Data Dictionary
+status: Production Ready
+parameter_count: 30
+sections:
+- name: Vehicle & Ownership
+  parameters: 11
+- name: Service Records
+  parameters: 8
+- name: Work & Technical
+  parameters: 6
+- name: Billing & Metrics
+  parameters: 5
+summary: 30 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM PDF Data Elements
+  Standardized & Validated | MG Motor Aftersales Service & Repair Architecture | ETL & Report Extraction Ready
+signature_checked: false
+signature:
+- Vehicle Registration
+- VIN Number
+- Model
+- Color
+- Warranty Start Date
+- Warranty End Date
+- AMC Type
+- AMC Start Date
+- AMC End Date
+- Extended Warranty start date
+- Extended Warranty end date
+- Visit num.
+- RO Num. / RO Num
+- Created on. / Created On
+- Invoice Date
+- Service Type
+- Service Advisor
+- Mileage
+- Dealer Name
+- Job
+- Technician Name
+- Issue Type
+- Description
+- P/L
+- Qty
+- P/L Amount
+- Total Amount
+- Customer Rating
+- 3rd PSF
+- Remarks
+fields:
+- name: Vehicle Registration Number
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Standard regional motor vehicle license plate format (e.g., DL-XX-XX-XXXX)
+  description: Official government vehicle registration identifier issued by transit authority
+  extraction_note: 'raw file value : A2: ''Vehicle Registration'''
+  raw_names:
+  - Vehicle Registration
+  canonical: registration_number
+  tier: 1
+  maps_to: vehicle.registration_number
+- name: Vehicle Identification Number (VIN)
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Exact 17 characters, ISO 3779 standard alphanumeric VIN (No letters I, O, Q)
+  description: Unique vehicle identification and chassis number assigned by MG Motor OEM
+  extraction_note: 'raw file value : A4: ''VIN Number'''
+  raw_names:
+  - VIN Number
+  canonical: vin
+  tier: 1
+  maps_to: vehicle.vin
+- name: Vehicle Model & Variant
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Standard MG Motor model line (e.g., Hector, ZS EV, Astor, Gloster, Comet)
+  description: Commercial vehicle model nomenclature, engine specification, and variant
+  extraction_note: 'raw file value : A6: ''Model'''
+  raw_names:
+  - Model
+  canonical: model
+  tier: 1
+  maps_to: vehicle.model
+- name: Vehicle Exterior Color
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Standard OEM paint code & color finish (e.g., Aurora Silver, Starry Black, Candy White)
+  description: Exterior vehicle body paint shade and OEM finish designation
+  extraction_note: 'raw file value : A8: ''Color'''
+  raw_names:
+  - Color
+  canonical: null
+  tier: null
+  maps_to: vehicle.color
+- name: OEM Warranty Start Date
+  section: Vehicle & Ownership Details
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be historical date <= Today
+  description: Official factory base warranty commencement date logged at retail delivery
+  extraction_note: 'raw file value : A10: ''Warranty Start Date'''
+  raw_names:
+  - Warranty Start Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: OEM Warranty End Date
+  section: Vehicle & Ownership Details
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be > Warranty Start Date
+  description: Standard manufacturer primary warranty coverage expiration date
+  extraction_note: 'raw file value : A12: ''Warranty End Date'''
+  raw_names:
+  - Warranty End Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Annual Maintenance Contract (AMC) Type
+  section: Vehicle & Ownership Details
+  data_type: Dropdown / List
+  rules: Classic | Premium | Elite | Executive | Not Enrolled
+  description: Annual maintenance contract program package tier enrolled by owner
+  extraction_note: 'raw file value : A14: ''AMC Type'''
+  raw_names:
+  - AMC Type
+  canonical: null
+  tier: null
+  maps_to: null
+- name: AMC Coverage Start Date
+  section: Vehicle & Ownership Details
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be <= AMC End Date
+  description: Effective policy commencement date of Annual Maintenance Contract
+  extraction_note: 'raw file value : A16: ''AMC Start Date'''
+  raw_names:
+  - AMC Start Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: AMC Coverage End Date
+  section: Vehicle & Ownership Details
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be >= AMC Start Date
+  description: Expiration date of Annual Maintenance Contract service coverage
+  extraction_note: 'raw file value : A18: ''AMC End Date'''
+  raw_names:
+  - AMC End Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Extended Warranty (EW) Start Date
+  section: Vehicle & Ownership Details
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be >= Warranty End Date
+  description: Commencement date of additional OEM extended warranty policy term
+  extraction_note: 'raw file value : A20: ''Extended Warranty start date'''
+  raw_names:
+  - Extended Warranty start date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Extended Warranty (EW) End Date
+  section: Vehicle & Ownership Details
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be > Extended Warranty Start Date
+  description: Lapse and termination date of extended warranty policy coverage
+  extraction_note: 'raw file value : A22: ''Extended Warranty end date'''
+  raw_names:
+  - Extended Warranty end date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Service Visit Number
+  section: Service Records & Dealership
+  data_type: Numeric (Integer)
+  rules: Sequential positive integer >= 1 tracking workshop lifecycle entries
+  description: Cumulative visit sequence number logged in dealer management system
+  extraction_note: 'raw file value : A24: ''Visit num.'''
+  raw_names:
+  - Visit num.
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Repair Order (RO) Number
+  section: Service Records & Dealership
+  data_type: Alphanumeric
+  rules: Unique DMS repair order job card reference format (e.g., RO-MG-XXXXX)
+  description: Official workshop job card reference identifier authorizing technical repair
+  extraction_note: 'raw file value : A26: ''RO Num. / RO Num'''
+  raw_names:
+  - RO Num. / RO Num
+  canonical: null
+  tier: null
+  maps_to: null
+- name: RO Creation Date & Time
+  section: Service Records & Dealership
+  data_type: Date / Timestamp
+  rules: ISO Timestamp (YYYY-MM-DD hh:mm); must be <= Invoice Date
+  description: Exact timestamp recorded when vehicle was received and job card opened
+  extraction_note: 'raw file value : A28: ''Created on. / Created On'''
+  raw_names:
+  - Created on. / Created On
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Service Invoice Date
+  section: Service Records & Dealership
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be >= Created On Date
+  description: Final financial tax invoice generation and settlement date at vehicle delivery
+  extraction_note: 'raw file value : A30: ''Invoice Date'''
+  raw_names:
+  - Invoice Date
+  canonical: delivery_date
+  tier: 2
+  maps_to: visit.delivery_date
+- name: Service Classification / Type
+  section: Service Records & Dealership
+  data_type: Dropdown / List
+  rules: Free Service | Paid Service | Running Repair | Body & Paint | Campaign / Recall
+  description: Operational nature and scheduled classification of the workshop visit
+  extraction_note: 'raw file value : A32: ''Service Type'''
+  raw_names:
+  - Service Type
+  canonical: service_type
+  tier: 1
+  maps_to: hint.service_category
+- name: Assigned Service Advisor
+  section: Service Records & Dealership
+  data_type: Text
+  rules: Valid service advisor employee name or certified DMS staff ID
+  description: Designated front-office service advisor managing customer work order
+  extraction_note: 'raw file value : A34: ''Service Advisor'''
+  raw_names:
+  - Service Advisor
+  canonical: service_advisor
+  tier: 3
+  maps_to: visit.service_advisor
+- name: Odometer Reading / Mileage (km)
+  section: Service Records & Dealership
+  data_type: Numeric (km)
+  rules: Positive integer >= 0; strictly non-decreasing across service visits
+  description: Cumulative distance traveled logged on vehicle odometer upon workshop entry
+  extraction_note: 'raw file value : A36: ''Mileage'''
+  raw_names:
+  - Mileage
+  canonical: odometer_reading
+  tier: 1
+  maps_to: visit.odometer_reading
+- name: Servicing Dealership / Workshop Name
+  section: Service Records & Dealership
+  data_type: Text
+  rules: Authorized MG Motor dealership facility name and regional location code
+  description: Official name of the authorized dealership workshop performing the service
+  extraction_note: 'raw file value : A38: ''Dealer Name'''
+  raw_names:
+  - Dealer Name
+  canonical: dealer_name
+  tier: 1
+  maps_to: visit.dealer_name
+- name: Job Line / Operation Code
+  section: Work Job & Technical Specifications
+  data_type: Alphanumeric
+  rules: Standard MG Flat Rate Code (FRC) or labour operation identifier
+  description: Standardized technical labor operation code representing service job
+  extraction_note: 'raw file value : A44: ''Job'''
+  raw_names:
+  - Job
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Allocated Technician Name
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: Certified workshop technician name or technician ID
+  description: Assigned workshop mechanical or electrical technician executing repair
+  extraction_note: 'raw file value : A46: ''Technician Name'''
+  raw_names:
+  - Technician Name
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Issue Category / Customer Concern
+  section: Work Job & Technical Specifications
+  data_type: Dropdown / List
+  rules: Mechanical | Electrical | Suspension | HVAC | Routine Maintenance | Accidental
+  description: Diagnostic classification of vehicle problem, system symptom, or service reason
+  extraction_note: 'raw file value : A48: ''Issue Type'''
+  raw_names:
+  - Issue Type
+  canonical: null
+  tier: null
+  maps_to: hint.service_category
+- name: Job / Repair Work Description
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: Technical description of diagnosis, labor procedure, or part replacement performed
+  description: Detailed scope of mechanical labor, inspections, or component repairs completed
+  extraction_note: 'raw file value : A50: ''Description'''
+  raw_names:
+  - Description
+  canonical: null
+  tier: null
+  maps_to: line.description
+- name: Billing Item Type (Part / Labour)
+  section: Work Job & Technical Specifications
+  data_type: Dropdown / List
+  rules: Part | Labour | Sublet | Consumable | Lubricant
+  description: Line item billing classification distinguishing physical parts from technical labor
+  extraction_note: 'raw file value : A52: ''P/L'''
+  raw_names:
+  - P/L
+  canonical: null
+  tier: null
+  maps_to: line.line_type
+- name: Quantity / Billed Units
+  section: Work Job & Technical Specifications
+  data_type: Numeric / Decimal
+  rules: Numeric value > 0.0 (discrete parts count, set units, or oil volume in liters)
+  description: Total quantity of spare components issued or flat-rate labor hours billed
+  extraction_note: 'raw file value : A54: ''Qty'''
+  raw_names:
+  - Qty
+  canonical: part_quantity
+  tier: 1
+  maps_to: line.part_quantity
+- name: Part / Labour Line Item Amount
+  section: Billing, CSI & Metrics
+  data_type: Currency
+  rules: Monetary decimal >= 0.00; calculated as Quantity * Unit Price
+  description: Net billed monetary amount for specific individual part or labor operation
+  extraction_note: 'raw file value : A56: ''P/L Amount'''
+  raw_names:
+  - P/L Amount
+  canonical: null
+  tier: null
+  maps_to: line.amount
+- name: Total Invoice Amount
+  section: Billing, CSI & Metrics
+  data_type: Currency
+  rules: Monetary decimal >= 0.00; Sum of line item amounts + applicable taxes
+  description: Final aggregate monetary charge billed on the repair invoice
+  extraction_note: 'raw file value : A58: ''Total Amount'''
+  raw_names:
+  - Total Amount
+  canonical: total_invoice_amount
+  tier: 1
+  maps_to: visit.total_invoice_amount
+- name: Customer Satisfaction Rating
+  section: Billing, CSI & Metrics
+  data_type: Rating / Numeric
+  rules: Numeric rating score on standard OEM scale (1 to 5 Stars or 1 to 10)
+  description: Overall customer satisfaction score awarded during post-service contact
+  extraction_note: 'raw file value : A40: ''Customer Rating'''
+  raw_names:
+  - Customer Rating
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Post Service Feedback (3rd Day PSF)
+  section: Billing, CSI & Metrics
+  data_type: Dropdown / Text
+  rules: Satisfied | Dissatisfied | Neutral | Follow-up Required | Escalated
+  description: Third-day post-service follow-up feedback status and verbatim remarks
+  extraction_note: 'raw file value : A42: ''3rd PSF'''
+  raw_names:
+  - 3rd PSF
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Technician & Advisor Remarks
+  section: Billing, CSI & Metrics
+  data_type: Text
+  rules: Descriptive technical notes, future maintenance advisories, or inspection observations
+  description: Advisory observations, recommended upcoming repairs, and supervisor notes
+  extraction_note: 'raw file value : A60: ''Remarks'''
+  raw_names:
+  - Remarks
+  canonical: null
+  tier: null
+  maps_to: null

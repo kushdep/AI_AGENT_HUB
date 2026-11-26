@@ -1,0 +1,387 @@
+# Format profile for Hyundai: built by scripts/build_format_profile.py from the
+# "Hyundai" sheet of the service-history data dictionary. Rebuild instead of
+# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+id: hyundai_doc_v1
+brand: Hyundai
+title: HYUNDAI OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
+source: Raw Word Doc / DMS Extraction
+source_kind: word
+standard: Multi-Section OEM Service History Data Dictionary
+status: Production Ready
+parameter_count: 30
+sections:
+- name: Vehicle & Identification
+  parameters: 7
+- name: Service Records & R/O
+  parameters: 8
+- name: Workshop Operations
+  parameters: 4
+- name: Parts & Pricing
+  parameters: 11
+summary: 30 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM Word/DMS Data
+  Elements Standardized & Validated | Hyundai Motor India Aftersales Service & Repair Architecture | ETL & Report
+  Extraction Ready
+signature_checked: false
+signature:
+- VIN
+- VIN No.
+- Reg. No
+- Customer No
+- Dealer No
+- Dealer
+- Svc Adv.
+- Special Message
+- No.
+- History Type
+- R/O No
+- R/O Date
+- R/O Status
+- Mileage
+- Work Type
+- Bill No
+- Labor
+- Part
+- Cust. Demand
+- Deferred Jobs
+- Part No
+- Description
+- Issue Type
+- Claim Type
+- Free Service
+- Qty
+- List Price
+- Base Price
+- Part Amt
+- HSN Code
+fields:
+- name: Vehicle Identification Number (VIN)
+  section: Vehicle & Identification Details
+  data_type: Alphanumeric
+  rules: Exact 17 characters, ISO 3779 standard (No letters I, O, Q)
+  description: Unique global chassis vehicle identification number assigned by Hyundai OEM
+  extraction_note: Extracted from raw parameter 'VIN' (Service History) & 'VIN No.' (R/O Detail)
+  raw_names:
+  - VIN
+  - VIN No.
+  canonical: vin
+  tier: 1
+  maps_to: vehicle.vin
+- name: Vehicle Registration Number
+  section: Vehicle & Identification Details
+  data_type: Alphanumeric
+  rules: Standard regional motor vehicle license plate format (e.g., DL-XX-XX-XXXX)
+  description: Official government motor vehicle registration identifier issued by transit authority
+  extraction_note: Extracted from raw parameter 'Reg. No' (Service History & R/O Detail)
+  raw_names:
+  - Reg. No
+  canonical: registration_number
+  tier: 1
+  maps_to: vehicle.registration_number
+- name: Customer Account Number
+  section: Vehicle & Identification Details
+  data_type: Alphanumeric
+  rules: Unique customer master account identifier in Hyundai DMS
+  description: OEM customer relationship management account number linked to vehicle owner
+  extraction_note: Extracted from raw parameter 'Customer No' (Repair Order Detail Fields)
+  raw_names:
+  - Customer No
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Dealer Code / Branch Number
+  section: Vehicle & Identification Details
+  data_type: Alphanumeric
+  rules: Authorized Hyundai dealer franchise network code (e.g., IN-XXXXX)
+  description: Unique commercial branch identifier for the authorized Hyundai servicing facility
+  extraction_note: Extracted from raw parameter 'Dealer No' (Service History Table Columns)
+  raw_names:
+  - Dealer No
+  canonical: dealer_code
+  tier: 2
+  maps_to: visit.dealer_code
+- name: Dealership Facility Name
+  section: Vehicle & Identification Details
+  data_type: Text
+  rules: Official legal entity trading name of authorized Hyundai workshop
+  description: Full commercial business name of the authorized dealership workshop
+  extraction_note: Extracted from raw parameter 'Dealer' (Repair Order Detail Fields)
+  raw_names:
+  - Dealer
+  canonical: dealer_name
+  tier: 1
+  maps_to: visit.dealer_name
+- name: Service Advisor Name / ID
+  section: Vehicle & Identification Details
+  data_type: Text
+  rules: Certified Hyundai Service Advisor employee name or staff code
+  description: Designated frontline technical customer advisor handling the repair order
+  extraction_note: Extracted from raw parameter 'Svc Adv.' (Repair Order Detail Fields)
+  raw_names:
+  - Svc Adv.
+  canonical: service_advisor
+  tier: 3
+  maps_to: visit.service_advisor
+- name: Special Service Instructions & Remarks
+  section: Vehicle & Identification Details
+  data_type: Text
+  rules: Free text memo or advisory string; max 500 characters
+  description: Special customer handling notes, campaign remarks, or priority instructions
+  extraction_note: Extracted from raw parameter 'Special Message' (Repair Order Detail Fields)
+  raw_names:
+  - Special Message
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Service History Entry Number
+  section: Service Records & Repair Orders
+  data_type: Integer
+  rules: Sequential positive integer >= 1 (e.g., 1, 2, 3...)
+  description: Index sequence counter representing chronological service log entry
+  extraction_note: Extracted from raw parameter 'No.' (Service History Table Columns)
+  raw_names:
+  - No.
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Service History Classification
+  section: Service Records & Repair Orders
+  data_type: Dropdown / List
+  rules: Periodic Maintenance | Running Repair | Body & Paint | Campaign | Recall
+  description: Broad operational classification of historical service event visit
+  extraction_note: Extracted from raw parameter 'History Type' (Service History Table Columns)
+  raw_names:
+  - History Type
+  canonical: null
+  tier: null
+  maps_to: hint.service_category
+- name: Repair Order Number (R/O No)
+  section: Service Records & Repair Orders
+  data_type: Alphanumeric
+  rules: Unique workshop job card / RO reference code (e.g., RO-HYU-XXXXX)
+  description: Unique official repair order docket identifier generated at service reception
+  extraction_note: Extracted from raw parameter 'R/O No' (Service History & R/O Detail)
+  raw_names:
+  - R/O No
+  canonical: repair_order_number
+  tier: 1
+  maps_to: visit.repair_order_number
+- name: Repair Order Date (R/O Date)
+  section: Service Records & Repair Orders
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be historical date <= Today
+  description: Formal date and timestamp when the repair order was registered in DMS
+  extraction_note: Extracted from raw parameter 'R/O Date' (Service History & R/O Detail)
+  raw_names:
+  - R/O Date
+  canonical: service_date
+  tier: 1
+  maps_to: visit.service_date
+- name: Repair Order Workflow Status
+  section: Service Records & Repair Orders
+  data_type: Dropdown / List
+  rules: Open | In Progress | Work Completed | Invoiced | Closed | Cancelled
+  description: Current operational and administrative processing state of the repair order
+  extraction_note: Extracted from raw parameter 'R/O Status' (Service History Table Columns)
+  raw_names:
+  - R/O Status
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Odometer Reading / Mileage
+  section: Service Records & Repair Orders
+  data_type: Integer
+  rules: Positive integer >= 0 in kilometers (km); monotonic lifecycle progression
+  description: Recorded vehicle distance traveled at the time of workshop reception
+  extraction_note: Extracted from raw parameter 'Mileage' (Service History & R/O Detail)
+  raw_names:
+  - Mileage
+  canonical: odometer_reading
+  tier: 1
+  maps_to: visit.odometer_reading
+- name: Type of Workshop Service (Work Type)
+  section: Service Records & Repair Orders
+  data_type: Text
+  rules: Standard Hyundai service nomenclature (e.g., PMS-10K, Paid Service, Warranty Repair)
+  description: Specific service maintenance schedule or technical repair package executed
+  extraction_note: Extracted from raw parameter 'Work Type' (Service History Table Columns)
+  raw_names:
+  - Work Type
+  canonical: null
+  tier: null
+  maps_to: hint.service_category
+- name: Settlement Invoice / Bill Number
+  section: Service Records & Repair Orders
+  data_type: Alphanumeric
+  rules: Unique fiscal tax invoice / cash memo reference number (e.g., INV-XXXXX)
+  description: Official fiscal billing document identifier issued for settlement of charges
+  extraction_note: Extracted from raw parameter 'Bill No' (Repair Order Detail Fields)
+  raw_names:
+  - Bill No
+  canonical: invoice_number
+  tier: 1
+  maps_to: visit.invoice_number
+- name: Labor Operations & Workshop Jobs
+  section: Workshop Operations & Demands
+  data_type: Module / Table
+  rules: Structured tab containing labor operation code, flat-rate units, and technician labor charges
+  description: Section detailing specific workshop technical operations and labor tasks executed
+  extraction_note: Extracted from raw parameter 'Labor' (Tabs / Sections)
+  raw_names:
+  - Labor
+  canonical: operation_description
+  tier: 1
+  maps_to: line.operation_description
+- name: Parts Requisition & Replaced Items
+  section: Workshop Operations & Demands
+  data_type: Module / Table
+  rules: Structured tab containing part numbers, descriptions, quantities, and line item costs
+  description: Section recording all OEM genuine parts, assemblies, and fluids requisitioned
+  extraction_note: Extracted from raw parameter 'Part' (Tabs / Sections)
+  raw_names:
+  - Part
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Demands & Reported Concerns
+  section: Workshop Operations & Demands
+  data_type: Module / Table
+  rules: Structured tab capturing customer reported complaints, symptoms, and requests
+  description: Section capturing the Voice of Customer (VOC) and preliminary reception observations
+  extraction_note: Extracted from raw parameter 'Cust. Demand' (Tabs / Sections)
+  raw_names:
+  - Cust. Demand
+  canonical: customer_complaint
+  tier: 2
+  maps_to: visit.customer_complaint
+- name: Deferred & Postponed Recommendations
+  section: Workshop Operations & Demands
+  data_type: Module / Table
+  rules: Structured tab detailing advised technical repairs declined or postponed by customer
+  description: Section tracking deferred safety or maintenance items for subsequent workshop follow-up
+  extraction_note: Extracted from raw parameter 'Deferred Jobs' (Tabs / Sections)
+  raw_names:
+  - Deferred Jobs
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Part Item Line Number
+  section: Parts Specification & Pricing
+  data_type: Integer
+  rules: Sequential positive integer >= 1 within invoice part grid
+  description: Sequential row index number identifying each replacement part line item
+  extraction_note: Extracted from raw parameter 'No.' (Part Table Columns)
+  raw_names:
+  - No.
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Hyundai Genuine Part Number
+  section: Parts Specification & Pricing
+  data_type: Alphanumeric
+  rules: Standard 10-12 character Hyundai OEM part numbering convention (e.g., 26300-35505)
+  description: Official manufacturer catalog part reference code for genuine Hyundai components
+  extraction_note: Extracted from raw parameter 'Part No' (Part Table Columns)
+  raw_names:
+  - Part No
+  canonical: part_number
+  tier: 1
+  maps_to: line.part_number
+- name: Part Nomenclature & Description
+  section: Parts Specification & Pricing
+  data_type: Text
+  rules: Standard Hyundai OEM parts catalog nomenclature (e.g., Engine Oil Filter, Brake Pad Set)
+  description: Standardized technical item description and catalog name of replaced component
+  extraction_note: Extracted from raw parameter 'Description' (Part Table Columns)
+  raw_names:
+  - Description
+  canonical: null
+  tier: null
+  maps_to: line.description
+- name: Part Issue / Requisition Type
+  section: Parts Specification & Pricing
+  data_type: Dropdown / List
+  rules: Counter Sale | Workshop Requisition | Internal Transfer | PDI
+  description: Internal inventory dispatch classification governing warehouse part fulfillment
+  extraction_note: Extracted from raw parameter 'Issue Type' (Part Table Columns)
+  raw_names:
+  - Issue Type
+  canonical: null
+  tier: null
+  maps_to: hint.service_category
+- name: Warranty & Claim Classification
+  section: Parts Specification & Pricing
+  data_type: Dropdown / List
+  rules: Paid | Warranty | Extended Warranty | Insurance | Service Campaign | Goodwill
+  description: Financial settlement and OEM reimbursement claim classification category
+  extraction_note: Extracted from raw parameter 'Claim Type' (Part Table Columns)
+  raw_names:
+  - Claim Type
+  canonical: settlement_type
+  tier: 1
+  maps_to: hint.billing
+- name: Free Service Coverage Flag
+  section: Parts Specification & Pricing
+  data_type: Boolean / Flag
+  rules: Yes | No (or Y | N / 1 | 0)
+  description: Indicator denoting whether part or fluid is covered under complimentary OEM service schedule
+  extraction_note: Extracted from raw parameter 'Free Service' (Part Table Columns)
+  raw_names:
+  - Free Service
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Billed Part Quantity
+  section: Parts Specification & Pricing
+  data_type: Decimal
+  rules: Positive numeric value > 0.00 (e.g., 1.00, 3.50 liters for fluids)
+  description: Total numerical volume or unit quantity of replacement parts/fluids consumed
+  extraction_note: Extracted from raw parameter 'Qty' (Part Table Columns)
+  raw_names:
+  - Qty
+  canonical: part_quantity
+  tier: 1
+  maps_to: line.part_quantity
+- name: Maximum Retail / List Price (MRP)
+  section: Parts Specification & Pricing
+  data_type: Currency
+  rules: Monetary decimal value >= 0.00; standard Hyundai OEM published MRP
+  description: Maximum retail price / catalog list price per unit established by Hyundai OEM
+  extraction_note: Extracted from raw parameter 'List Price' (Part Table Columns)
+  raw_names:
+  - List Price
+  canonical: part_unit_price
+  tier: 2
+  maps_to: line.part_unit_price
+- name: Base Part Price (Excl. Tax)
+  section: Parts Specification & Pricing
+  data_type: Currency
+  rules: Base monetary value >= 0.00; net base price prior to statutory taxes
+  description: Basic commercial unit selling price excluding applicable GST and local levies
+  extraction_note: Extracted from raw parameter 'Base Price' (Part Table Columns)
+  raw_names:
+  - Base Price
+  canonical: part_unit_price
+  tier: 2
+  maps_to: line.part_unit_price
+- name: Part Extended Amount
+  section: Parts Specification & Pricing
+  data_type: Currency
+  rules: 'Calculated: Qty * Base Price (or List Price minus applicable discounts); >= 0.00'
+  description: Total billed monetary amount for the part line item prior to or inclusive of taxes
+  extraction_note: Extracted from raw parameter 'Part Amt' (Part Table Columns)
+  raw_names:
+  - Part Amt
+  canonical: total_parts_amount
+  tier: 1
+  maps_to: visit.total_parts_amount
+- name: Harmonized System of Nomenclature (HSN)
+  section: Parts Specification & Pricing
+  data_type: Alphanumeric
+  rules: Standard 4, 6, or 8-digit statutory HSN commodity code (e.g., 87082900)
+  description: Statutory tax classification code required for fiscal GST invoicing and audit compliance
+  extraction_note: Extracted from raw parameter 'HSN Code' (Part Table Columns)
+  raw_names:
+  - HSN Code
+  canonical: null
+  tier: null
+  maps_to: null

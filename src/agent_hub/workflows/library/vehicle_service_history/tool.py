@@ -122,6 +122,22 @@ class SkippedSheet(BaseModel):
     reason: str
 
 
+class FormatCandidate(BaseModel):
+    profile: str
+    brand: str
+    score: float
+
+
+class SheetFormat(BaseModel):
+    """Step T3: the known export format a used sheet's header matches."""
+
+    sheet: str
+    profile: str | None = Field(description="Format profile id; null when the format is unknown")
+    brand: str | None = None
+    score: float = Field(description="Share of the best profile's signature headers found (0-1)")
+    candidates: list[FormatCandidate] = Field(default_factory=list, description="Best profiles, best first")
+
+
 class ReadTableResult(BaseModel):
     document: str
     file_id: str
@@ -139,6 +155,7 @@ class ReadTableResult(BaseModel):
     skipped_sheets: list[SkippedSheet] = Field(
         default_factory=list, description="Step T2: sheets with no usable header row, with the reason"
     )
+    formats: list[SheetFormat] = Field(default_factory=list, description="Step T3: format per sheet used")
     rows: int = 0
     visits: int = 0
     lines: int = 0
@@ -148,6 +165,14 @@ class ReadTableResult(BaseModel):
     notes: list[str] = Field(default_factory=list)
     parse: list[ParseItem] = Field(
         default_factory=list, description="[{file_id}] when the document still needs doc.parse, else []"
+    )
+
+
+def _unknown_format_note(found: dict[str, Any]) -> str:
+    best = found["candidates"][0] if found["candidates"] else None
+    closest = f" (closest: {best['brand']}, score {best['score']})" if best else ""
+    return (
+        f"Sheet {found['sheet']}: export format not recognised{closest}; read with the general column list."
     )
 
 
@@ -211,6 +236,7 @@ async def read_table(args: ReadTableArgs, ctx: ToolExecContext) -> ReadTableResu
         intake.update(
             headers=[SheetHeader(**h) for h in reading.headers],
             skipped_sheets=[SkippedSheet(**k) for k in reading.skipped],
+            formats=[SheetFormat(**f) for f in reading.formats],
         )
         result = ReadTableResult(**intake, tabular=False)
         if reading.tabular and reading.extraction is not None:
@@ -219,6 +245,7 @@ async def read_table(args: ReadTableArgs, ctx: ToolExecContext) -> ReadTableResu
             if cut := [r.name for r in sheet_reads if r.truncated]:
                 notes.append(f"Only the first {MAX_ROWS:,} rows were read from: {', '.join(cut)}.")
             notes.extend(f"Sheet {k['sheet']} was not read: {k['reason']}." for k in reading.skipped)
+            notes.extend(_unknown_format_note(f) for f in reading.formats if f["profile"] is None)
             result = ReadTableResult(
                 **intake,
                 tabular=True,
@@ -246,6 +273,12 @@ async def read_table(args: ReadTableArgs, ctx: ToolExecContext) -> ReadTableResu
         known_columns={h.sheet: h.known for h in result.headers},
         repeated_headers=sum(h.repeated for h in result.headers),
         skipped_sheets=[k.model_dump() for k in result.skipped_sheets],
+        # T3 event: chosen format, its score and the runner-up per sheet.
+        format_profiles={f.sheet: f.profile for f in result.formats},
+        format_scores={f.sheet: f.score for f in result.formats},
+        format_runner_up={
+            f.sheet: f.candidates[1].model_dump() if len(f.candidates) > 1 else None for f in result.formats
+        },
         kind=kind,
         detected_by="router" if args.kind in KNOWN_KINDS else "read_table",
         size=result.size,

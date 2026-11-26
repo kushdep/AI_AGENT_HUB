@@ -1,0 +1,235 @@
+# Format profile for Renault: built by scripts/build_format_profile.py from the
+# "Renault" sheet of the service-history data dictionary. Rebuild instead of
+# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+id: renault_pdf_v1
+brand: Renault
+title: RENAULT OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
+source: Raw PDF Extraction
+source_kind: pdf
+standard: Multi-Section OEM Service History Data Dictionary
+status: Production Ready
+parameter_count: 18
+sections:
+- name: Vehicle & Ownership
+  parameters: 6
+- name: Service Records
+  parameters: 4
+- name: Work & Service Type
+  parameters: 4
+- name: Dealer & CSI Metrics
+  parameters: 4
+summary: 18 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM PDF Data Elements
+  Standardized & Validated | Renault Aftersales Service & Repair Architecture | ETL & Report Extraction Ready
+signature_checked: false
+signature:
+- VIN (Vehicle Identification Number)
+- Registration Number
+- Model & Color
+- Variant
+- Engine Number
+- Service events
+- Job No & Date
+- Odometer
+- RR
+- BP
+- Date of Sale
+- Selling Dealer
+- Dealer Name
+- CSI / SSI
+fields:
+- name: VIN (Vehicle Identification Number)
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Exact 17 characters, ISO 3779 standard (No letters I, O, Q)
+  description: Unique global chassis identification number assigned by Renault OEM
+  extraction_note: 'raw file value : A3: ''VIN (Vehicle Identification Number):'''
+  raw_names:
+  - VIN (Vehicle Identification Number)
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Registration Number
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Standard regional motor vehicle license plate format (e.g., MH-XX-XX-XXXX)
+  description: Official government vehicle registration identifier issued by transit authority
+  extraction_note: 'raw file value : A2: ''Registration Number:'''
+  raw_names:
+  - Registration Number
+  canonical: registration_number
+  tier: 1
+  maps_to: vehicle.registration_number
+- name: Model Line
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Standard Renault passenger vehicle range (e.g., Kwid, Triber, Kiger, Duster)
+  description: Commercial vehicle model family and product series identification
+  extraction_note: 'raw file value : A5: ''Model & Color:'''
+  raw_names:
+  - Model & Color
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Variant & Trim
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Standard Renault trim grade (e.g., RXE, RXL, RXT, RXZ, Climber, Turbo)
+  description: Specific engine configuration, transmission, and equipment grade variant
+  extraction_note: 'raw file value : A7: ''Variant:'''
+  raw_names:
+  - Variant
+  canonical: variant
+  tier: 2
+  maps_to: vehicle.variant
+- name: Exterior Color
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Standard Renault OEM paint finish name and color code specification
+  description: Factory automotive exterior body color and finish classification
+  extraction_note: 'raw file value : A5: ''Model & Color:'''
+  raw_names:
+  - Model & Color
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Engine Number
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Renault OEM engine block serial number format (e.g., B4D, BR10, H4K)
+  description: Unique factory serial number stamped on engine cylinder block
+  extraction_note: 'raw file value : A9: ''Engine Number:'''
+  raw_names:
+  - Engine Number
+  canonical: engine_number
+  tier: 2
+  maps_to: vehicle.engine_number
+- name: Service Event Sequence
+  section: Service Records
+  data_type: Numeric / Counter
+  rules: Sequential positive integer (1, 2, 3...) tracking historical service visit count
+  description: Chronological lifecycle count of workshop service visits attended
+  extraction_note: 'raw file value : A4: ''Service events'''
+  raw_names:
+  - Service events
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Job Card / RO Number
+  section: Service Records
+  data_type: Alphanumeric
+  rules: Unique workshop repair order / job card tracking number (e.g., JC-XXXXXX)
+  description: Sequential service repair order transaction identifier generated in DMS
+  extraction_note: 'raw file value : A17: ''Job No & Date:'''
+  raw_names:
+  - Job No & Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Job Card / RO Date
+  section: Service Records
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be historical date <= Today
+  description: Official opening date and workshop intake timestamp for the repair order
+  extraction_note: 'raw file value : A17: ''Job No & Date:'''
+  raw_names:
+  - Job No & Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Odometer Reading
+  section: Service Records
+  data_type: Numeric (km)
+  rules: Positive integer >= 0; strictly non-decreasing across consecutive visits
+  description: Vehicle cumulative distance travelled in kilometers recorded at intake
+  extraction_note: 'raw file value : A21: ''Odometer:'''
+  raw_names:
+  - Odometer
+  canonical: odometer_reading
+  tier: 1
+  maps_to: visit.odometer_reading
+- name: Service Type Classification
+  section: Work & Technical Specifications
+  data_type: Dropdown / List
+  rules: RR | BP | 2FS | 3FS (Running Repair, Body & Paint, Free Service tiers)
+  description: Primary workshop job categorization defining maintenance or repair billing scope
+  extraction_note: 'raw file value : A23 & B23: ''Service Type: RR, BP, 2FS, 3FS'''
+  raw_names: []
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Running Repair (RR) Scope
+  section: Work & Technical Specifications
+  data_type: Dropdown (Y/N)
+  rules: Yes | No (Boolean indicator tracking general mechanical & wear repairs)
+  description: Identifies unscheduled mechanical, electrical, brake, or suspension maintenance
+  extraction_note: 'raw file value : B23: ''RR'' (Running Repair code tag)'
+  raw_names:
+  - RR
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Body & Paint (BP) Repair
+  section: Work & Technical Specifications
+  data_type: Dropdown (Y/N)
+  rules: Yes | No (Boolean indicator tracking accidental body shop repairs)
+  description: Identifies collision body panel repair, dent removal, painting, or windshield work
+  extraction_note: 'raw file value : B23: ''BP'' (Body & Paint code tag)'
+  raw_names:
+  - BP
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Periodic Maintenance Tier (2FS / 3FS)
+  section: Work & Technical Specifications
+  data_type: Dropdown / List
+  rules: 1FS (1st Free) | 2FS (2nd Free) | 3FS (3rd Free) | PMS (Paid Service)
+  description: Scheduled factory service interval milestone tracking OEM warranty eligibility
+  extraction_note: 'raw file value : B23: ''2FS, 3FS'' (Free Service milestones)'
+  raw_names: []
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Date of Sale
+  section: Dealer & Performance Metrics
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be historical date <= Today
+  description: Official retail delivery and customer vehicle handover date logging warranty start
+  extraction_note: 'raw file value : A11: ''Date of Sale:'''
+  raw_names:
+  - Date of Sale
+  canonical: null
+  tier: null
+  maps_to: vehicle.original_delivery_date
+- name: Selling Dealership Name
+  section: Dealer & Performance Metrics
+  data_type: Text
+  rules: Authorized Renault franchise dealership legal trading entity name and outlet code
+  description: Commercial dealership facility that executed primary vehicle retail delivery
+  extraction_note: 'raw file value : A13: ''Selling Dealer:'''
+  raw_names:
+  - Selling Dealer
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Servicing Dealership Name
+  section: Dealer & Performance Metrics
+  data_type: Text
+  rules: Authorized Renault service center franchise network branch entity
+  description: Workshop facility location where the specific service repair order was completed
+  extraction_note: 'raw file value : A19: ''Dealer Name:'''
+  raw_names:
+  - Dealer Name
+  canonical: dealer_name
+  tier: 1
+  maps_to: visit.dealer_name
+- name: CSI / SSI Satisfaction Scores
+  section: Dealer & Performance Metrics
+  data_type: Numeric / Rating
+  rules: Customer Satisfaction Index (CSI) / Sales Satisfaction Index (SSI) (Scale 0-1000 or 1-10)
+  description: Post-service customer feedback index measuring workshop experience and sales quality
+  extraction_note: 'raw file value : A15: ''CSI / SSI'''
+  raw_names:
+  - CSI / SSI
+  canonical: null
+  tier: null
+  maps_to: null

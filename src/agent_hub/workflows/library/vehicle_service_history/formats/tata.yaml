@@ -1,0 +1,251 @@
+# Format profile for Tata Motors: built by scripts/build_format_profile.py from the
+# "TATA" sheet of the service-history data dictionary. Rebuild instead of
+# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+id: tata_pdf_v1
+brand: Tata Motors
+title: TATA MOTORS OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
+source: Raw PDF Extraction
+source_kind: pdf
+standard: Multi-Section OEM Service History Data Dictionary
+status: Production Ready
+parameter_count: 19
+sections:
+- name: Vehicle & Ownership
+  parameters: 5
+- name: Service Records
+  parameters: 5
+- name: Work & Technical
+  parameters: 6
+- name: Billing & Metrics
+  parameters: 3
+summary: 19 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM PDF Data Elements
+  Standardized & Validated | Tata Motors Aftersales Service & Repair Architecture | ETL & Report Extraction Ready
+signature_checked: false
+signature:
+- Chass Number
+- Registration Number
+- Model
+- Selling Date
+- Sale Date
+- Service entry
+- Servicing Dealer
+- odometer in
+- Status
+- Customer voice
+- Complaint code
+- Complaint description
+- 'Repeat Conplaint: Y/N'
+- Job code
+- Job descriptions
+- Billing type
+- Subcontractedb
+- remarks
+fields:
+- name: Chassis Number (VIN)
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Exact 17 characters, ISO 3779 standard (No letters I, O, Q)
+  description: Unique vehicle identification and chassis number assigned by Tata Motors OEM
+  extraction_note: 'raw file value : B2: ''Chass Number'''
+  raw_names:
+  - Chass Number
+  canonical: vin
+  tier: 1
+  maps_to: vehicle.vin
+- name: Registration Number
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Standard regional motor vehicle license plate format (e.g., MH-XX-XX-XXXX)
+  description: Official government vehicle registration identifier issued by transit authority
+  extraction_note: 'raw file value : B3: ''Registration Number '''
+  raw_names:
+  - Registration Number
+  canonical: registration_number
+  tier: 1
+  maps_to: vehicle.registration_number
+- name: Model & Variant
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Standard Tata Motors passenger vehicle line (e.g., Nexon, Harrier, Safari, Punch, Tiago)
+  description: Commercial vehicle model line, engine specification, and trim variant
+  extraction_note: 'raw file value : B4: ''Model'''
+  raw_names:
+  - Model
+  canonical: model
+  tier: 1
+  maps_to: vehicle.model
+- name: Selling Date
+  section: Vehicle & Ownership Details
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be historical date <= Today
+  description: Official retail delivery and customer handover date logged at selling dealership
+  extraction_note: 'raw file value : B5: ''Selling Date'''
+  raw_names:
+  - Selling Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Sale Date
+  section: Vehicle & Ownership Details
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be <= Selling Date
+  description: Wholesale dispatch and factory invoicing date from OEM plant to dealership
+  extraction_note: 'raw file value : B7: ''Sale Date'''
+  raw_names:
+  - Sale Date
+  canonical: null
+  tier: null
+  maps_to: vehicle.original_delivery_date
+- name: Service Entry Date & Time
+  section: Service Records
+  data_type: Date / Timestamp
+  rules: ISO Timestamp (YYYY-MM-DD hh:mm); must be >= Selling Date
+  description: Official workshop check-in timestamp recorded upon vehicle arrival at dealership
+  extraction_note: 'raw file value : B6: ''Service entry'''
+  raw_names:
+  - Service entry
+  canonical: service_date
+  tier: 1
+  maps_to: visit.service_date
+- name: Servicing Dealer Name
+  section: Service Records
+  data_type: Text
+  rules: Authorized Tata Motors franchise dealership network trading entity
+  description: Full commercial legal name and facility code of servicing authorized dealership
+  extraction_note: 'raw file value : B8: ''Servicing Dealer'''
+  raw_names:
+  - Servicing Dealer
+  canonical: dealer_name
+  tier: 1
+  maps_to: visit.dealer_name
+- name: Odometer In
+  section: Service Records
+  data_type: Numeric (km)
+  rules: Positive integer >= 0; strictly monotonic non-decreasing across service visits
+  description: Vehicle cumulative mileage in kilometers recorded upon workshop intake
+  extraction_note: 'raw file value : B9: ''odometer in'''
+  raw_names:
+  - odometer in
+  canonical: odometer_reading
+  tier: 1
+  maps_to: visit.odometer_reading
+- name: Service Type
+  section: Service Records
+  data_type: Dropdown / List
+  rules: Free Service | Warranty | Insurance | Customer Paid
+  description: Commercial service classification, maintenance tier, or warranty visit category
+  extraction_note: 'raw file value : B10 & C10: ''Service Type: Free Service, Warranty, Insurance, Customer'''
+  raw_names: []
+  canonical: service_type
+  tier: 1
+  maps_to: null
+- name: Service Status
+  section: Service Records
+  data_type: Dropdown / Status
+  rules: Open | Work In Progress | Completed | Invoiced | Delivered
+  description: Current operational lifecycle state of the service repair order in Tata DMS
+  extraction_note: 'raw file value : B20: ''Status '''
+  raw_names:
+  - Status
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Voice
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: Verbatim narrative text captured from vehicle owner or driver
+  description: Customer-reported observations, operational issues, noises, or repair requests
+  extraction_note: 'raw file value : B14: ''Customer voice'''
+  raw_names:
+  - Customer voice
+  canonical: customer_complaint
+  tier: 2
+  maps_to: visit.customer_complaint
+- name: Complaint Code
+  section: Work Job & Technical Specifications
+  data_type: Alphanumeric
+  rules: Standard Tata OEM fault classification code / diagnostic trouble code
+  description: Structured system fault or diagnostic defect category code in workshop manual
+  extraction_note: 'raw file value : B11: ''Complaint code'''
+  raw_names:
+  - Complaint code
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Complaint Description
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: Technical symptom description corresponding to the diagnostic complaint code
+  description: Standard OEM catalog symptom description detailing customer concern
+  extraction_note: 'raw file value : B12: ''Complaint description'''
+  raw_names:
+  - Complaint description
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Repeat Complaint Indicator
+  section: Work Job & Technical Specifications
+  data_type: Dropdown (Y/N)
+  rules: Y | N (Boolean flag indicating recurring workshop complaint within 90 days)
+  description: Defect recurrence flag tracking service rework and first-time-right (FTR) rate
+  extraction_note: 'raw file value : B13 & C13: ''Repeat Conplaint: Y/N'''
+  raw_names:
+  - 'Repeat Conplaint: Y/N'
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Job Code
+  section: Work Job & Technical Specifications
+  data_type: Alphanumeric
+  rules: Standard Tata OEM flat-rate operation code (FRT labor code)
+  description: Standardized workshop labor operation code defining technical repair schedule
+  extraction_note: 'raw file value : B15: ''Job code'''
+  raw_names:
+  - Job code
+  canonical: operation_code
+  tier: 2
+  maps_to: line.operation_code
+- name: Job Description
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: Standard technical description of mechanical, electrical, or diagnostic labor
+  description: Detailed scope of service, component replacement, or overhaul performed
+  extraction_note: 'raw file value : B16: ''Job descriptions'''
+  raw_names:
+  - Job descriptions
+  canonical: operation_description
+  tier: 1
+  maps_to: line.operation_description
+- name: Billing Type
+  section: Billing & Financial Metrics
+  data_type: Dropdown / List
+  rules: Customer Billing | Warranty Claim | Insurance Settlement | Internal / FOC
+  description: Financial settlement liability routing determining invoice billing party
+  extraction_note: 'raw file value : B18: ''Billing type'''
+  raw_names:
+  - Billing type
+  canonical: null
+  tier: null
+  maps_to: hint.billing
+- name: Subcontracted Job Indicator
+  section: Billing & Financial Metrics
+  data_type: Dropdown / Flag
+  rules: Yes | No (Boolean indicator tracking third-party or sublet vendor jobs)
+  description: Indicates whether labor or machining was sublet to specialized external vendor
+  extraction_note: 'raw file value : B19: ''Subcontractedb'''
+  raw_names:
+  - Subcontractedb
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Service & Technical Remarks
+  section: Billing & Financial Metrics
+  data_type: Text
+  rules: Descriptive notes, technical observations, or future maintenance advisories
+  description: Workshop supervisor remarks, technician observations, and customer advisories
+  extraction_note: 'raw file value : B17: ''remarks'''
+  raw_names:
+  - remarks
+  canonical: null
+  tier: null
+  maps_to: null

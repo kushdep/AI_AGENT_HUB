@@ -1,0 +1,524 @@
+# Format profile for Mercedes-Benz: built by scripts/build_format_profile.py from the
+# "benz" sheet of the service-history data dictionary. Rebuild instead of
+# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+id: mercedes_benz_pdf_v1
+brand: Mercedes-Benz
+title: MERCEDES-BENZ OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
+source: Raw PDF Extraction
+source_kind: pdf
+standard: Multi-Section OEM Service History Data Dictionary
+status: Production Ready
+parameter_count: 42
+sections:
+- name: Customer & Vehicle
+  parameters: 12
+- name: Visits & Work Orders
+  parameters: 10
+- name: Parts Operations
+  parameters: 5
+- name: Labor, Sublet & Billing
+  parameters: 15
+summary: 42 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM PDF/DMS Data
+  Elements Standardized & Validated | Mercedes-Benz Aftersales Service & Repair Architecture | ETL & Report Extraction
+  Ready
+signature_checked: false
+signature:
+- Name
+- Address
+- City
+- Main Phone Number
+- Fax No.
+- Email
+- Vehicle Registration Number
+- Chassis Number
+- Engine Number
+- Class
+- Model
+- Date of Registration
+- Visit No.
+- 'SR #'
+- Current Mileage
+- No of visits
+- Servicing Dealer
+- Dealer Division
+- 'Order #'
+- WorkOrder Type / WO Type
+- WorkOrder Date
+- No. of Days in Workshop
+- Sr. No.
+- Part No.
+- Part Description
+- Amount
+- Parts Total Amount
+- Customer Concern
+- Standart Text
+- Diagnosis Remarks
+- Unfinished
+- Labour Total Amount
+- Sublet Code
+- Standard Text
+- Sublet Total Amount
+- Total Amount (Parts + Labour + Sublet)
+fields:
+- name: Customer Legal Name
+  section: Customer & Vehicle Information
+  data_type: Text
+  rules: Valid customer full name string (e.g., individual or corporate entity)
+  description: Registered primary owner or corporate client name in DMS CRM
+  extraction_note: 'Extracted from header block: ''Name'''
+  raw_names:
+  - Name
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Postal Address
+  section: Customer & Vehicle Information
+  data_type: Text
+  rules: Valid registered street address narrative
+  description: Physical billing and postal residential address of vehicle owner
+  extraction_note: 'Extracted from header block: ''Address'''
+  raw_names:
+  - Address
+  canonical: null
+  tier: null
+  maps_to: ignore.contact
+- name: Customer City / State
+  section: Customer & Vehicle Information
+  data_type: Text
+  rules: Valid metropolitan city or regional municipality string
+  description: City and regional location of registered vehicle owner
+  extraction_note: 'Extracted from header block: ''City'''
+  raw_names:
+  - City
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Primary Contact Telephone
+  section: Customer & Vehicle Information
+  data_type: Text / Phone
+  rules: Standard 10-digit telephone/mobile contact number format
+  description: Primary telephone contact for service booking and notification
+  extraction_note: 'Extracted from header block: ''Main Phone Number'''
+  raw_names:
+  - Main Phone Number
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Facsimile (Fax) Number
+  section: Customer & Vehicle Information
+  data_type: Text / Phone
+  rules: Standard landline fax number format or null / '-' if unassigned
+  description: Secondary commercial facsimile contact number
+  extraction_note: 'Extracted from header block: ''Fax No.'''
+  raw_names:
+  - Fax No.
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Email Address
+  section: Customer & Vehicle Information
+  data_type: Text / Email
+  rules: Valid RFC 5322 email string format (e.g., user@domain.com)
+  description: Primary electronic email address for digital RO copies and invoices
+  extraction_note: 'Extracted from header block: ''Email'''
+  raw_names:
+  - Email
+  canonical: null
+  tier: null
+  maps_to: ignore.contact
+- name: Vehicle Registration Number
+  section: Customer & Vehicle Information
+  data_type: Alphanumeric
+  rules: Standard regional motor vehicle license plate format (e.g., MH02DZ1234)
+  description: Official government vehicle registration identifier issued by transport authority
+  extraction_note: 'Extracted from header block: ''Vehicle Registration Number'''
+  raw_names:
+  - Vehicle Registration Number
+  canonical: registration_number
+  tier: 1
+  maps_to: vehicle.registration_number
+- name: Vehicle Chassis Number (VIN)
+  section: Customer & Vehicle Information
+  data_type: Alphanumeric
+  rules: Exact 17 characters, ISO 3779 standard (e.g., WDD... / W1K..., no I, O, Q)
+  description: Unique global vehicle chassis identification number assigned by Mercedes-Benz OEM
+  extraction_note: 'Extracted from header block: ''Chassis Number'''
+  raw_names:
+  - Chassis Number
+  canonical: vin
+  tier: 1
+  maps_to: vehicle.vin
+- name: Engine Serial Number
+  section: Customer & Vehicle Information
+  data_type: Alphanumeric
+  rules: Standard Mercedes-Benz 14-digit engine block serial code (e.g., 654920...)
+  description: Factory powertrain serial stamping and engineering identifier
+  extraction_note: 'Extracted from header block: ''Engine Number'''
+  raw_names:
+  - Engine Number
+  canonical: engine_number
+  tier: 2
+  maps_to: vehicle.engine_number
+- name: Mercedes-Benz Vehicle Class
+  section: Customer & Vehicle Information
+  data_type: Text
+  rules: Standard class nomenclature (e.g., A-Class, C-Class, E-Class, S-Class, GLC, GLE, GLS)
+  description: Commercial vehicle classification segment and body category
+  extraction_note: 'Extracted from header block: ''Class'''
+  raw_names:
+  - Class
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Model Nomenclature & Trim
+  section: Customer & Vehicle Information
+  data_type: Text
+  rules: Complete model commercial designation (e.g., E 220 d Exclusive, C 200, GLE 300 d 4MATIC)
+  description: Commercial vehicle model line, powertrain variant, and equipment package
+  extraction_note: 'Extracted from header block: ''Model'''
+  raw_names:
+  - Model
+  canonical: model
+  tier: 1
+  maps_to: vehicle.model
+- name: Official Date of Registration
+  section: Customer & Vehicle Information
+  data_type: Date
+  rules: DD/MM/YYYY or ISO Date format; historical date <= Today
+  description: Official transport department motor vehicle registration date
+  extraction_note: 'Extracted from header block: ''Date of Registration'''
+  raw_names:
+  - Date of Registration
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Workshop Visit Number
+  section: Service Visits & Work Orders
+  data_type: Integer
+  rules: Positive integer sequence (1, 2, 3...) per vehicle history docket
+  description: Ordinal service visit count index in vehicle workshop timeline
+  extraction_note: 'Extracted from visit header: ''Visit No.'''
+  raw_names:
+  - Visit No.
+  canonical: null
+  tier: null
+  maps_to: null
+- name: 'Service Request Number (SR #)'
+  section: Service Visits & Work Orders
+  data_type: Alphanumeric
+  rules: Unique dealer service request tracking number (e.g., SR-MB-XXXXXX)
+  description: Initial service booking and reception docket reference number
+  extraction_note: 'Extracted from visit header: ''SR #'''
+  raw_names:
+  - 'SR #'
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Current Odometer Mileage
+  section: Service Visits & Work Orders
+  data_type: Integer
+  rules: Positive integer >= 0 (cumulative vehicle odometer reading in km)
+  description: Vehicle odometer mileage recorded at workshop check-in reception
+  extraction_note: 'Extracted from visit header: ''Current Mileage'''
+  raw_names:
+  - Current Mileage
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Cumulative Number of Visits
+  section: Service Visits & Work Orders
+  data_type: Integer
+  rules: Positive integer >= 1 (total historical visits to dealer network)
+  description: Cumulative lifetime service visit frequency recorded in network DMS
+  extraction_note: 'Extracted from visit header: ''No of visits'''
+  raw_names:
+  - No of visits
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Servicing Dealership Name
+  section: Service Visits & Work Orders
+  data_type: Text
+  rules: Authorized Mercedes-Benz dealership trade name (e.g., Sundaram Motors, Landmark)
+  description: Authorized dealer workshop facility executing the work order
+  extraction_note: 'Extracted from visit header: ''Servicing Dealer'''
+  raw_names:
+  - Servicing Dealer
+  canonical: dealer_name
+  tier: 1
+  maps_to: visit.dealer_name
+- name: Dealership Workshop Division
+  section: Service Visits & Work Orders
+  data_type: Text
+  rules: Service | Body & Paint | Express Service | Commercial Vehicles
+  description: Operational workshop division or specialist department managing repairs
+  extraction_note: 'Extracted from visit header: ''Dealer Division'''
+  raw_names:
+  - Dealer Division
+  canonical: null
+  tier: null
+  maps_to: null
+- name: 'Work Order Number (Order #)'
+  section: Service Visits & Work Orders
+  data_type: Alphanumeric
+  rules: Unique dealer work order docket identifier (e.g., WO-XXXXXX)
+  description: Primary tracking docket number for workshop job card lifecycle
+  extraction_note: 'Extracted from visit header: ''Order #'''
+  raw_names:
+  - 'Order #'
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Work Order Type (WO Type)
+  section: Service Visits & Work Orders
+  data_type: Dropdown / List
+  rules: Periodic Maintenance | Routine Repair | General Repair | Warranty | Running Repair
+  description: Functional operational classification of dealership service visit
+  extraction_note: 'Extracted from visit header: ''WorkOrder Type / WO Type'''
+  raw_names:
+  - WorkOrder Type / WO Type
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Work Order Date
+  section: Service Visits & Work Orders
+  data_type: Date
+  rules: DD/MM/YYYY or ISO Date format; historical date <= Today
+  description: Official calendar date on which work order docket was initialized
+  extraction_note: 'Extracted from visit header: ''WorkOrder Date'''
+  raw_names:
+  - WorkOrder Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Workshop Turnaround Days
+  section: Service Visits & Work Orders
+  data_type: Integer
+  rules: Non-negative integer >= 0 (days from workshop entry to final release)
+  description: Total calendar turnaround days elapsed in workshop facility
+  extraction_note: 'Extracted from visit header: ''No. of Days in Workshop'''
+  raw_names:
+  - No. of Days in Workshop
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Part Line Item Index (Sr. No.)
+  section: Parts Operations & Billing
+  data_type: Integer
+  rules: Positive integer sequence (1, 2, 3...) per repair order
+  description: Sequential ordinal line item index for billed spare parts
+  extraction_note: 'Extracted from parts section: ''Sr. No.'''
+  raw_names:
+  - Sr. No.
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Mercedes-Benz Genuine Part Number
+  section: Parts Operations & Billing
+  data_type: Alphanumeric
+  rules: Standard OEM part number format (e.g., A 000 989 XX XX, A 654 094 XX XX)
+  description: Unique genuine Mercedes-Benz parts catalog engineering identifier
+  extraction_note: 'Extracted from parts section: ''Part No.'''
+  raw_names:
+  - Part No.
+  canonical: part_number
+  tier: 1
+  maps_to: line.part_number
+- name: Part Catalog Description
+  section: Parts Operations & Billing
+  data_type: Text
+  rules: Component catalog nomenclature (e.g., Oil Filter Element, Brake Pads, Engine Oil 5W-30)
+  description: Descriptive technical name of replacement part, lubricant, or consumable
+  extraction_note: 'Extracted from parts section: ''Part Description'''
+  raw_names:
+  - Part Description
+  canonical: part_description
+  tier: 1
+  maps_to: line.part_description
+- name: Billed Part Line Amount
+  section: Parts Operations & Billing
+  data_type: Decimal / Currency
+  rules: Monetary currency format (₹ / INR >= 0.00); unit price * quantity
+  description: Net billed charge for specific spare part line item
+  extraction_note: 'Extracted from parts section: ''Amount'''
+  raw_names:
+  - Amount
+  canonical: total_invoice_amount
+  tier: 1
+  maps_to: visit.total_invoice_amount
+- name: Billed Parts Subtotal Amount
+  section: Parts Operations & Billing
+  data_type: Decimal / Currency
+  rules: Monetary currency format (₹ / INR >= 0.00); sum of part line amounts
+  description: Subtotal expenditure billed across all replacement parts and consumables
+  extraction_note: 'Extracted from parts section: ''Parts Total Amount'''
+  raw_names:
+  - Parts Total Amount
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Labor Line Item Index (Sr. No.)
+  section: Labor, Sublet & Workshop Billing
+  data_type: Integer
+  rules: Positive integer sequence (1, 2, 3...) per repair order
+  description: Sequential line item index for workshop labor tasks
+  extraction_note: 'Extracted from labour section: ''Sr. No.'''
+  raw_names:
+  - Sr. No.
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Stated Concern
+  section: Labor, Sublet & Workshop Billing
+  data_type: Text
+  rules: Customer reported symptom narrative or requested maintenance schedule
+  description: Verbatim customer complaint or requested inspection checklist item
+  extraction_note: 'Extracted from labour section: ''Customer Concern'''
+  raw_names:
+  - Customer Concern
+  canonical: customer_complaint
+  tier: 2
+  maps_to: visit.customer_complaint
+- name: Standard Labor Operation Description
+  section: Labor, Sublet & Workshop Billing
+  data_type: Text
+  rules: Standard Mercedes-Benz ASRA labor operation description string
+  description: Standardized OEM technician operation text from ASRA flat-rate catalog
+  extraction_note: 'Extracted from labour section: ''Standart Text'''
+  raw_names:
+  - Standart Text
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Technician Diagnostic Remarks
+  section: Labor, Sublet & Workshop Billing
+  data_type: Text
+  rules: Technician findings, root cause analysis, and corrective actions taken
+  description: Detailed diagnostic observations and technical resolution notes
+  extraction_note: 'Extracted from labour section: ''Diagnosis Remarks'''
+  raw_names:
+  - Diagnosis Remarks
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Billed Labor Line Amount
+  section: Labor, Sublet & Workshop Billing
+  data_type: Decimal / Currency
+  rules: Monetary currency format (₹ / INR >= 0.00); flat rate hours * hourly rate
+  description: Net monetary charges billed for specific technician labor operation
+  extraction_note: 'Extracted from labour section: ''Amount'''
+  raw_names:
+  - Amount
+  canonical: total_invoice_amount
+  tier: 1
+  maps_to: visit.total_invoice_amount
+- name: Labor Completion Status (Unfinished)
+  section: Labor, Sublet & Workshop Billing
+  data_type: Dropdown / List
+  rules: NO (Completed) | YES (Pending / Incomplete)
+  description: Operational flag indicating if labor operation was finished or deferred
+  extraction_note: 'Extracted from labour section: ''Unfinished'''
+  raw_names:
+  - Unfinished
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Billed Labor Subtotal Amount
+  section: Labor, Sublet & Workshop Billing
+  data_type: Decimal / Currency
+  rules: Monetary currency format (₹ / INR >= 0.00); sum of labor line amounts
+  description: Subtotal expenditure billed across all workshop labor operations
+  extraction_note: 'Extracted from labour section: ''Labour Total Amount'''
+  raw_names:
+  - Labour Total Amount
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Sublet Line Item Index (Sr. No.)
+  section: Labor, Sublet & Workshop Billing
+  data_type: Integer
+  rules: Positive integer sequence (1, 2, 3...) per repair order
+  description: Sequential line item index for third-party sublet operations
+  extraction_note: 'Extracted from sublet section: ''Sr. No.'''
+  raw_names:
+  - Sr. No.
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Sublet Service Operation Code
+  section: Labor, Sublet & Workshop Billing
+  data_type: Alphanumeric
+  rules: Standard sublet operation identifier or third-party service vendor code
+  description: Standardized catalog code for outsourced sublet services
+  extraction_note: 'Extracted from sublet section: ''Sublet Code'''
+  raw_names:
+  - Sublet Code
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Sublet Standard Service Description
+  section: Labor, Sublet & Workshop Billing
+  data_type: Text
+  rules: Standard description (e.g., Wheel Alignment, Windshield Tint, Detailing, Towing)
+  description: Descriptive trade text for outsourced sublet service operation
+  extraction_note: 'Extracted from sublet section: ''Standard Text'''
+  raw_names:
+  - Standard Text
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Sublet Diagnostic & Execution Remarks
+  section: Labor, Sublet & Workshop Billing
+  data_type: Text
+  rules: Specialist sublet vendor findings, technical parameters, or service notes
+  description: Vendor observations and technical notes for outsourced service
+  extraction_note: 'Extracted from sublet section: ''Diagnosis Remarks'''
+  raw_names:
+  - Diagnosis Remarks
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Billed Sublet Line Amount
+  section: Labor, Sublet & Workshop Billing
+  data_type: Decimal / Currency
+  rules: Monetary currency format (₹ / INR >= 0.00); third-party billed charge
+  description: Net billed charge for specific sublet service line item
+  extraction_note: 'Extracted from sublet section: ''Amount'''
+  raw_names:
+  - Amount
+  canonical: total_invoice_amount
+  tier: 1
+  maps_to: visit.total_invoice_amount
+- name: Sublet Completion Status (Unfinished)
+  section: Labor, Sublet & Workshop Billing
+  data_type: Dropdown / List
+  rules: NO (Completed) | YES (Pending / Incomplete)
+  description: Operational flag indicating whether sublet service was finalized
+  extraction_note: 'Extracted from sublet section: ''Unfinished'''
+  raw_names:
+  - Unfinished
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Billed Sublet Subtotal Amount
+  section: Labor, Sublet & Workshop Billing
+  data_type: Decimal / Currency
+  rules: Monetary currency format (₹ / INR >= 0.00); sum of sublet line amounts
+  description: Subtotal expenditure billed across all outsourced sublet operations
+  extraction_note: 'Extracted from sublet section: ''Sublet Total Amount'''
+  raw_names:
+  - Sublet Total Amount
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Total Repair Order Settlement Amount
+  section: Labor, Sublet & Workshop Billing
+  data_type: Decimal / Currency
+  rules: Monetary currency format (₹ / INR >= 0.00); Parts Total + Labour Total + Sublet Total
+  description: Grand cumulative pre-tax or net repair order financial settlement amount
+  extraction_note: 'Extracted from overall summary: ''Total Amount (Parts + Labour + Sublet)'''
+  raw_names:
+  - Total Amount (Parts + Labour + Sublet)
+  canonical: null
+  tier: null
+  maps_to: null

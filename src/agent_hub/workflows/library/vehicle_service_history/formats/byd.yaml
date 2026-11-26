@@ -1,0 +1,419 @@
+# Format profile for BYD: built by scripts/build_format_profile.py from the
+# "BYD" sheet of the service-history data dictionary. Rebuild instead of
+# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+id: byd_pdf_v1
+brand: BYD
+title: BYD OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
+source: Raw PDF Extraction
+source_kind: pdf
+standard: Multi-Section OEM Service History Data Dictionary
+status: Production Ready
+parameter_count: 33
+sections:
+- name: Vehicle & Customer
+  parameters: 9
+- name: Service Visits & R/O
+  parameters: 6
+- name: Workshop Operations
+  parameters: 5
+- name: Parts, Labor & Claims
+  parameters: 13
+summary: 33 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM PDF/DMS Data
+  Elements Standardized & Validated | BYD India EV Aftersales Service & Repair Architecture | ETL & Report Extraction
+  Ready
+signature_checked: false
+signature:
+- VIN
+- Customer Type
+- Model
+- Regn. No
+- Customer Name
+- Mobile
+- Date of Sale
+- Selling Dealer
+- Total Number of Services Done
+- Date of Job Card
+- Servicing Dealer
+- Date of Complaint
+- RO Number
+- KM Reading
+- Type of Service
+- Service Dealer Code
+- Service Dealer Name
+- Dealer City
+- Remarks
+- Customer VOC
+- S. No.
+- Part Number
+- Part Description
+- Part Quantity
+- Part Quantity Bill To
+- Bill To
+- Claim Number
+- Labor Code
+- Labor Description
+- Labor Hours
+fields:
+- name: Vehicle Identification Number (VIN)
+  section: Vehicle & Customer Details
+  data_type: Alphanumeric
+  rules: Exact 17 characters, ISO 3779 standard (e.g., LGXC..., no letters I, O, Q)
+  description: Unique global chassis identification number assigned by BYD OEM
+  extraction_note: 'Extracted from raw header block: ''VIN'''
+  raw_names:
+  - VIN
+  canonical: vin
+  tier: 1
+  maps_to: vehicle.vin
+- name: Customer Classification Type
+  section: Vehicle & Customer Details
+  data_type: Dropdown / List
+  rules: Individual | Corporate / Fleet | Commercial | Government
+  description: Customer profile segment classification in BYD CRM
+  extraction_note: 'Extracted from raw header block: ''Customer Type'''
+  raw_names:
+  - Customer Type
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Vehicle Model
+  section: Vehicle & Customer Details
+  data_type: Text
+  rules: Standard BYD EV nomenclature (e.g., Atto 3, Seal, e6, Sealion, Dolphin)
+  description: Commercial vehicle model line and electric powertrain variant
+  extraction_note: 'Extracted from raw header block: ''Model'''
+  raw_names:
+  - Model
+  canonical: model
+  tier: 1
+  maps_to: vehicle.model
+- name: Vehicle Registration Number
+  section: Vehicle & Customer Details
+  data_type: Alphanumeric
+  rules: Standard regional motor vehicle license plate format (e.g., KA01MJ1234)
+  description: Official government transport authority vehicle registration identifier
+  extraction_note: 'Extracted from raw header block: ''Regn. No'''
+  raw_names:
+  - Regn. No
+  canonical: registration_number
+  tier: 1
+  maps_to: vehicle.registration_number
+- name: Customer Legal Name
+  section: Vehicle & Customer Details
+  data_type: Text
+  rules: Valid customer name string (e.g., primary EV registered owner)
+  description: Registered primary vehicle owner or corporate entity name
+  extraction_note: 'Extracted from raw header block: ''Customer Name'''
+  raw_names:
+  - Customer Name
+  canonical: customer_name
+  tier: 2
+  maps_to: vehicle.customer_name
+- name: Customer Mobile Phone
+  section: Vehicle & Customer Details
+  data_type: Text / Phone
+  rules: 10-digit primary mobile number format (e.g., +91-XXXXXXXXXX)
+  description: Primary customer contact phone number for service notifications
+  extraction_note: 'Extracted from raw header block: ''Mobile'''
+  raw_names:
+  - Mobile
+  canonical: null
+  tier: null
+  maps_to: ignore.contact
+- name: Date of Vehicle Sale
+  section: Vehicle & Customer Details
+  data_type: Date
+  rules: DD/MM/YYYY or ISO Date format; historical date <= Today
+  description: Original retail handover date of new vehicle to customer
+  extraction_note: 'Extracted from raw header block: ''Date of Sale'''
+  raw_names:
+  - Date of Sale
+  canonical: null
+  tier: null
+  maps_to: vehicle.original_delivery_date
+- name: Selling Dealership
+  section: Vehicle & Customer Details
+  data_type: Text
+  rules: Authorized franchise dealer name (e.g., BYD Bengaluru, BYD Delhi)
+  description: Dealership outlet that originally retailed and delivered the vehicle
+  extraction_note: 'Extracted from raw header block: ''Selling Dealer'''
+  raw_names:
+  - Selling Dealer
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Total Number of Services Done
+  section: Vehicle & Customer Details
+  data_type: Integer
+  rules: Non-negative integer >= 0 (cumulative service visit counter)
+  description: Historical lifetime service visit count recorded across dealer network
+  extraction_note: 'Extracted from raw parameter: ''Total Number of Services Done'''
+  raw_names:
+  - Total Number of Services Done
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Date of Job Card
+  section: Service Visits & R/O Records
+  data_type: Date
+  rules: DD/MM/YYYY or ISO Date format; historical date <= Today
+  description: Official workshop reception and job card docket initialization date
+  extraction_note: 'Extracted from summary table: ''Date of Job Card'''
+  raw_names:
+  - Date of Job Card
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Servicing Dealership
+  section: Service Visits & R/O Records
+  data_type: Text
+  rules: Authorized dealer workshop trade name handling the repair order
+  description: Operating dealership franchise providing maintenance or repair
+  extraction_note: 'Extracted from summary table: ''Servicing Dealer'''
+  raw_names:
+  - Servicing Dealer
+  canonical: dealer_name
+  tier: 1
+  maps_to: visit.dealer_name
+- name: Date of Customer Complaint
+  section: Service Visits & R/O Records
+  data_type: Date
+  rules: DD/MM/YYYY or ISO Date format; <= Date of Job Card
+  description: Date when initial customer concern or breakdown was logged
+  extraction_note: 'Extracted from summary table: ''Date of Complaint'''
+  raw_names:
+  - Date of Complaint
+  canonical: null
+  tier: null
+  maps_to: null
+- name: 'Repair Order Number (RO #)'
+  section: Service Visits & R/O Records
+  data_type: Alphanumeric
+  rules: Unique dealer RO docket identifier (e.g., BYD-RO-2023-XXXX)
+  description: Primary tracking identifier for workshop service visit docket
+  extraction_note: 'Extracted from summary table: ''RO Number'''
+  raw_names:
+  - RO Number
+  canonical: repair_order_number
+  tier: 1
+  maps_to: visit.repair_order_number
+- name: Odometer Reading (KM Reading)
+  section: Service Visits & R/O Records
+  data_type: Integer
+  rules: Positive integer >= 0; cumulative distance in kilometers
+  description: Vehicle odometer reading logged upon workshop check-in
+  extraction_note: 'Extracted from summary table: ''KM Reading'''
+  raw_names:
+  - KM Reading
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Service Classification Type
+  section: Service Visits & R/O Records
+  data_type: Dropdown / List
+  rules: Periodic Maintenance | Running Repair | Warranty Claim | PDI | Body & Paint
+  description: Primary operational category of service visit performed
+  extraction_note: 'Extracted from summary table: ''Type of Service'''
+  raw_names:
+  - Type of Service
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Servicing Dealer Outlet Code
+  section: Workshop Operations & Diagnostics
+  data_type: Alphanumeric
+  rules: Alphanumeric dealer franchise outlet code (e.g., BYD0012)
+  description: Unique DMS dealer network branch code for servicing facility
+  extraction_note: 'Extracted from detailed history: ''Service Dealer Code'''
+  raw_names:
+  - Service Dealer Code
+  canonical: dealer_code
+  tier: 2
+  maps_to: visit.dealer_code
+- name: Servicing Dealer Facility Name
+  section: Workshop Operations & Diagnostics
+  data_type: Text
+  rules: Registered business trade name of servicing workshop
+  description: Full commercial facility name of authorized repair center
+  extraction_note: 'Extracted from detailed history: ''Service Dealer Name'''
+  raw_names:
+  - Service Dealer Name
+  canonical: dealer_name
+  tier: 1
+  maps_to: visit.dealer_name
+- name: Dealership City / Location
+  section: Workshop Operations & Diagnostics
+  data_type: Text
+  rules: Operating municipality or metropolitan region (e.g., Mumbai, Chennai)
+  description: Geographic municipal location of servicing workshop
+  extraction_note: 'Extracted from detailed history: ''Dealer City'''
+  raw_names:
+  - Dealer City
+  canonical: dealer_city
+  tier: 2
+  maps_to: visit.dealer_city
+- name: Workshop Technician Remarks
+  section: Workshop Operations & Diagnostics
+  data_type: Text
+  rules: Free text technical narrative detailing inspection findings and repair notes
+  description: Comprehensive technical observations and completion remarks
+  extraction_note: 'Extracted from detailed history: ''Remarks'''
+  raw_names:
+  - Remarks
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Voice (VOC)
+  section: Workshop Operations & Diagnostics
+  data_type: Text
+  rules: Free text verbatim customer statement of reported symptoms or requests
+  description: Direct customer stated complaints and service requirements
+  extraction_note: 'Extracted from detailed history: ''Customer VOC'''
+  raw_names:
+  - Customer VOC
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Spare Part Line Item (S. No.)
+  section: Parts, Labor & Warranty Claims
+  data_type: Integer
+  rules: Positive integer sequence (1, 2, 3...) per repair order
+  description: Sequential ordinal line item number for billed replacement parts
+  extraction_note: 'Extracted from parts table: ''S. No.'''
+  raw_names:
+  - S. No.
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Spare Part Number
+  section: Parts, Labor & Warranty Claims
+  data_type: Alphanumeric
+  rules: Standard BYD OEM genuine part number catalog format
+  description: Unique OEM engineering part catalog identifier for replaced component
+  extraction_note: 'Extracted from parts table: ''Part Number'''
+  raw_names:
+  - Part Number
+  canonical: part_number
+  tier: 1
+  maps_to: line.part_number
+- name: Spare Part Description
+  section: Parts, Labor & Warranty Claims
+  data_type: Text
+  rules: Component nomenclature (e.g., Cabin Filter, Brake Pad, Coolant, Battery Module)
+  description: Descriptive catalog nomenclature of replacement part or fluid
+  extraction_note: 'Extracted from parts table: ''Part Description'''
+  raw_names:
+  - Part Description
+  canonical: part_description
+  tier: 1
+  maps_to: line.part_description
+- name: Part Quantity
+  section: Parts, Labor & Warranty Claims
+  data_type: Decimal / Number
+  rules: Positive numeric quantity > 0 (units, liters, or sets)
+  description: Physical unit count or volume of spare parts installed
+  extraction_note: 'Extracted from parts table: ''Part Quantity'''
+  raw_names:
+  - Part Quantity
+  canonical: part_quantity
+  tier: 1
+  maps_to: line.part_quantity
+- name: Part Quantity Bill To
+  section: Parts, Labor & Warranty Claims
+  data_type: Text / Category
+  rules: Customer | Warranty | Insurance | Dealer Goodwill
+  description: Financial billing allocation for parts quantity consumed
+  extraction_note: 'Extracted from parts table: ''Part Quantity Bill To'''
+  raw_names:
+  - Part Quantity Bill To
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Part Settlement Party (Bill To)
+  section: Parts, Labor & Warranty Claims
+  data_type: Dropdown / List
+  rules: Customer Paid | OEM Warranty | Extended Warranty | Insurance
+  description: Designated settling party responsible for parts invoice line
+  extraction_note: 'Extracted from parts table: ''Bill To'' (Parts)'
+  raw_names:
+  - Bill To
+  canonical: null
+  tier: null
+  maps_to: hint.billing
+- name: Part Warranty Claim Number
+  section: Parts, Labor & Warranty Claims
+  data_type: Alphanumeric
+  rules: Unique OEM warranty claim tracking number or '-' if customer paid
+  description: Official manufacturer warranty pre-authorization / settlement claim code
+  extraction_note: 'Extracted from parts table: ''Claim Number'' (Parts)'
+  raw_names:
+  - Claim Number
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Labor Operation Line Item (S. No.)
+  section: Parts, Labor & Warranty Claims
+  data_type: Integer
+  rules: Positive integer sequence (1, 2, 3...) per repair order
+  description: Sequential line item index for workshop labor operations
+  extraction_note: 'Extracted from labor table: ''S. No.'''
+  raw_names:
+  - S. No.
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Labor Operation Code
+  section: Parts, Labor & Warranty Claims
+  data_type: Alphanumeric
+  rules: Standard BYD OEM flat rate labor operation code (FRU code)
+  description: Standardized OEM technical labor operation catalog code
+  extraction_note: 'Extracted from labor table: ''Labor Code'''
+  raw_names:
+  - Labor Code
+  canonical: operation_code
+  tier: 2
+  maps_to: line.operation_code
+- name: Labor Operation Description
+  section: Parts, Labor & Warranty Claims
+  data_type: Text
+  rules: Detailed narrative of repair, inspection, or diagnostic task performed
+  description: Technical description of labor performed by certified EV technician
+  extraction_note: 'Extracted from labor table: ''Labor Description'''
+  raw_names:
+  - Labor Description
+  canonical: operation_description
+  tier: 1
+  maps_to: line.operation_description
+- name: Billed Labor Hours
+  section: Parts, Labor & Warranty Claims
+  data_type: Decimal / Hours
+  rules: Standard flat rate hours >= 0.00 (e.g., 0.50, 1.20, 2.50)
+  description: Technician billable flat rate labor time allocated to operation
+  extraction_note: 'Extracted from labor table: ''Labor Hours'''
+  raw_names:
+  - Labor Hours
+  canonical: labor_hours
+  tier: 2
+  maps_to: line.labor_hours
+- name: Labor Settlement Party (Bill To)
+  section: Parts, Labor & Warranty Claims
+  data_type: Dropdown / List
+  rules: Customer Paid | OEM Warranty | Extended Warranty | Insurance
+  description: Financial billing responsibility allocated for labor operation
+  extraction_note: 'Extracted from labor table: ''Bill To'' (Labor)'
+  raw_names:
+  - Bill To
+  canonical: null
+  tier: null
+  maps_to: hint.billing
+- name: Labor Warranty Claim Number
+  section: Parts, Labor & Warranty Claims
+  data_type: Alphanumeric
+  rules: Unique OEM warranty claim tracking docket or '-' if customer paid
+  description: Official manufacturer warranty settlement reference number
+  extraction_note: 'Extracted from labor table: ''Claim Number'' (Labor)'
+  raw_names:
+  - Claim Number
+  canonical: null
+  tier: null
+  maps_to: null

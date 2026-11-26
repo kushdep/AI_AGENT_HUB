@@ -1,0 +1,538 @@
+# Format profile for BMW: built by scripts/build_format_profile.py from the
+# "BMW" sheet of the service-history data dictionary. Rebuild instead of
+# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+id: bmw_pdf_v1
+brand: BMW
+title: BMW OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
+source: Raw PDF Extraction
+source_kind: pdf
+standard: Multi-Section OEM Service History Data Dictionary
+status: Production Ready
+parameter_count: 43
+sections:
+- name: Vehicle Identification
+  parameters: 13
+- name: Manufacturing & Mechanical
+  parameters: 15
+- name: Campaigns & Warranty
+  parameters: 7
+- name: Systems, Maps & History
+  parameters: 8
+summary: 43 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM KaSIO/AIR Extraction
+  Data Elements Standardized & Validated | BMW Group Aftersales Service & Technical Architecture | ETL & Report
+  Extraction Ready
+signature_checked: false
+signature:
+- Vehicle
+- Vehicle identification number (17 digits)
+- Vehicle identification number (last 7 digits)
+- Brand
+- Model
+- Body
+- Development code
+- Colour
+- Paint code
+- Upholstery code
+- Model code
+- Basic type
+- Lead type
+- Steering
+- Engine
+- Engine number
+- Exhaust re-treatment
+- Transmission
+- Transmission number
+- Head unit serial number Drive
+- Actual integration level
+- Production date
+- Production plant
+- Delivery date
+- Start of warranty
+- Delivering retailer
+- National-market version
+- Technical campaigns
+- Warranty extension/VIN-based goodwill
+- Special information
+- Restrictions on the warranty
+- Live Diagnosis
+- Service contracts
+- Information on faults workshop/Service Consultation
+- Installed map
+- Enabling code (subscription)
+- Latest navigation map included in subscription
+- Latest navigation map subject to charge
+- Optional equipment ex works
+- Retrofitted optional equipment
+- Control unit software version
+fields:
+- name: Vehicle Commercial Designation
+  section: Vehicle Identification & Core Details
+  data_type: Text
+  rules: Commercial model line (e.g., 320d Limousine, 530i, X5 xDrive30d, M3, i4)
+  description: OEM commercial vehicle designation and marketing nomenclature
+  extraction_note: 'Extracted from section header: ''Vehicle'''
+  raw_names:
+  - Vehicle
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Vehicle Identification Number (17 Digits)
+  section: Vehicle Identification & Core Details
+  data_type: Alphanumeric
+  rules: Exact 17 characters, ISO 3779 standard (WBA... / WBY... / WBS...)
+  description: Unique global chassis identification number assigned by BMW OEM
+  extraction_note: 'Extracted from raw parameter: ''Vehicle identification number (17 digits)'''
+  raw_names:
+  - Vehicle identification number (17 digits)
+  canonical: null
+  tier: null
+  maps_to: null
+- name: VIN Short Code (Last 7 Digits)
+  section: Vehicle Identification & Core Details
+  data_type: Alphanumeric
+  rules: Exact 7 alphanumeric characters (e.g., 2 letters + 5 digits or 7 digits)
+  description: BMW proprietary short chassis identifier used in workshop lookup
+  extraction_note: 'Extracted from raw parameter: ''Vehicle identification number (last 7 digits)'''
+  raw_names:
+  - Vehicle identification number (last 7 digits)
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Brand Lineage
+  section: Vehicle Identification & Core Details
+  data_type: Dropdown / List
+  rules: BMW | BMW M | BMW i | MINI | Rolls-Royce
+  description: Corporate brand and product division under BMW Group umbrella
+  extraction_note: 'Extracted from raw parameter: ''Brand'''
+  raw_names:
+  - Brand
+  canonical: make
+  tier: 1
+  maps_to: vehicle.make
+- name: Model Series
+  section: Vehicle Identification & Core Details
+  data_type: Text
+  rules: Series nomenclature (e.g., 3 Series, 5 Series, 7 Series, X3, X5, X7, Z4)
+  description: Product model family and vehicle class designation
+  extraction_note: 'Extracted from raw parameter: ''Model'''
+  raw_names:
+  - Model
+  canonical: model
+  tier: 1
+  maps_to: vehicle.model
+- name: Body Style / Type
+  section: Vehicle Identification & Core Details
+  data_type: Text
+  rules: Sedan (Limousine) | Touring | Coupe | Gran Coupe | SAV / SUV | Convertible
+  description: Vehicle chassis body configuration and structural architecture
+  extraction_note: 'Extracted from raw parameter: ''Body'''
+  raw_names:
+  - Body
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Development Code (Internal Chassis)
+  section: Vehicle Identification & Core Details
+  data_type: Alphanumeric
+  rules: Standard BMW engineering code (e.g., G20, G30, G05, F30, F10, E90, I20)
+  description: Internal OEM platform engineering development code
+  extraction_note: 'Extracted from raw parameter: ''Development code'''
+  raw_names:
+  - Development code
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Exterior Colour Name
+  section: Vehicle Identification & Core Details
+  data_type: Text
+  rules: OEM factory paint color name (e.g., Mineral White, Black Sapphire, Portimao Blue)
+  description: Commercial exterior finish color name applied at factory
+  extraction_note: 'Extracted from raw parameter: ''Colour'''
+  raw_names:
+  - Colour
+  canonical: null
+  tier: null
+  maps_to: vehicle.color
+- name: Paint Code
+  section: Vehicle Identification & Core Details
+  data_type: Alphanumeric
+  rules: 3 or 4 alphanumeric characters (e.g., A96, 475, C31, 300)
+  description: Standard BMW factory paint formulation code for refinishing
+  extraction_note: 'Extracted from raw parameter: ''Paint code'''
+  raw_names:
+  - Paint code
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Upholstery Code & Material
+  section: Vehicle Identification & Core Details
+  data_type: Alphanumeric
+  rules: 4 alphanumeric characters (e.g., LCNL, KGNL, VBSW, MCSW)
+  description: Interior seating upholstery fabric/leather grade and color code
+  extraction_note: 'Extracted from raw parameter: ''Upholstery code'''
+  raw_names:
+  - Upholstery code
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Model Type Code
+  section: Vehicle Identification & Core Details
+  data_type: Alphanumeric
+  rules: 4 alphanumeric characters (e.g., 5V71, 11AY, CV61, JA71)
+  description: Specific engineering model classification identifier in BMW KSD/AIR
+  extraction_note: 'Extracted from raw parameter: ''Model code'''
+  raw_names:
+  - Model code
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Basic Type Specification
+  section: Vehicle Identification & Core Details
+  data_type: Alphanumeric
+  rules: Alphanumeric engineering baseline identifier string
+  description: Underlying vehicle engineering baseline platform configuration
+  extraction_note: 'Extracted from raw parameter: ''Basic type'''
+  raw_names:
+  - Basic type
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Lead Type Configuration
+  section: Vehicle Identification & Core Details
+  data_type: Alphanumeric
+  rules: Alphanumeric production reference lead type string
+  description: Vehicle lead production specification model code
+  extraction_note: 'Extracted from raw parameter: ''Lead type'''
+  raw_names:
+  - Lead type
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Steering Orientation
+  section: Manufacturing, Mechanical & Delivery
+  data_type: Dropdown / List
+  rules: Left-hand drive (LHD) | Right-hand drive (RHD)
+  description: Factory steering control placement and mechanical configuration
+  extraction_note: 'Extracted from raw parameter: ''Steering'''
+  raw_names:
+  - Steering
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Engine Designation
+  section: Manufacturing, Mechanical & Delivery
+  data_type: Text
+  rules: OEM engine family code (e.g., B47D20, B48B20, B58B30, N20B20, S58B30)
+  description: Factory engine displacement, cylinder architecture, and power rating
+  extraction_note: 'Extracted from raw parameter: ''Engine'''
+  raw_names:
+  - Engine
+  canonical: engine_number
+  tier: 2
+  maps_to: vehicle.engine_number
+- name: Engine Serial Number
+  section: Manufacturing, Mechanical & Delivery
+  data_type: Alphanumeric
+  rules: 8 or 10-character OEM engine block serial stamping identifier
+  description: Unique production serial number stamped on engine assembly
+  extraction_note: 'Extracted from raw parameter: ''Engine number'''
+  raw_names:
+  - Engine number
+  canonical: engine_number
+  tier: 2
+  maps_to: vehicle.engine_number
+- name: Exhaust Gas Re-treatment Specification
+  section: Manufacturing, Mechanical & Delivery
+  data_type: Text
+  rules: EU6 / BS6 / DPF / SCR / AdBlue / Catalytic converter emission standard
+  description: Statutory emission reduction technology and aftertreatment hardware
+  extraction_note: 'Extracted from raw parameter: ''Exhaust re-treatment'''
+  raw_names:
+  - Exhaust re-treatment
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Transmission Designation
+  section: Manufacturing, Mechanical & Delivery
+  data_type: Text
+  rules: OEM gearbox code (e.g., GA8HP50Z, GA8HP75Z, GS6-17BG)
+  description: Transmission architecture (automatic Steptronic, dual clutch, manual)
+  extraction_note: 'Extracted from raw parameter: ''Transmission'''
+  raw_names:
+  - Transmission
+  canonical: null
+  tier: null
+  maps_to: vehicle.transmission
+- name: Transmission Serial Number
+  section: Manufacturing, Mechanical & Delivery
+  data_type: Alphanumeric
+  rules: Unique transmission casing serial number stamping
+  description: Factory serial identifier for installed gearbox assembly
+  extraction_note: 'Extracted from raw parameter: ''Transmission number'''
+  raw_names:
+  - Transmission number
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Head Unit Serial Number Drive
+  section: Manufacturing, Mechanical & Delivery
+  data_type: Alphanumeric
+  rules: OEM electronic serial number for central iDrive / MGU head unit
+  description: Unique electronic identifier for central infotainment computing unit
+  extraction_note: 'Extracted from raw parameter: ''Head unit serial number Drive'''
+  raw_names:
+  - Head unit serial number Drive
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Integration Level, Works (Factory I-Level)
+  section: Manufacturing, Mechanical & Delivery
+  data_type: Alphanumeric
+  rules: 'Format: S18A-YY-MM-XXX or F020-YY-MM-XXX (e.g., S15A-21-07-550)'
+  description: Software integration baseline installed at factory completion
+  extraction_note: 'Extracted from raw parameter: ''Integration level, works'''
+  raw_names: []
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Actual Integration Level (Current I-Level)
+  section: Manufacturing, Mechanical & Delivery
+  data_type: Alphanumeric
+  rules: 'Format: S18A-YY-MM-XXX (latest flashed dealer workshop software)'
+  description: Current vehicle electronic firmware and ECU integration level
+  extraction_note: 'Extracted from raw parameter: ''Actual integration level'''
+  raw_names:
+  - Actual integration level
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Production Date
+  section: Manufacturing, Mechanical & Delivery
+  data_type: Date
+  rules: DD/MM/YYYY or ISO Date format; historical date <= Today
+  description: Official factory assembly line completion date
+  extraction_note: 'Extracted from raw parameter: ''Production date'''
+  raw_names:
+  - Production date
+  canonical: model_year
+  tier: 1
+  maps_to: null
+- name: Production Plant
+  section: Manufacturing, Mechanical & Delivery
+  data_type: Text
+  rules: OEM factory location (e.g., Munich, Dingolfing, Regensburg, Spartanburg, Chennai)
+  description: BMW Group manufacturing plant facility where vehicle was assembled
+  extraction_note: 'Extracted from raw parameter: ''Production plant'''
+  raw_names:
+  - Production plant
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Retail Delivery Date
+  section: Manufacturing, Mechanical & Delivery
+  data_type: Date
+  rules: DD/MM/YYYY or ISO Date format; must be >= Production Date
+  description: Official handover date of new vehicle to first retail purchaser
+  extraction_note: 'Extracted from raw parameter: ''Delivery date'''
+  raw_names:
+  - Delivery date
+  canonical: delivery_date
+  tier: 2
+  maps_to: visit.delivery_date
+- name: Start of Warranty Date
+  section: Manufacturing, Mechanical & Delivery
+  data_type: Date
+  rules: DD/MM/YYYY or ISO Date format; inception date of factory coverage
+  description: Official inception date of OEM new vehicle limited warranty
+  extraction_note: 'Extracted from raw parameter: ''Start of warranty'''
+  raw_names:
+  - Start of warranty
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Delivering Retailer / Dealership
+  section: Manufacturing, Mechanical & Delivery
+  data_type: Text
+  rules: Authorized BMW dealer trade name and outlet code (e.g., KUN Exclusive [12345])
+  description: Franchise retailer that originally registered and delivered the vehicle
+  extraction_note: 'Extracted from raw parameter: ''Delivering retailer'''
+  raw_names:
+  - Delivering retailer
+  canonical: null
+  tier: null
+  maps_to: null
+- name: National-Market Version
+  section: Manufacturing, Mechanical & Delivery
+  data_type: Text
+  rules: Market country specification code (e.g., India CBU/CKD, Germany, USA, UK)
+  description: Regional regulatory, lighting, and climatic market build specification
+  extraction_note: 'Extracted from raw parameter: ''National-market version'''
+  raw_names:
+  - National-market version
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Technical Campaigns & Recalls
+  section: Campaigns, Warranty & Service Contracts
+  data_type: Text
+  rules: Recall code & action status (e.g., Open, Completed, or 'None Outstanding')
+  description: Safety recalls, quality improvement measures, and technical actions
+  extraction_note: 'Extracted from raw parameter: ''Technical campaigns'''
+  raw_names:
+  - Technical campaigns
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Warranty Extension & VIN Goodwill
+  section: Campaigns, Warranty & Service Contracts
+  data_type: Text
+  rules: Active extended warranty policy or special component goodwill coverage
+  description: Manufacturer extended warranty coverage and goodwill provisions
+  extraction_note: 'Extracted from raw parameter: ''Warranty extension/VIN-based goodwill'''
+  raw_names:
+  - Warranty extension/VIN-based goodwill
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Special Operational Information
+  section: Campaigns, Warranty & Service Contracts
+  data_type: Text
+  rules: Advisory service notices, workshop technical bulletins, or alerts
+  description: OEM engineering technical notices relevant to chassis maintenance
+  extraction_note: 'Extracted from raw parameter: ''Special information'''
+  raw_names:
+  - Special information
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Restrictions on Warranty
+  section: Campaigns, Warranty & Service Contracts
+  data_type: Text
+  rules: Warranty restriction flags (e.g., Voided tuning, total loss, unapproved mod, None)
+  description: Operational or regulatory restrictions limiting warranty claims
+  extraction_note: 'Extracted from raw parameter: ''Restrictions on the warranty'''
+  raw_names:
+  - Restrictions on the warranty
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Live Diagnosis & Telematics
+  section: Campaigns, Warranty & Service Contracts
+  data_type: Text / Status
+  rules: Active ConnectedDrive diagnostic status (Online / Offline / Fault logged)
+  description: Remote telematics live vehicle health and fault monitoring status
+  extraction_note: 'Extracted from raw parameter: ''Live Diagnosis'''
+  raw_names:
+  - Live Diagnosis
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Active Service Contracts (BSI / BRI)
+  section: Campaigns, Warranty & Service Contracts
+  data_type: Text
+  rules: Contract type (e.g., BSI Plus 5yr/60,000km, BRI Repair Inclusive, None)
+  description: Prepaid service and maintenance packages attached to chassis
+  extraction_note: 'Extracted from raw parameter: ''Service contracts'''
+  raw_names:
+  - Service contracts
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Fault Information & Service Consultation
+  section: Campaigns, Warranty & Service Contracts
+  data_type: Text
+  rules: Diagnostic trouble codes (DTCs), advisory symptoms, and workshop actions
+  description: Recorded diagnostic consultation guidance and historical fault summaries
+  extraction_note: 'Extracted from parameter: ''Information on faults workshop/Service Consultation'''
+  raw_names:
+  - Information on faults workshop/Service Consultation
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Installed Digital Map Version
+  section: Equipment, Navigation & History
+  data_type: Text
+  rules: Map regional database string (e.g., Road Map INDIA EVO / LIVE 2023-1)
+  description: Digital navigation cartography version currently stored on head unit
+  extraction_note: 'Extracted from raw parameter: ''Installed map'''
+  raw_names:
+  - Installed map
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Map Enabling Code (FSC Subscription)
+  section: Equipment, Navigation & History
+  data_type: Alphanumeric
+  rules: Alphanumeric digital FSC certificate code or Active Subscription status
+  description: Digital rights certificate enabling navigation map updates
+  extraction_note: 'Extracted from raw parameter: ''Enabling code (subscription)'''
+  raw_names:
+  - Enabling code (subscription)
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Latest Navigation Map (Subscription)
+  section: Equipment, Navigation & History
+  data_type: Text
+  rules: Latest map release covered under complimentary factory subscription
+  description: Most recent navigation release eligible for zero-cost over-the-air update
+  extraction_note: 'Extracted from parameter: ''Latest navigation map included in subscription'''
+  raw_names:
+  - Latest navigation map included in subscription
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Latest Navigation Map (Subject to Charge)
+  section: Equipment, Navigation & History
+  data_type: Text
+  rules: Latest published commercial map release requiring paid upgrade license
+  description: Current market digital map release available via paid license
+  extraction_note: 'Extracted from parameter: ''Latest navigation map subject to charge'''
+  raw_names:
+  - Latest navigation map subject to charge
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Optional Equipment Ex Works (SA Codes)
+  section: Equipment, Navigation & History
+  data_type: Text
+  rules: Comma-separated BMW Sonderausstattung SA codes (e.g., S337A, S403A, S552A)
+  description: Complete list of factory optional equipment installed during assembly
+  extraction_note: 'Extracted from raw parameter: ''Optional equipment ex works'''
+  raw_names:
+  - Optional equipment ex works
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Retrofitted Optional Equipment (SZ Codes)
+  section: Equipment, Navigation & History
+  data_type: Text
+  rules: Comma-separated dealer retrofitted accessory codes (e.g., M Performance kit)
+  description: Genuine accessories and official equipment retrofitted post-delivery
+  extraction_note: 'Extracted from raw parameter: ''Retrofitted optional equipment'''
+  raw_names:
+  - Retrofitted optional equipment
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Control Unit Software Version (ECU Status)
+  section: Equipment, Navigation & History
+  data_type: Text
+  rules: Firmware release version numbers across primary powertrain/gateway ECUs
+  description: Software calibration version identifiers across vehicle microcontrollers
+  extraction_note: 'Extracted from raw parameter: ''Control unit software version'''
+  raw_names:
+  - Control unit software version
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Historical Service Visits & Repair Docket
+  section: Equipment, Navigation & History
+  data_type: Text / Log
+  rules: Chronological service log (Date, Service Type, Kilometers, Retailer Outlet)
+  description: Comprehensive record of periodic maintenance, brake fluid, and repairs
+  extraction_note: 'Extracted from parameter: ''Vehicle histories (Date, Type, Vehicle mileage, Retailer'''
+  raw_names: []
+  canonical: null
+  tier: null
+  maps_to: null

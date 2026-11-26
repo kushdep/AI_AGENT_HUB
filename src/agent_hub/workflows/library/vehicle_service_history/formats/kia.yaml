@@ -1,0 +1,664 @@
+# Format profile for Kia: built by scripts/build_format_profile.py from the
+# "kia" sheet of the service-history data dictionary. Rebuild instead of
+# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+id: kia_dms_v1
+brand: Kia
+title: KIA MOTORS OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
+source: Raw Excel / DMS Extraction
+source_kind: spreadsheet
+standard: Multi-Section OEM Service History Data Dictionary
+status: Production Ready
+parameter_count: 51
+sections:
+- name: Vehicle & Ownership
+  parameters: 10
+- name: Service & R/O Records
+  parameters: 15
+- name: Workshop & Inspection
+  parameters: 14
+- name: Billing & Warranty
+  parameters: 12
+summary: 51 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM Excel/DMS Data
+  Elements Standardized & Validated | Kia India Aftersales Service & Repair Architecture | ETL & Report Extraction
+  Ready
+signature_checked: false
+signature:
+- VIN
+- Registration Number
+- Model Code
+- Vehicle Sale Date
+- Buying Number
+- Tag Number
+- Record Number
+- Repair PDI Customer Number
+- Used Car Flag
+- Biometric Status
+- Repair Order Number
+- Repair Order Date
+- Repair Order Start Date
+- Repair Order Finish Date
+- Close Date
+- Booking Number
+- Service Request Number
+- Visit Sequence
+- Visit Type
+- Work Type
+- Sub Service Type
+- Repair Type
+- Incident Type
+- Quick Service Flag
+- PDI Repair Order Flag
+- PDI Remarks
+- Repair Order Status
+- Process Status
+- Process Date
+- Final Status
+- Final Inspection Status
+- Final Inspection Start Time
+- End Time
+- Finalization Date
+- Revisit Status
+- Reopen Count
+- Revision Reason Code
+- Reopen Reason
+- Delay Reason Code
+- Delay Reason Date
+- Delay Remarks
+- Wash Status
+- Wash Remarks
+- DSS Flag (Yes/No)
+- No Job Flag
+- Total Panel Count
+- Replace Panel Count
+- Mileage
+- Previous Mileage
+- Exit Mileage
+- Mileage Verification Status
+- Estimated Amount
+- Estimate Number
+- Estimate Permission Flag
+- Estimate Revisit Flag
+- Estimate Increase Reason
+- Parts Amount
+- 5. Parts Details
+- Labour Amount
+- Labour Status Flag
+- Other Amount
+- Total Amount
+- Ewpurchased
+- Ewelignotpurch
+fields:
+- name: Vehicle Identification Number (VIN)
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Exact 17 characters, ISO 3779 standard (No letters I, O, Q)
+  description: Unique global chassis vehicle identification number assigned by Kia OEM
+  extraction_note: Extracted from raw parameter 'VIN' (Vehicle Master & DMS R/O Record)
+  raw_names:
+  - VIN
+  canonical: vin
+  tier: 1
+  maps_to: vehicle.vin
+- name: Vehicle Registration Number
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Standard regional motor vehicle license plate format (e.g., DL-XX-XX-XXXX)
+  description: Official government motor vehicle registration identifier issued by transit authority
+  extraction_note: Extracted from raw parameter 'Registration Number' (Vehicle Master)
+  raw_names:
+  - Registration Number
+  canonical: registration_number
+  tier: 1
+  maps_to: vehicle.registration_number
+- name: Model Code / Variant
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Seltos | Sonet | Carens | EV6 | Carnival | EV9 (Standard Kia model nomenclature)
+  description: Commercial model nameplate, trim variant, and engineering code
+  extraction_note: Extracted from raw parameter 'Model Code' (Vehicle Specification Master)
+  raw_names:
+  - Model Code
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Vehicle Sale Date
+  section: Vehicle & Ownership Details
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); historical date <= Today
+  description: Official retail customer delivery and original sales invoice date
+  extraction_note: Extracted from raw parameter 'Vehicle Sale Date' (Sales Invoice Master)
+  raw_names:
+  - Vehicle Sale Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Buying Number
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Unique retail procurement / sales contract docket number
+  description: Commercial purchasing / sales booking reference number linked to asset
+  extraction_note: Extracted from raw parameter 'Buying Number' (Sales & Procurement Log)
+  raw_names:
+  - Buying Number
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Vehicle RFID / Tag Number
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Standard RFID / Fastag / Workshop internal tracking barcode format
+  description: Electronic RFID transponder or windshield workshop job tracking tag identifier
+  extraction_note: Extracted from raw parameter 'Tag Number' (Workshop Reception Log)
+  raw_names:
+  - Tag Number
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Master Record Number
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Unique customer account ID string in Kia CRM / DMS system
+  description: Centralized client master account and customer profile entity ID
+  extraction_note: Extracted from raw parameter 'Record Number' (Customer Master Profile)
+  raw_names:
+  - Record Number
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Repair PDI Customer Number
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Unique PDI dealership client account or stock holding identifier
+  description: Dealership internal stock or corporate account identifier for PDI services
+  extraction_note: Extracted from raw parameter 'Repair PDI Customer Number' (PDI Account Master)
+  raw_names:
+  - Repair PDI Customer Number
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Used Car Flag
+  section: Vehicle & Ownership Details
+  data_type: Boolean / Flag
+  rules: Yes | No (or Y | N / 1 | 0)
+  description: Indicator flagging whether vehicle entered workshop as certified pre-owned asset
+  extraction_note: Extracted from raw parameter 'Used Car Flag' (CPO Asset Master)
+  raw_names:
+  - Used Car Flag
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Biometric Authentication Status
+  section: Vehicle & Ownership Details
+  data_type: Dropdown / List
+  rules: Verified | Pending | Failed | Exempted | Not Enrolled
+  description: Biometric or digital identity verification status of owner during reception
+  extraction_note: Extracted from raw parameter 'Biometric Status' (Customer Security & Audit)
+  raw_names:
+  - Biometric Status
+  canonical: null
+  tier: null
+  maps_to: null
+- name: 'Repair Order Number (RO #)'
+  section: Service Visits & Repair Orders
+  data_type: Alphanumeric
+  rules: Unique workshop job card / RO reference code (e.g., RO-KIA-XXXXX)
+  description: Unique official repair order docket identifier generated at workshop reception
+  extraction_note: Extracted from raw parameter 'Repair Order Number' (RO Master Data)
+  raw_names:
+  - Repair Order Number
+  canonical: repair_order_number
+  tier: 1
+  maps_to: visit.repair_order_number
+- name: Repair Order Date
+  section: Service Visits & Repair Orders
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); historical date <= Today
+  description: Calendar date on which the repair order was initialized and opened
+  extraction_note: Extracted from raw parameter 'Repair Order Date' (RO Header Record)
+  raw_names:
+  - Repair Order Date
+  canonical: service_date
+  tier: 1
+  maps_to: visit.service_date
+- name: Repair Order Start Date
+  section: Service Visits & Repair Orders
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be >= Repair Order Date
+  description: Calendar date on which technician commenced physical work on the vehicle
+  extraction_note: Extracted from raw parameter 'Repair Order Start Date' (Workshop Floor Log)
+  raw_names:
+  - Repair Order Start Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Repair Order Finish Date
+  section: Service Visits & Repair Orders
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be >= Repair Order Start Date
+  description: Date when physical mechanical or bodyshop repair operations were completed
+  extraction_note: Extracted from raw parameter 'Repair Order Finish Date' (Job Card Lifecycle)
+  raw_names:
+  - Repair Order Finish Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Close Date
+  section: Service Visits & Repair Orders
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be >= Repair Order Finish Date
+  description: Formal settlement and administrative closure date of repair order invoice
+  extraction_note: Extracted from raw parameter 'Close Date' (RO Billing & Settlement)
+  raw_names:
+  - Close Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Advance Booking Number
+  section: Service Visits & Repair Orders
+  data_type: Alphanumeric
+  rules: Online appointment / DMS service schedule reservation reference number
+  description: Prior appointment booking confirmation code created via app or CRM
+  extraction_note: Extracted from raw parameter 'Booking Number' (Service Appointment Master)
+  raw_names:
+  - Booking Number
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Service Request Number
+  section: Service Visits & Repair Orders
+  data_type: Alphanumeric
+  rules: Customer care / roadside assistance / telematics inbound service ticket number
+  description: Inbound CRM customer inquiry or service request ticket identifier
+  extraction_note: Extracted from raw parameter 'Service Request Number' (Inbound CRM System)
+  raw_names:
+  - Service Request Number
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Visit Sequence
+  section: Service Visits & Repair Orders
+  data_type: Integer
+  rules: Positive integer >= 1; cumulative workshop visit sequence count
+  description: Sequential workshop visit index tracking lifetime dealer visits
+  extraction_note: Extracted from raw parameter 'Visit Sequence' (Customer Visit History)
+  raw_names:
+  - Visit Sequence
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Visit Type
+  section: Service Visits & Repair Orders
+  data_type: Dropdown / List
+  rules: Scheduled Maintenance | Breakdown Repair | Bodyshop | Recall / Campaign | Pre-Delivery
+  description: Operational visit classification category booked under service appointment
+  extraction_note: Extracted from raw parameter 'Visit Type' (Service Reception Log)
+  raw_names:
+  - Visit Type
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Work Type
+  section: Service Visits & Repair Orders
+  data_type: Dropdown / List
+  rules: Periodic Maintenance | Running Repair | Warranty | Accidental Repair | Recall
+  description: Primary high-level classification category of service visit
+  extraction_note: Extracted from raw parameter 'Work Type' (RO Header Data)
+  raw_names:
+  - Work Type
+  canonical: null
+  tier: null
+  maps_to: hint.service_category
+- name: Sub Service Type
+  section: Service Visits & Repair Orders
+  data_type: Text
+  rules: 1st Free Service | Paid PMS | Minor Service | Major Service | Wheel Alignment
+  description: Granular secondary classification specifying maintenance scope and billing tier
+  extraction_note: Extracted from raw parameter 'Sub Service Type' (RO Classification)
+  raw_names:
+  - Sub Service Type
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Repair Type
+  section: Service Visits & Repair Orders
+  data_type: Dropdown / List
+  rules: Mechanical | Electrical | Bodyshop / Paint | Telematics / Software | Trim
+  description: Technical domain and specialty repair classification for workshop bay
+  extraction_note: Extracted from raw parameter 'Repair Type' (Technical Job Detail)
+  raw_names:
+  - Repair Type
+  canonical: null
+  tier: null
+  maps_to: hint.service_category
+- name: Incident Type
+  section: Service Visits & Repair Orders
+  data_type: Dropdown / List
+  rules: Normal Wear | Collision / Accident | Roadside Breakdown | Customer Complaint | Campaign
+  description: Causal event or trigger that prompted customer to bring vehicle to workshop
+  extraction_note: Extracted from raw parameter 'Incident Type' (Service Reception Detail)
+  raw_names:
+  - Incident Type
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Quick Service Flag
+  section: Service Visits & Repair Orders
+  data_type: Boolean / Flag
+  rules: Yes | No (or Y | N / 1 | 0)
+  description: Indicator denoting whether vehicle was routed through express 60-minute service bay
+  extraction_note: Extracted from raw parameter 'Quick Service Flag' (Express Bay Allocation)
+  raw_names:
+  - Quick Service Flag
+  canonical: null
+  tier: null
+  maps_to: null
+- name: PDI Repair Order Flag & Remarks
+  section: Service Visits & Repair Orders
+  data_type: Text
+  rules: Flag (Yes/No) with associated pre-delivery inspection technical remarks string
+  description: Denotes pre-delivery inspection status and any rectifications pre-delivery
+  extraction_note: Extracted from raw parameter 'PDI Repair Order Flag' & 'PDI Remarks'
+  raw_names:
+  - PDI Repair Order Flag
+  - PDI Remarks
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Repair Order Status
+  section: Workshop Operations & Quality Inspection
+  data_type: Dropdown / List
+  rules: Open | Work In Progress | Suspended | Work Completed | Invoiced | Closed | Cancelled
+  description: Current overall lifecycle and administrative processing state of repair order
+  extraction_note: Extracted from raw parameter 'Repair Order Status' (RO Operational Tracking)
+  raw_names:
+  - Repair Order Status
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Process Status & Date
+  section: Workshop Operations & Quality Inspection
+  data_type: Text
+  rules: Status string (e.g., In-Progress, Stage Complete) paired with ISO Date (YYYY-MM-DD)
+  description: Granular workshop job progress milestone and corresponding stage date
+  extraction_note: Extracted from raw parameter 'Process Status' & 'Process Date' (Workflow Tracker)
+  raw_names:
+  - Process Status
+  - Process Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Final Status
+  section: Workshop Operations & Quality Inspection
+  data_type: Dropdown / List
+  rules: Delivered | Ready for Delivery | Gate Pass Issued | Pending Settlement
+  description: Final workshop floor and physical vehicle departure status
+  extraction_note: Extracted from raw parameter 'Final Status' (Workshop Dispatch Log)
+  raw_names:
+  - Final Status
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Final Inspection Status
+  section: Workshop Operations & Quality Inspection
+  data_type: Dropdown / List
+  rules: Passed | Quality Recheck | Rectification Required | Exempted
+  description: Post-service quality audit and final technician inspection verdict
+  extraction_note: Extracted from raw parameter 'Final Inspection Status' (Quality Assurance)
+  raw_names:
+  - Final Inspection Status
+  canonical: qc_status
+  tier: 3
+  maps_to: null
+- name: Final Inspection Start / End Time
+  section: Workshop Operations & Quality Inspection
+  data_type: Text
+  rules: Start & End time strings (HH:MM / ISO 8601 Time); duration audit format
+  description: Quality controller road test and workshop inspection active time window
+  extraction_note: Extracted from raw parameters 'Final Inspection Start Time' & 'End Time'
+  raw_names:
+  - Final Inspection Start Time
+  - End Time
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Finalization Date
+  section: Workshop Operations & Quality Inspection
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); historical date <= Today
+  description: Formal date when all technical tasks and diagnostic sign-offs were finalized
+  extraction_note: Extracted from raw parameter 'Finalization Date' (Technical Sign-off)
+  raw_names:
+  - Finalization Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Revisit Status & Reopen Count
+  section: Workshop Operations & Quality Inspection
+  data_type: Text
+  rules: Revisit flag/status paired with positive integer count (>= 0)
+  description: Tracks repeated customer visits for unresolved defects and reopen count
+  extraction_note: Extracted from raw parameters 'Revisit Status' & 'Reopen Count'
+  raw_names:
+  - Revisit Status
+  - Reopen Count
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Revision Reason Code & Reopen Reason
+  section: Workshop Operations & Quality Inspection
+  data_type: Text
+  rules: Standard reason code string or diagnostic justification text
+  description: Detailed explanation or operational code for job card reopening/revision
+  extraction_note: Extracted from raw parameters 'Revision Reason Code' & 'Reopen Reason'
+  raw_names:
+  - Revision Reason Code
+  - Reopen Reason
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Delay Reason Code & Date
+  section: Workshop Operations & Quality Inspection
+  data_type: Text
+  rules: DMS standardized delay code with logged date timestamp
+  description: Operational reason code and date logging workshop production hold
+  extraction_note: Extracted from raw parameters 'Delay Reason Code' & 'Delay Reason Date'
+  raw_names:
+  - Delay Reason Code
+  - Delay Reason Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Workshop Delay Remarks
+  section: Workshop Operations & Quality Inspection
+  data_type: Text
+  rules: Free text remarks explaining parts shortage, technician delay, or approval wait
+  description: Detailed qualitative commentary documenting service delay causes
+  extraction_note: Extracted from raw parameter 'Delay Remarks' (Workshop Floor Escalation)
+  raw_names:
+  - Delay Remarks
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Vehicle Wash Status & Remarks
+  section: Workshop Operations & Quality Inspection
+  data_type: Text
+  rules: Completed | Pending | Opted Out | Customer Declined; with detailing remarks
+  description: Vehicle exterior washing, vacuuming, and detailing completion status
+  extraction_note: Extracted from raw parameters 'Wash Status' & 'Wash Remarks'
+  raw_names:
+  - Wash Status
+  - Wash Remarks
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Direct Service Support (DSS) Flag
+  section: Workshop Operations & Quality Inspection
+  data_type: Boolean / Flag
+  rules: Yes | No (or Y | N / 1 | 0)
+  description: Indicates whether direct OEM technical field engineer support was engaged
+  extraction_note: Extracted from raw parameter 'DSS Flag (Yes/No)' (OEM Technical Support)
+  raw_names:
+  - DSS Flag (Yes/No)
+  canonical: null
+  tier: null
+  maps_to: null
+- name: No Job Flag
+  section: Workshop Operations & Quality Inspection
+  data_type: Boolean / Flag
+  rules: Yes | No (or Y | N / 1 | 0)
+  description: Flags service visits where inspection occurred but zero billable work was performed
+  extraction_note: Extracted from raw parameter 'No Job Flag' (Reception Audit Log)
+  raw_names:
+  - No Job Flag
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Panel Repair & Replacement Count
+  section: Workshop Operations & Quality Inspection
+  data_type: Integer
+  rules: Positive integers >= 0; total repaired panels and total replaced panels
+  description: Count of vehicle body panels repaired or replaced during bodyshop repair
+  extraction_note: Extracted from raw parameters 'Total Panel Count' & 'Replace Panel Count'
+  raw_names:
+  - Total Panel Count
+  - Replace Panel Count
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Current Service Mileage
+  section: Parts, Financials & Warranty Governance
+  data_type: Integer
+  rules: Positive integer >= 0 in kilometers (km); monotonic lifecycle progression
+  description: Vehicle odometer mileage logged by service advisor at workshop check-in
+  extraction_note: Extracted from raw parameter 'Mileage' (Service Reception / Job Card)
+  raw_names:
+  - Mileage
+  canonical: odometer_reading
+  tier: 1
+  maps_to: visit.odometer_reading
+- name: Previous & Exit Mileage
+  section: Parts, Financials & Warranty Governance
+  data_type: Text
+  rules: 'Two positive integers: Previous Odometer <= Current Mileage <= Exit Mileage'
+  description: Baseline odometer from prior visit and final odometer reading at vehicle exit
+  extraction_note: Extracted from raw parameters 'Previous Mileage' & 'Exit Mileage'
+  raw_names:
+  - Previous Mileage
+  - Exit Mileage
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Mileage Verification Status
+  section: Parts, Financials & Warranty Governance
+  data_type: Dropdown / List
+  rules: Verified | Discrepancy Flagged | Tampering Suspected | Unverified
+  description: DMS verification check validating odometer continuity against OEM database
+  extraction_note: Extracted from raw parameter 'Mileage Verification Status' (Fraud Prevention)
+  raw_names:
+  - Mileage Verification Status
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Estimated Repair Amount
+  section: Parts, Financials & Warranty Governance
+  data_type: Decimal / Currency
+  rules: Currency format (₹ / INR >= 0.00); initial advisor quotation to customer
+  description: Initial estimated cost for parts, labour, and taxes provided at reception
+  extraction_note: Extracted from raw parameter 'Estimated Amount' (Service Quotation)
+  raw_names:
+  - Estimated Amount
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Estimate Number & Permission Flag
+  section: Parts, Financials & Warranty Governance
+  data_type: Text
+  rules: Unique quotation docket number with customer approval flag (Approved/Rejected)
+  description: Formal estimate identifier and documented customer authorization confirmation
+  extraction_note: Extracted from raw parameters 'Estimate Number' & 'Estimate Permission Flag'
+  raw_names:
+  - Estimate Number
+  - Estimate Permission Flag
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Estimate Revisit Flag & Increase Reason
+  section: Parts, Financials & Warranty Governance
+  data_type: Text
+  rules: Flag with text description explaining additional repairs uncovered during teardown
+  description: Supplementary estimate flag and technical justification for cost increase
+  extraction_note: Extracted from raw parameters 'Estimate Revisit Flag' & 'Estimate Increase Reason'
+  raw_names:
+  - Estimate Revisit Flag
+  - Estimate Increase Reason
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Spare Parts Amount & Details
+  section: Parts, Financials & Warranty Governance
+  data_type: Decimal / Currency
+  rules: Currency format (₹ / INR >= 0.00); positive decimal
+  description: Total billed monetary cost of OEM spare parts and consumables replaced
+  extraction_note: Extracted from raw parameter 'Parts Amount' & '5. Parts Details'
+  raw_names:
+  - Parts Amount
+  - 5. Parts Details
+  canonical: total_parts_amount
+  tier: 1
+  maps_to: visit.total_parts_amount
+- name: Labour Amount & Status Flag
+  section: Parts, Financials & Warranty Governance
+  data_type: Decimal / Currency
+  rules: Currency format (₹ / INR >= 0.00) with labour operational status
+  description: Total billed labour and technician servicing charges for repair order
+  extraction_note: Extracted from raw parameters 'Labour Amount' & 'Labour Status Flag'
+  raw_names:
+  - Labour Amount
+  - Labour Status Flag
+  canonical: total_labor_amount
+  tier: 1
+  maps_to: visit.total_labor_amount
+- name: Other Incidentals Amount
+  section: Parts, Financials & Warranty Governance
+  data_type: Decimal / Currency
+  rules: Currency format (₹ / INR >= 0.00); positive decimal
+  description: Surcharges, towing fees, hazardous disposal, or miscellaneous billing items
+  extraction_note: Extracted from raw parameter 'Other Amount' (Invoice Line Items)
+  raw_names:
+  - Other Amount
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Total Billed Repair Amount
+  section: Parts, Financials & Warranty Governance
+  data_type: Decimal / Currency
+  rules: 'Formula: Sum of Parts, Labour, Other, and Taxes; >= 0.00'
+  description: Final comprehensive gross invoice billing amount payable by customer or OEM
+  extraction_note: Extracted from raw parameter 'Total Amount' (Final Invoice Settlement)
+  raw_names:
+  - Total Amount
+  canonical: total_invoice_amount
+  tier: 1
+  maps_to: visit.total_invoice_amount
+- name: Extended Warranty Purchased Status (Ewpurchased)
+  section: Parts, Financials & Warranty Governance
+  data_type: Dropdown / List
+  rules: Active | Expired | Not Purchased | Transferred
+  description: Indicates whether vehicle is enrolled in official Kia Extended Warranty plan
+  extraction_note: Extracted from raw parameter 'Ewpurchased' (Extended Warranty Master)
+  raw_names:
+  - Ewpurchased
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Extended Warranty Non-Purchase Reason (Ewelignotpurch)
+  section: Parts, Financials & Warranty Governance
+  data_type: Text
+  rules: Age Exceeded | Mileage Exceeded | Customer Declined | Lapsed Service History
+  description: Categorical code explaining why vehicle was ineligible or did not buy EW
+  extraction_note: Extracted from raw parameter 'Ewelignotpurch' (Warranty Eligibility Master)
+  raw_names:
+  - Ewelignotpurch
+  canonical: null
+  tier: null
+  maps_to: null

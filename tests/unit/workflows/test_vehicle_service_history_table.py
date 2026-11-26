@@ -375,3 +375,26 @@ async def test_read_table_reports_the_t2_event() -> None:
     assert ctx.audit_details["header_rows"] == {"csv": 0}
     assert ctx.audit_details["known_columns"]["csv"] == table.headers[0].known
     assert ctx.audit_details["skipped_sheets"] == [] and ctx.audit_details["repeated_headers"] == 0
+
+
+async def test_read_table_reports_the_t3_event() -> None:
+    audi_csv = "\n".join(",".join(f'"{c}"' for c in row) for row in [AUDI_HEADER, *AUDI_ROWS]).encode()
+    other_csv = b"RO No,Service Date,KM,Amount\nR1,01/01/2024,5000,900\n"
+    files = _Files({"fil_audi": ("Audi.csv", audi_csv), "fil_other": ("other.csv", other_csv)})
+    ctx = ToolExecContext(tenant_id="t1", user_id="u1", tool_call_id="tcl_1", files=files)
+
+    audi = await read_table(ReadTableArgs(file_id="fil_audi", kind="csv"), ctx)
+    assert [(f.sheet, f.profile, f.brand, f.score) for f in audi.formats] == [
+        ("csv", "audi_dms_v1", "Audi", 1.0)
+    ]
+    assert ctx.audit_details["format_profiles"] == {"csv": "audi_dms_v1"}
+    assert ctx.audit_details["format_scores"] == {"csv": 1.0}
+    assert "format not recognised" not in " ".join(audi.notes)
+
+    other = await read_table(ReadTableArgs(file_id="fil_other", kind="csv"), ctx)
+    assert other.tabular and other.formats[0].profile is None
+    assert ctx.audit_details["format_profiles"] == {"csv": None}
+    closest, runner_up = (c.model_dump() for c in other.formats[0].candidates[:2])
+    assert ctx.audit_details["format_runner_up"] == {"csv": runner_up}
+    assert ctx.audit_details["format_scores"]["csv"] == closest["score"] < 0.8
+    assert any(f"export format not recognised (closest: {closest['brand']}" in n for n in other.notes)

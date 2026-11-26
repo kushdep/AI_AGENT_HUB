@@ -1,0 +1,526 @@
+# Format profile for Volvo: built by scripts/build_format_profile.py from the
+# "Volvo" sheet of the service-history data dictionary. Rebuild instead of
+# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+id: volvo_pdf_v1
+brand: Volvo
+title: VOLVO OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
+source: Raw PDF Extraction
+source_kind: pdf
+standard: Multi-Section OEM Service History Data Dictionary
+status: Production Ready
+parameter_count: 42
+sections:
+- name: Vehicle & Ownership
+  parameters: 11
+- name: Service Records
+  parameters: 12
+- name: Work & Technical
+  parameters: 11
+- name: Vehicle Metrics
+  parameters: 8
+summary: 42 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM PDF Data Elements
+  Standardized & Validated | Volvo Cars Aftersales Service & Repair Architecture | ETL & Report Extraction Ready
+signature_checked: false
+signature:
+- VIN
+- Reg. No.
+- Vehicle Model & Variant
+- Color
+- Engine number
+- Customer name
+- Customer Address
+- Sold dealer Code
+- Sold dealer name
+- Invoice Date & warranty Expiry Date
+- Service Events (counts)
+- Repair order Number
+- Repair order Date
+- Service Dealer Name
+- Service Dealer Location
+- Service supervisor name
+- Odometer Reading
+- Billing Invoice no.
+- Invoice Date
+- Amount
+- Bill type
+- Billing Remarks/ Diclaimer
+- Details of Malfunction/ Customer complaint / Customer Concern
+- Parts number
+- Part description
+- Part quantity
+- Part amount
+- Labour description
+- Repair type
+- Issue Type
+- Labour Amount
+- Warranty claim info
+- Repair category
+- Total Part amount
+- Total labour amount
+- Other amount
+- Kms run per day
+- Avg Cost per mileage/kms
+- Customer satisfaction Score
+- Repeat Repairs
+fields:
+- name: VIN (Vehicle Identification Number)
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Exact 17 characters, ISO 3779 standard (No letters I, O, Q)
+  description: Unique global chassis identifier assigned by Volvo OEM
+  extraction_note: 'Extracted from header block: ''VIN'''
+  raw_names:
+  - VIN
+  canonical: vin
+  tier: 1
+  maps_to: vehicle.vin
+- name: Registration Number
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Standard regional vehicle license registration format
+  description: Official registration number issued by transit authority
+  extraction_note: 'Extracted from header block: ''Reg. No.'''
+  raw_names:
+  - Reg. No.
+  canonical: registration_number
+  tier: 1
+  maps_to: vehicle.registration_number
+- name: Vehicle Model & Variant
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Standard Volvo model nomenclature (e.g., XC90 B6, XC60 T8, S90, XC40)
+  description: Commercial model line, trim level, and powertrain variant
+  extraction_note: 'Extracted from header block: ''Vehicle Model & Variant'''
+  raw_names:
+  - Vehicle Model & Variant
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Exterior Color
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: OEM paint code or official color name (e.g., Onyx Black, Crystal White)
+  description: Factory exterior paint color description and code
+  extraction_note: 'Extracted from header block: ''Color'''
+  raw_names:
+  - Color
+  canonical: null
+  tier: null
+  maps_to: vehicle.color
+- name: Engine Number
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: 10-12 alphanumeric characters matching OEM engine block stamping
+  description: Unique manufacturing serial number of installed engine assembly
+  extraction_note: 'Extracted from header block: ''Engine number'''
+  raw_names:
+  - Engine number
+  canonical: engine_number
+  tier: 2
+  maps_to: vehicle.engine_number
+- name: Customer Name
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Full legal individual name or registered corporate entity name
+  description: Primary registered vehicle owner recorded in dealer DMS
+  extraction_note: 'Extracted from owner block: ''Customer name'''
+  raw_names:
+  - Customer name
+  canonical: customer_name
+  tier: 2
+  maps_to: vehicle.customer_name
+- name: Customer Address
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: 'Multi-line address: street, city, state/province, postal code'
+  description: Current residence or business billing address of the vehicle owner
+  extraction_note: 'Extracted from owner block: ''Customer Address'''
+  raw_names:
+  - Customer Address
+  canonical: null
+  tier: null
+  maps_to: ignore.contact
+- name: Contact Information
+  section: Vehicle & Ownership Details
+  data_type: Text / Contact
+  rules: Valid phone numbers (Mobile, Office) and standard RFC email format
+  description: Owner communication channels for service notifications
+  extraction_note: 'Parsed from ''Contact Info: Mobile, Office, Email id'''
+  raw_names: []
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Sold Dealer Code
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Standard Volvo OEM authorized dealer code format (e.g., V-XXXXX)
+  description: Unique franchise dealer identifier of the originating selling retailer
+  extraction_note: 'Extracted from dealer block: ''Sold dealer Code'''
+  raw_names:
+  - Sold dealer Code
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Sold Dealer Name
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Authorized Volvo Cars franchise dealership legal trading name
+  description: Name of the dealership where vehicle was originally purchased
+  extraction_note: 'Extracted from dealer block: ''Sold dealer name'''
+  raw_names:
+  - Sold dealer name
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Invoice Date & Warranty Expiry Date
+  section: Vehicle & Ownership Details
+  data_type: Date / Range
+  rules: ISO Date format (YYYY-MM-DD); Warranty Expiry >= Invoice Date
+  description: Retail delivery invoice date and OEM factory warranty expiration date
+  extraction_note: 'Split from raw string: ''Invoice Date & warranty Expiry Date'''
+  raw_names:
+  - Invoice Date & warranty Expiry Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Service Events Count
+  section: Service Records
+  data_type: Integer
+  rules: Positive integer >= 1; sequential event counter
+  description: Cumulative number of service visits logged in vehicle lifecycle
+  extraction_note: 'Service header: ''Service Events (counts)'''
+  raw_names:
+  - Service Events (counts)
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Repair Order Number
+  section: Service Records
+  data_type: Alphanumeric
+  rules: Unique workshop job card / RO reference code (e.g., RO-XXXXX)
+  description: Internal workshop transaction number generated upon check-in
+  extraction_note: 'Service header: ''Repair order Number'''
+  raw_names:
+  - Repair order Number
+  canonical: repair_order_number
+  tier: 1
+  maps_to: visit.repair_order_number
+- name: Repair Order Date
+  section: Service Records
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be <= Invoice Date
+  description: Official date when the vehicle entered workshop for service
+  extraction_note: 'Service header: ''Repair order Date'''
+  raw_names:
+  - Repair order Date
+  canonical: service_date
+  tier: 1
+  maps_to: visit.service_date
+- name: Service Dealer Name
+  section: Service Records
+  data_type: Text
+  rules: Authorized Volvo Cars service center trading name
+  description: Dealership or authorized workshop executing the service/repairs
+  extraction_note: 'Workshop block: ''Service Dealer Name'''
+  raw_names:
+  - Service Dealer Name
+  canonical: dealer_name
+  tier: 1
+  maps_to: visit.dealer_name
+- name: Service Dealer Location
+  section: Service Records
+  data_type: Text
+  rules: City, region/state, or specific service center workshop branch
+  description: Geographical location of the servicing workshop facility
+  extraction_note: 'Workshop block: ''Service Dealer Location'''
+  raw_names:
+  - Service Dealer Location
+  canonical: dealer_city
+  tier: 2
+  maps_to: visit.dealer_city
+- name: Service Supervisor Name
+  section: Service Records
+  data_type: Text
+  rules: Certified Volvo Service Advisor / Workshop Supervisor full name
+  description: Workshop supervisor overseeing mechanical inspection and repairs
+  extraction_note: 'Workshop block: ''Service supervisor name'''
+  raw_names:
+  - Service supervisor name
+  canonical: service_advisor
+  tier: 3
+  maps_to: visit.service_advisor
+- name: Odometer Reading
+  section: Service Records
+  data_type: Numeric (km)
+  rules: Positive integer; strictly monotonic increasing across visits
+  description: Recorded vehicle mileage in kilometers at service reception
+  extraction_note: 'Reception log: ''Odometer Reading'''
+  raw_names:
+  - Odometer Reading
+  canonical: odometer_reading
+  tier: 1
+  maps_to: visit.odometer_reading
+- name: Billing Invoice Number
+  section: Service Records
+  data_type: Alphanumeric
+  rules: Unique fiscal tax invoice reference number (e.g., INV-XXXXX)
+  description: Official financial invoice number generated for the visit
+  extraction_note: 'Billing block: ''Billing Invoice no.'''
+  raw_names:
+  - Billing Invoice no.
+  canonical: invoice_number
+  tier: 1
+  maps_to: visit.invoice_number
+- name: Invoice Date
+  section: Service Records
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); matches RO completion date
+  description: Official issuance date of the service tax invoice
+  extraction_note: 'Billing block: ''Invoice Date'''
+  raw_names:
+  - Invoice Date
+  canonical: delivery_date
+  tier: 2
+  maps_to: visit.delivery_date
+- name: Total Service Amount
+  section: Service Records
+  data_type: Currency
+  rules: Numeric decimal >= 0.00; Part Amount + Labour Amount + Other Amount
+  description: Gross monetary amount billed for the entire service visit
+  extraction_note: 'Billing block: ''Amount'''
+  raw_names:
+  - Amount
+  canonical: total_invoice_amount
+  tier: 1
+  maps_to: visit.total_invoice_amount
+- name: Bill Type
+  section: Service Records
+  data_type: Dropdown / List
+  rules: Customer Paid | Dealer | Insurance | Warranty
+  description: Primary payment entity responsible for invoice settlement
+  extraction_note: 'Categorical: ''Bill type'' (Customer Paid, Dealer, Insurance, Warranty)'
+  raw_names:
+  - Bill type
+  canonical: null
+  tier: null
+  maps_to: hint.billing
+- name: Billing Remarks / Disclaimer
+  section: Service Records
+  data_type: Text
+  rules: Workshop remarks, technical disclosures, or warranty liability terms
+  description: Specific disclaimers, warranty conditions, or customer observations
+  extraction_note: 'Footer block: ''Billing Remarks/ Diclaimer'''
+  raw_names:
+  - Billing Remarks/ Diclaimer
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Complaint / Concern
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: Detailed descriptive text of symptom, noise, or customer complaint
+  description: Primary customer concern or malfunction reported at check-in
+  extraction_note: 'Job line: ''Details of Malfunction/ Customer complaint / Customer Concern'''
+  raw_names:
+  - Details of Malfunction/ Customer complaint / Customer Concern
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Part Number
+  section: Work Job & Technical Specifications
+  data_type: Alphanumeric
+  rules: Volvo OEM Genuine Part number (e.g., 31370089, 32249576)
+  description: Unique standard catalog part code for replaced component
+  extraction_note: 'Line item: ''Parts number'''
+  raw_names:
+  - Parts number
+  canonical: part_number
+  tier: 1
+  maps_to: line.part_number
+- name: Part Description
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: Volvo parts catalog technical description (e.g., Brake Pad Kit, Filter)
+  description: Official catalog nomenclature of the replacement part
+  extraction_note: 'Line item: ''Part description'''
+  raw_names:
+  - Part description
+  canonical: part_description
+  tier: 1
+  maps_to: line.part_description
+- name: Part Quantity
+  section: Work Job & Technical Specifications
+  data_type: Numeric / Decimal
+  rules: Value > 0.00 (units, kits, or fluid volume in liters)
+  description: Quantity of parts or fluid units utilized in the repair
+  extraction_note: 'Line item: ''Part quantity'''
+  raw_names:
+  - Part quantity
+  canonical: part_quantity
+  tier: 1
+  maps_to: line.part_quantity
+- name: Part Amount
+  section: Work Job & Technical Specifications
+  data_type: Currency
+  rules: Unit Price * Quantity; numeric decimal >= 0.00
+  description: Total billed charge for the individual line-item part
+  extraction_note: 'Line item: ''Part amount'''
+  raw_names:
+  - Part amount
+  canonical: total_parts_amount
+  tier: 1
+  maps_to: visit.total_parts_amount
+- name: Labour Description
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: Standard Volvo flat-rate operation description (e.g., Scheduled Maintenance)
+  description: Detailed scope of diagnostic, mechanical, or electrical labor executed
+  extraction_note: 'Line item: ''Labour description'''
+  raw_names:
+  - Labour description
+  canonical: operation_description
+  tier: 1
+  maps_to: line.operation_description
+- name: Repair Type
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: 'Classification: Minor, Major, Routine, Diagnostic, Campaign, Recall'
+  description: Nature and complexity level of the technical intervention
+  extraction_note: 'Line item: ''Repair type'''
+  raw_names:
+  - Repair type
+  canonical: null
+  tier: null
+  maps_to: hint.service_category
+- name: Issue Type
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: 'System category: Powertrain, Electrical, Chassis, Body, Brake, HVAC'
+  description: Automotive sub-system diagnosed with malfunction or wear
+  extraction_note: 'Line item: ''Issue Type'''
+  raw_names:
+  - Issue Type
+  canonical: null
+  tier: null
+  maps_to: hint.service_category
+- name: Labour Amount
+  section: Work Job & Technical Specifications
+  data_type: Currency
+  rules: Billed technician hours * standard hourly labor rate; >= 0.00
+  description: Total labor cost charged for the specific work operation
+  extraction_note: 'Line item: ''Labour Amount'''
+  raw_names:
+  - Labour Amount
+  canonical: total_labor_amount
+  tier: 1
+  maps_to: visit.total_labor_amount
+- name: Warranty Claim Info
+  section: Work Job & Technical Specifications
+  data_type: Alphanumeric
+  rules: OEM warranty claim number, authorization code, or pre-approval reference
+  description: Factory warranty processing identification and approval code
+  extraction_note: 'Line item: ''Warranty claim info'''
+  raw_names:
+  - Warranty claim info
+  canonical: null
+  tier: null
+  maps_to: hint.billing
+- name: Repair Category
+  section: Work Job & Technical Specifications
+  data_type: Dropdown / List
+  rules: Accident | Periodic Maintenance | Mechanical Repair | Pre Delivery Inspection | Warranty Repair
+  description: Standard Volvo workshop operation category classification
+  extraction_note: 'Categorical: ''Repair category'' (Accident, Periodic maintance, etc.)'
+  raw_names:
+  - Repair category
+  canonical: null
+  tier: null
+  maps_to: hint.service_category
+- name: Total Part Amount
+  section: Vehicle Metrics
+  data_type: Currency
+  rules: Sum of all part line amounts in service visit; >= 0.00
+  description: Total expenditure on Volvo genuine replacement parts
+  extraction_note: 'Metrics block: ''Total Part amount'''
+  raw_names:
+  - Total Part amount
+  canonical: total_parts_amount
+  tier: 1
+  maps_to: visit.total_parts_amount
+- name: Total Labour Amount
+  section: Vehicle Metrics
+  data_type: Currency
+  rules: Sum of all labor line amounts in service visit; >= 0.00
+  description: Total expenditure on technician workshop labor
+  extraction_note: 'Metrics block: ''Total labour amount'''
+  raw_names:
+  - Total labour amount
+  canonical: total_labor_amount
+  tier: 1
+  maps_to: visit.total_labor_amount
+- name: Other Amount
+  section: Vehicle Metrics
+  data_type: Currency
+  rules: Shop supplies, consumables, disposal fees, or sublet charges; >= 0.00
+  description: Miscellaneous and ancillary service expenses
+  extraction_note: 'Metrics block: ''Other amount'''
+  raw_names:
+  - Other amount
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Bill Type Summary
+  section: Vehicle Metrics
+  data_type: Dropdown / List
+  rules: Customer Paid | Dealer | Insurance | Warranty
+  description: Consolidated billing party breakdown for overall invoice
+  extraction_note: 'Metrics block: ''Bill Type'''
+  raw_names:
+  - Bill Type
+  canonical: null
+  tier: null
+  maps_to: hint.billing
+- name: Kilometers Run Per Day
+  section: Vehicle Metrics
+  data_type: Numeric / Decimal
+  rules: 'Calculated: (Current Odometer - Baseline Odometer) / Days Elapsed; >= 0'
+  description: Average daily vehicle utilization between service intervals
+  extraction_note: 'Derived KPI: ''Kms run per day'''
+  raw_names:
+  - Kms run per day
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Average Cost Per Mileage / Km
+  section: Vehicle Metrics
+  data_type: Currency / Decimal
+  rules: 'Calculated: Cumulative Service Cost / Cumulative Kilometers; >= 0.00'
+  description: Vehicle lifecycle operating cost efficiency metric per kilometer
+  extraction_note: 'Derived KPI: ''Avg Cost per mileage/kms'''
+  raw_names:
+  - Avg Cost per mileage/kms
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Satisfaction Score (CSAT)
+  section: Vehicle Metrics
+  data_type: Numeric / Score
+  rules: Score on 1-5 Star scale or 0-10 Net Promoter Score (NPS)
+  description: Post-service customer feedback rating evaluating dealer service quality
+  extraction_note: 'Metrics block: ''Customer satisfaction Score'''
+  raw_names:
+  - Customer satisfaction Score
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Repeat Repairs Indicator
+  section: Vehicle Metrics
+  data_type: Boolean / Status
+  rules: 'Boolean: Yes / No (or repeat repair event count >= 0)'
+  description: Quality tracking metric monitoring first-time-fix workshop efficacy
+  extraction_note: 'Metrics block: ''Repeat Repairs'''
+  raw_names:
+  - Repeat Repairs
+  canonical: null
+  tier: null
+  maps_to: null

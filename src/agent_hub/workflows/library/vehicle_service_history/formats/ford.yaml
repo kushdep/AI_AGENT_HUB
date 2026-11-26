@@ -1,0 +1,402 @@
+# Format profile for Ford: built by scripts/build_format_profile.py from the
+# "Ford" sheet of the service-history data dictionary. Rebuild instead of
+# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+id: ford_dms_v1
+brand: Ford
+title: FORD OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
+source: Raw Excel / DMS Extraction
+source_kind: spreadsheet
+standard: Multi-Section OEM Service History Data Dictionary
+status: Production Ready
+parameter_count: 32
+sections:
+- name: Dealership & Customer
+  parameters: 5
+- name: Service & Repair
+  parameters: 9
+- name: Parts Specifications
+  parameters: 10
+- name: Labour & Billing
+  parameters: 8
+summary: ''
+signature_checked: false
+signature:
+- Branch
+- Customer
+- Service Advisor
+- Technician
+- View Details
+- Repair Order
+- Repair Order Date
+- Repair Category
+- Odometer Reading
+- Complaint Name
+- Customer Complaint Name
+- Fault Name
+- Start DateTime
+- Invoice Amount
+- Part Number
+- Part Name
+- UOM (Unit of Measure)
+- Contract Type
+- Qty
+- Rate
+- Qty Issued
+- Qty Returned
+- Qty Cancelled
+- Labour Name
+- Labour
+- Amount
+fields:
+- name: Branch
+  section: Dealership & Customer
+  data_type: Text
+  rules: Authorized Ford dealership branch name / location code
+  description: Operating dealership location or authorized Ford service center outlet
+  extraction_note: Extracted from raw parameter 'Branch' (Dealer DMS Header)
+  raw_names:
+  - Branch
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer
+  section: Dealership & Customer
+  data_type: Text
+  rules: Valid customer legal name or fleet account string
+  description: Registered primary vehicle owner or enterprise client name
+  extraction_note: Extracted from raw parameter 'Customer' (Customer Record)
+  raw_names:
+  - Customer
+  canonical: customer_name
+  tier: 2
+  maps_to: vehicle.customer_name
+- name: Service Advisor
+  section: Dealership & Customer
+  data_type: Text
+  rules: Valid service personnel name / advisor ID
+  description: Authorized Ford service advisor managing customer intake and estimation
+  extraction_note: Extracted from raw parameter 'Service Advisor' (RO Operations)
+  raw_names:
+  - Service Advisor
+  canonical: service_advisor
+  tier: 3
+  maps_to: visit.service_advisor
+- name: Technician
+  section: Dealership & Customer
+  data_type: Text
+  rules: Valid technician name or mechanic employee ID
+  description: Lead workshop technician assigned to execute diagnostic and repair order
+  extraction_note: Extracted from raw parameter 'Technician' (Workshop Allocation)
+  raw_names:
+  - Technician
+  canonical: null
+  tier: null
+  maps_to: null
+- name: View Details
+  section: Dealership & Customer
+  data_type: Hyperlink / Action
+  rules: Valid URL link or interactive system button reference
+  description: Interactive drill-down navigation link to detailed line-item DMS records
+  extraction_note: Extracted from raw parameter 'View Details' (System Navigation)
+  raw_names:
+  - View Details
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Repair Order
+  section: Service & Repair
+  data_type: Alphanumeric
+  rules: Unique dealer RO docket code (e.g., RO-FRD-XXXXX)
+  description: Primary workshop repair order identifier generated upon reception
+  extraction_note: Extracted from raw parameter 'Repair Order' (RO Header Master)
+  raw_names:
+  - Repair Order
+  canonical: repair_order_number
+  tier: 1
+  maps_to: visit.repair_order_number
+- name: Repair Order Date
+  section: Service & Repair
+  data_type: Date
+  rules: DD/MM/YYYY or ISO Date format; historical date <= Today
+  description: Official intake registration date when repair order docket was opened
+  extraction_note: Extracted from raw parameter 'Repair Order Date' (RO Master)
+  raw_names:
+  - Repair Order Date
+  canonical: service_date
+  tier: 1
+  maps_to: visit.service_date
+- name: Repair Category
+  section: Service & Repair
+  data_type: Dropdown / List
+  rules: Periodic Maintenance | Running Repair | Warranty | Body Shop | Recall
+  description: Classification of service scope and billing authorization channel
+  extraction_note: Extracted from raw parameter 'Repair Category' (RO Classification)
+  raw_names:
+  - Repair Category
+  canonical: null
+  tier: null
+  maps_to: hint.service_category
+- name: Odometer Reading
+  section: Service & Repair
+  data_type: Numeric / KM
+  rules: Positive integer >= 0; cumulative distance in kilometers
+  description: Recorded odometer mileage reading logged upon vehicle workshop intake
+  extraction_note: Extracted from raw parameter 'Odometer Reading' (Check-in Telematics)
+  raw_names:
+  - Odometer Reading
+  canonical: odometer_reading
+  tier: 1
+  maps_to: visit.odometer_reading
+- name: Complaint Name
+  section: Service & Repair
+  data_type: Text
+  rules: Standard OEM diagnostic concern code or complaint taxonomy
+  description: Standardized service intake complaint code or DMS fault symptom
+  extraction_note: Extracted from raw parameter 'Complaint Name' (DMS Symptom Master)
+  raw_names:
+  - Complaint Name
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Complaint Name
+  section: Service & Repair
+  data_type: Text
+  rules: Free-text customer reported concern or symptom description
+  description: Verbatim statement of vehicle symptoms or defects reported by customer
+  extraction_note: Extracted from raw parameter 'Customer Complaint Name' (Customer Voice)
+  raw_names:
+  - Customer Complaint Name
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Fault Name
+  section: Service & Repair
+  data_type: Text
+  rules: Standard technician diagnostic observation or root cause fault name
+  description: Technical defect or component failure confirmed following workshop inspection
+  extraction_note: Extracted from raw parameter 'Fault Name' (Diagnostic Findings)
+  raw_names:
+  - Fault Name
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Start DateTime
+  section: Service & Repair
+  data_type: Date / Timestamp
+  rules: ISO Timestamp (YYYY-MM-DD hh:mm:ss); must be >= RO Creation Date
+  description: Recorded workshop bay intake timestamp when actual repair work started
+  extraction_note: Extracted from raw parameter 'Start DateTime' (Bay Timestamp)
+  raw_names:
+  - Start DateTime
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Invoice Amount
+  section: Service & Repair
+  data_type: Currency / INR
+  rules: Numeric decimal >= 0.00; gross invoice amount including applicable taxes
+  description: Total monetary amount billed on completed service repair order invoice
+  extraction_note: Extracted from raw parameter 'Invoice Amount' (Billing Master)
+  raw_names:
+  - Invoice Amount
+  canonical: total_invoice_amount
+  tier: 1
+  maps_to: visit.total_invoice_amount
+- name: Part Number
+  section: Parts Specifications
+  data_type: Alphanumeric
+  rules: 'Standard Ford OEM engineering part number (e.g., Finis code / Part #)'
+  description: Unique manufacturer part catalogue identification code for replacement item
+  extraction_note: Extracted from raw parameter 'Part Number' (Parts Catalog Master)
+  raw_names:
+  - Part Number
+  canonical: part_number
+  tier: 1
+  maps_to: line.part_number
+- name: Part Name
+  section: Parts Specifications
+  data_type: Text
+  rules: OEM standardized component nomenclature (e.g., Oil Filter, Brake Pad)
+  description: Descriptive commercial item name of replacement spare part
+  extraction_note: Extracted from raw parameter 'Part Name' (Parts Details Table)
+  raw_names:
+  - Part Name
+  canonical: part_description
+  tier: 1
+  maps_to: line.part_description
+- name: UOM (Unit of Measure)
+  section: Parts Specifications
+  data_type: Text / Code
+  rules: NOS | LTR | SET | MTR | KG | PC (Standard inventory units)
+  description: Standard packaging unit of measure applied for inventory dispatch
+  extraction_note: Extracted from raw parameter 'UOM (Unit of Measure)' (Inventory Master)
+  raw_names:
+  - UOM (Unit of Measure)
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Contract Type
+  section: Parts Specifications
+  data_type: Dropdown / List
+  rules: Retail | Customer Paid | Extended Warranty | OEM Warranty | AMC
+  description: Commercial billing contract or warranty program underwriting part expense
+  extraction_note: Extracted from raw parameter 'Contract Type' (Billing Allocation)
+  raw_names:
+  - Contract Type
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Technician (Parts)
+  section: Parts Specifications
+  data_type: Text
+  rules: Valid technician name or mechanic employee ID
+  description: Certified technician responsible for fitting/installing specified spare part
+  extraction_note: Extracted from raw parameter 'Technician' (Parts Details Table)
+  raw_names:
+  - Technician
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Qty
+  section: Parts Specifications
+  data_type: Numeric / Decimal
+  rules: Positive numeric value > 0; billed part quantity
+  description: Total billable units of spare part consumed in service job
+  extraction_note: Extracted from raw parameter 'Qty' (Parts Details Table)
+  raw_names:
+  - Qty
+  canonical: part_quantity
+  tier: 1
+  maps_to: line.part_quantity
+- name: Rate
+  section: Parts Specifications
+  data_type: Currency / INR
+  rules: Numeric decimal >= 0.00; base unit price excluding taxes
+  description: Standard dealership retail selling price per unit of measurement
+  extraction_note: Extracted from raw parameter 'Rate' (Parts Pricing Master)
+  raw_names:
+  - Rate
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Qty Issued
+  section: Parts Specifications
+  data_type: Numeric / Decimal
+  rules: Positive numeric value >= 0; store requisition quantity
+  description: Actual physical quantity of parts issued from dealership parts warehouse
+  extraction_note: Extracted from raw parameter 'Qty Issued' (Warehouse Requisition)
+  raw_names:
+  - Qty Issued
+  canonical: part_quantity
+  tier: 1
+  maps_to: line.part_quantity
+- name: Qty Returned
+  section: Parts Specifications
+  data_type: Numeric / Decimal
+  rules: Numeric value >= 0; unused part returned to inventory
+  description: Quantity of unused or superseded parts returned back to warehouse inventory
+  extraction_note: Extracted from raw parameter 'Qty Returned' (Parts Return Voucher)
+  raw_names:
+  - Qty Returned
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Qty Cancelled
+  section: Parts Specifications
+  data_type: Numeric / Decimal
+  rules: Numeric value >= 0; requisitioned part cancelled before fitment
+  description: Quantity of ordered or requisitioned parts cancelled prior to installation
+  extraction_note: Extracted from raw parameter 'Qty Cancelled' (Parts Cancellation Voucher)
+  raw_names:
+  - Qty Cancelled
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Labour Name
+  section: Labour & Billing
+  data_type: Text
+  rules: Standard OEM labour operation description (e.g., Oil Service, Brake Pad R&R)
+  description: Standard descriptive name of service operation or repair labour performed
+  extraction_note: Extracted from raw parameter 'Labour Name' (Labour Operations Table)
+  raw_names:
+  - Labour Name
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Labour
+  section: Labour & Billing
+  data_type: Alphanumeric
+  rules: Ford standard flat rate code / operation code (e.g., LBR-XXXX)
+  description: Standard OEM operation identifier mapping to flat rate labour schedule
+  extraction_note: Extracted from raw parameter 'Labour' (Labour Operations Table)
+  raw_names:
+  - Labour
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Repair Order Date (Labour)
+  section: Labour & Billing
+  data_type: Date
+  rules: DD/MM/YYYY or ISO Date format; must match parent RO Date
+  description: Date associated with specific labour operation booking in workshop
+  extraction_note: Extracted from raw parameter 'Repair Order Date' (Labour Table)
+  raw_names:
+  - Repair Order Date
+  canonical: service_date
+  tier: 1
+  maps_to: visit.service_date
+- name: Repair Order (Labour)
+  section: Labour & Billing
+  data_type: Alphanumeric
+  rules: Parent repair order docket code linking labour line item
+  description: Repair order reference number linking labour record to master dossier
+  extraction_note: Extracted from raw parameter 'Repair Order' (Labour Table)
+  raw_names:
+  - Repair Order
+  canonical: repair_order_number
+  tier: 1
+  maps_to: visit.repair_order_number
+- name: Repair Category (Labour)
+  section: Labour & Billing
+  data_type: Dropdown / List
+  rules: Periodic Maintenance | Mechanical Repair | Electrical | Body Shop
+  description: Job classification defining labour rate bracket and technician skill grade
+  extraction_note: Extracted from raw parameter 'Repair Category' (Labour Table)
+  raw_names:
+  - Repair Category
+  canonical: null
+  tier: null
+  maps_to: hint.service_category
+- name: Technician (Labour)
+  section: Labour & Billing
+  data_type: Text
+  rules: Certified labour technician name or workshop bay operator ID
+  description: Mechanic or technician allocated to perform labour operation
+  extraction_note: Extracted from raw parameter 'Technician' (Labour Table)
+  raw_names:
+  - Technician
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Rate (Labour)
+  section: Labour & Billing
+  data_type: Currency / INR
+  rules: Numeric decimal >= 0.00; hourly labour rate or flat job fee
+  description: Hourly billing rate or flat schedule rate applied to labour operation
+  extraction_note: Extracted from raw parameter 'Rate' (Labour Table)
+  raw_names:
+  - Rate
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Amount
+  section: Labour & Billing
+  data_type: Currency / INR
+  rules: Numeric decimal >= 0.00; total line item cost (Qty * Rate)
+  description: Net billing amount computed for specified spare part or labour line item
+  extraction_note: Extracted from raw parameter 'Amount' (Parts & Labour Line Items)
+  raw_names:
+  - Amount
+  canonical: total_invoice_amount
+  tier: 1
+  maps_to: visit.total_invoice_amount

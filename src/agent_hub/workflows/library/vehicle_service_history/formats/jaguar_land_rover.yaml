@@ -1,0 +1,422 @@
+# Format profile for Jaguar Land Rover: built by scripts/build_format_profile.py from the
+# "Jaguar & landrover" sheet of the service-history data dictionary. Rebuild instead of
+# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+id: jaguar_land_rover_doc_v1
+brand: Jaguar Land Rover
+title: JAGUAR LAND ROVER (JLR) OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
+source: Raw Document / DMS Extraction
+source_kind: document
+standard: Multi-Section OEM Service History Data Dictionary
+status: Production Ready
+parameter_count: 33
+sections:
+- name: Vehicle & Product Lineage
+  parameters: 9
+- name: Commercial & Distribution
+  parameters: 6
+- name: Warranty & Vehicle Status
+  parameters: 7
+- name: Service & Workshop Operations
+  parameters: 11
+summary: 33 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM Doc/DMS Data
+  Elements Standardized & Validated | Jaguar Land Rover Aftersales Service & Repair Architecture | ETL & Report
+  Extraction Ready
+signature_checked: false
+signature:
+- Chassis#
+- Engine No.
+- Registration No.
+- LOB
+- Parent Product Line
+- Product Line
+- Vehicle Manufacturer
+- Manufacturing date
+- Seating Capacity
+- Date of Allotment
+- JLR Invoice Date
+- JLR Invoice No.
+- Dlr Vehicle Receipt Date
+- Selling Dealer
+- Dlr Invoice Date
+- Vehicle Status
+- Physical Status
+- Survey Customer
+- Remarks
+- Retention Status
+- Warranty Exp. Date
+- Warranty Exp. Kms
+- Last Service Dlr
+- Last Service Date
+- Last Service Kms
+- Last Service Division
+- Next Service Date
+- Odometer Reading
+- Serviced Date
+- Job Card Open Date
+- Serviced At Dealer
+- Service Type
+- Chassis No
+fields:
+- name: Chassis / VIN Number
+  section: Vehicle & Product Lineage
+  data_type: Alphanumeric
+  rules: Exact 17 characters, ISO 3779 standard VIN (No letters I, O, Q)
+  description: Unique vehicle identification number and primary chassis identifier assigned by Jaguar Land Rover
+  extraction_note: Extracted from raw parameter 'Chassis#' (Item 1)
+  raw_names:
+  - Chassis#
+  canonical: vin
+  tier: 1
+  maps_to: vehicle.vin
+- name: Engine Serial Number
+  section: Vehicle & Product Lineage
+  data_type: Alphanumeric
+  rules: Standard OEM engine serial alphanumeric format (e.g., Ingenium AJ200 / AJ133 series)
+  description: Unique manufacturer identifier stamped on powertrain engine cylinder block
+  extraction_note: Extracted from raw parameter 'Engine No.' (Item 2)
+  raw_names:
+  - Engine No.
+  canonical: engine_number
+  tier: 2
+  maps_to: vehicle.engine_number
+- name: Vehicle Registration Number
+  section: Vehicle & Product Lineage
+  data_type: Alphanumeric
+  rules: Standard regional motor vehicle license plate format (e.g., DL-XX-XX-XXXX)
+  description: Official government vehicle license plate registration identifier assigned by transport authority
+  extraction_note: Extracted from raw parameter 'Registration No.' (Item 3)
+  raw_names:
+  - Registration No.
+  canonical: registration_number
+  tier: 1
+  maps_to: vehicle.registration_number
+- name: Line of Business (LOB)
+  section: Vehicle & Product Lineage
+  data_type: Text / Code
+  rules: Standard OEM business unit (e.g., Passenger Cars, Corporate Fleet, Special Vehicle Operations)
+  description: Internal business classification and vehicle commercial operating channel
+  extraction_note: Extracted from raw parameter 'LOB' (Item 4)
+  raw_names:
+  - LOB
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Parent Product Line
+  section: Vehicle & Product Lineage
+  data_type: Text
+  rules: Standard brand marque hierarchy (e.g., Jaguar, Land Rover, Range Rover)
+  description: Top-level parent brand and overarching model family classification
+  extraction_note: Extracted from raw parameter 'Parent Product Line' (Item 5)
+  raw_names:
+  - Parent Product Line
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Product Line / Vehicle Model
+  section: Vehicle & Product Lineage
+  data_type: Text
+  rules: Standard JLR model line (e.g., Defender, Discovery, Range Rover Sport, F-Pace, Evoque)
+  description: Specific commercial vehicle model line, platform architecture, and body style
+  extraction_note: Extracted from raw parameter 'Product Line' (Item 6)
+  raw_names:
+  - Product Line
+  canonical: model
+  tier: 1
+  maps_to: vehicle.model
+- name: Vehicle Manufacturer
+  section: Vehicle & Product Lineage
+  data_type: Text
+  rules: 'Exact string: Jaguar Land Rover Limited / JLR India'
+  description: Legal corporate manufacturing entity responsible for vehicle assembly
+  extraction_note: Extracted from raw parameter 'Vehicle Manufacturer' (Item 7)
+  raw_names:
+  - Vehicle Manufacturer
+  canonical: make
+  tier: 1
+  maps_to: vehicle.make
+- name: Manufacturing Date
+  section: Vehicle & Product Lineage
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be historical date <= Today
+  description: Official factory build completion date stamped during vehicle production
+  extraction_note: Extracted from raw parameter 'Manufacturing date' (Item 8)
+  raw_names:
+  - Manufacturing date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Seating Capacity
+  section: Vehicle & Product Lineage
+  data_type: Integer
+  rules: 'Positive integer: 2, 4, 5, 7, or 8 seats'
+  description: Total certified passenger seating capacity approved under homologation
+  extraction_note: Extracted from raw parameter 'Seating Capacity' (Item 9)
+  raw_names:
+  - Seating Capacity
+  canonical: null
+  tier: null
+  maps_to: vehicle.seating_capacity
+- name: Vehicle Allotment Date
+  section: Commercial & Distribution
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be >= Manufacturing Date
+  description: Date when the vehicle was allocated from OEM factory inventory to franchise dealership
+  extraction_note: Extracted from raw parameter 'Date of Allotment' (Item 10)
+  raw_names:
+  - Date of Allotment
+  canonical: null
+  tier: null
+  maps_to: null
+- name: JLR Wholesale Invoice Date
+  section: Commercial & Distribution
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); wholesale billing timestamp
+  description: Date of official factory wholesale invoice issued by JLR corporate to dealer
+  extraction_note: Extracted from raw parameter 'JLR Invoice Date' (Item 11)
+  raw_names:
+  - JLR Invoice Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: JLR Wholesale Invoice Number
+  section: Commercial & Distribution
+  data_type: Alphanumeric
+  rules: Unique JLR corporate SAP/ERP invoice reference alphanumeric format
+  description: Official manufacturer wholesale billing transaction reference number
+  extraction_note: Extracted from raw parameter 'JLR Invoice No.' (Item 12)
+  raw_names:
+  - JLR Invoice No.
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Dealer Vehicle Receipt Date
+  section: Commercial & Distribution
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); receipt check-in date >= Wholesale Invoice Date
+  description: Date when vehicle physically arrived and was checked into dealership stockyard
+  extraction_note: Extracted from raw parameter 'Dlr Vehicle Receipt Date' (Item 13)
+  raw_names:
+  - Dlr Vehicle Receipt Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Selling Dealership Name
+  section: Commercial & Distribution
+  data_type: Text
+  rules: Authorized JLR franchised dealer name and operating location
+  description: Franchised dealership entity executing the initial retail sale and delivery
+  extraction_note: Extracted from raw parameter 'Selling Dealer' (Item 14)
+  raw_names:
+  - Selling Dealer
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Dealer Retail Invoice Date
+  section: Commercial & Distribution
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); end-customer retail sale date
+  description: Date of retail sales invoice issued by dealership to customer, marking warranty start
+  extraction_note: Extracted from raw parameter 'Dlr Invoice Date' (Item 15)
+  raw_names:
+  - Dlr Invoice Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Vehicle Commercial Status
+  section: Warranty & Vehicle Status
+  data_type: Dropdown / List
+  rules: In Stock | In Transit | Allocated | Invoiced | Delivered | Scrapped
+  description: Current commercial lifecycle and ownership status in DMS sales pipeline
+  extraction_note: Extracted from raw parameter 'Vehicle Status' (Item 16)
+  raw_names:
+  - Vehicle Status
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Vehicle Physical Status
+  section: Warranty & Vehicle Status
+  data_type: Dropdown / List
+  rules: Transit | Stockyard | Showroom | Workshop | In Customer Possession
+  description: Real-time physical location and logistics status of vehicle unit
+  extraction_note: Extracted from raw parameter 'Physical Status' (Item 17)
+  raw_names:
+  - Physical Status
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Survey / CSI Status
+  section: Warranty & Vehicle Status
+  data_type: Dropdown / List
+  rules: Survey Completed | Pending | Satisfied | Detractor | Not Contacted
+  description: Customer Satisfaction Index (CSI) post-service feedback capture status
+  extraction_note: Extracted from raw parameter 'Survey Customer' (Item 18)
+  raw_names:
+  - Survey Customer
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer / Vehicle Remarks
+  section: Warranty & Vehicle Status
+  data_type: Text
+  rules: Freeform descriptive text; advisor observations and customer feedback
+  description: General CRM notes, special vehicle requests, or service advisor commentary
+  extraction_note: Extracted from raw parameter 'Remarks' (Item 19)
+  raw_names:
+  - Remarks
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Retention Status
+  section: Warranty & Vehicle Status
+  data_type: Dropdown / List
+  rules: Active | High Risk | Churned | Loyal | Re-engaged
+  description: Service retention classification based on regular maintenance visit frequency
+  extraction_note: Extracted from raw parameter 'Retention Status' (Item 20)
+  raw_names:
+  - Retention Status
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Warranty Expiration Date
+  section: Warranty & Vehicle Status
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); OEM factory or extended warranty end date
+  description: Official expiration date of manufacturer mechanical warranty coverage
+  extraction_note: Extracted from raw parameter 'Warranty Exp. Date' (Item 21)
+  raw_names:
+  - Warranty Exp. Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Warranty Expiration Mileage (Kms)
+  section: Warranty & Vehicle Status
+  data_type: Integer / Numeric
+  rules: Positive integer (e.g., 100,000 km, 150,000 km); mileage threshold
+  description: Maximum cumulative odometer distance covered under active warranty terms
+  extraction_note: Extracted from raw parameter 'Warranty Exp. Kms' (Item 22)
+  raw_names:
+  - Warranty Exp. Kms
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Last Servicing Dealer
+  section: Service & Workshop Operations
+  data_type: Text
+  rules: Authorized JLR workshop / retailer facility name
+  description: Franchised retailer workshop that completed the most recent recorded service visit
+  extraction_note: Extracted from raw parameter 'Last Service Dlr' (Item 23)
+  raw_names:
+  - Last Service Dlr
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Last Service Date
+  section: Service & Workshop Operations
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); historical date <= Today
+  description: Date of most recently completed scheduled or unscheduled workshop service event
+  extraction_note: Extracted from raw parameter 'Last Service Date' (Item 24)
+  raw_names:
+  - Last Service Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Last Service Mileage (Kms)
+  section: Service & Workshop Operations
+  data_type: Integer / Numeric
+  rules: Positive integer; odometer reading recorded at last service visit
+  description: Cumulative vehicle mileage logged during the last confirmed maintenance visit
+  extraction_note: Extracted from raw parameter 'Last Service Kms' (Item 25)
+  raw_names:
+  - Last Service Kms
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Last Service Operating Division
+  section: Service & Workshop Operations
+  data_type: Text / Code
+  rules: Mechanical | Body & Paint | Quick Service | Pre-Delivery Inspection (PDI)
+  description: Internal dealer operating department or workshop division performing the service
+  extraction_note: Extracted from raw parameter 'Last Service Division' (Item 26)
+  raw_names:
+  - Last Service Division
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Next Scheduled Service Date
+  section: Service & Workshop Operations
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); typically Last Service Date + 12 Months
+  description: Projected due date for the upcoming scheduled routine maintenance interval
+  extraction_note: Extracted from raw parameter 'Next Service Date' (Item 27)
+  raw_names:
+  - Next Service Date
+  canonical: next_service_due_date
+  tier: 1
+  maps_to: visit.next_service_due_date
+- name: Odometer Reading
+  section: Service & Workshop Operations
+  data_type: Integer / Numeric
+  rules: Positive integer; strictly monotonic non-decreasing across service timeline
+  description: Exact odometer reading recorded at the current service check-in or inspection
+  extraction_note: Extracted from raw parameter 'Odometer Reading' (Item 28)
+  raw_names:
+  - Odometer Reading
+  canonical: odometer_reading
+  tier: 1
+  maps_to: visit.odometer_reading
+- name: Service Completion Date
+  section: Service & Workshop Operations
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be >= Job Card Open Date
+  description: Official date when repair order / job card work was certified and vehicle released
+  extraction_note: Extracted from raw parameter 'Serviced Date' (Item 29)
+  raw_names:
+  - Serviced Date
+  canonical: delivery_date
+  tier: 2
+  maps_to: visit.delivery_date
+- name: Job Card Open Date
+  section: Service & Workshop Operations
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); workshop intake check-in timestamp
+  description: Date when repair order / job card was officially initiated in workshop DMS
+  extraction_note: Extracted from raw parameter 'Job Card Open Date' (Item 31)
+  raw_names:
+  - Job Card Open Date
+  canonical: service_date
+  tier: 1
+  maps_to: visit.service_date
+- name: Serviced At Dealer Facility
+  section: Service & Workshop Operations
+  data_type: Text
+  rules: Authorized JLR dealership facility name and dealer outlet code
+  description: Specific dealership branch where the repair order and service work were executed
+  extraction_note: Extracted from raw parameter 'Serviced At Dealer' (Item 32)
+  raw_names:
+  - Serviced At Dealer
+  canonical: dealer_name
+  tier: 1
+  maps_to: visit.dealer_name
+- name: Service Visit Type
+  section: Service & Workshop Operations
+  data_type: Dropdown / List
+  rules: Scheduled Service | Running Repair | Warranty | Recall / Campaign | Body Repair
+  description: Operational classification of workshop repair order scope and service category
+  extraction_note: Extracted from raw parameter 'Service Type' (Item 33)
+  raw_names:
+  - Service Type
+  canonical: service_type
+  tier: 1
+  maps_to: hint.service_category
+- name: Visit Chassis Verification Number
+  section: Service & Workshop Operations
+  data_type: Alphanumeric
+  rules: Exact 17 characters, ISO 3779 standard VIN; cross-validated against master VIN
+  description: Secondary chassis / VIN logged on individual visit repair order to prevent mismatches
+  extraction_note: Extracted from raw parameter 'Chassis No' (Item 30)
+  raw_names:
+  - Chassis No
+  canonical: vin
+  tier: 1
+  maps_to: vehicle.vin

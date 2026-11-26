@@ -1,0 +1,818 @@
+# Format profile for Honda: built by scripts/build_format_profile.py from the
+# "Honda" sheet of the service-history data dictionary. Rebuild instead of
+# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+id: honda_doc_v1
+brand: Honda
+title: HONDA OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
+source: Raw Word Doc / DMS Extraction
+source_kind: word
+standard: Multi-Section OEM Service History Data Dictionary
+status: Production Ready
+parameter_count: 66
+sections:
+- name: Vehicle & Customer
+  parameters: 20
+- name: Service & R/O Records
+  parameters: 16
+- name: Warranty & Contracts
+  parameters: 16
+- name: Connect & Lease
+  parameters: 14
+summary: 66 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM Word/DMS Data
+  Elements Standardized & Validated | Honda Cars India Aftersales Service & Repair Architecture | ETL & Report Extraction
+  Ready
+signature_checked: false
+signature:
+- 'VIN #'
+- 'Engine #'
+- Vehicle Registration No
+- Vehicle Production Date
+- MTOC Code
+- MTOC Description
+- Model
+- Type
+- Colour
+- Service Model Code
+- UIO Status
+- Owned By
+- Contact
+- Account
+- Account Site
+- CAM
+- Organization
+- Alternate Contact Name
+- Alternate Address
+- Alternate Contact Number
+- Last Odometer Reading
+- Selling Dealer
+- Last PM Servicing Dealer
+- Penultimate Servicing Dealer
+- Last PM Service Date
+- Next Service Due Date
+- Next Service Due KMs
+- Last Servicing Dealer
+- Last Service Date
+- AT Last Sold By Dealer
+- 'Repair Order #'
+- RO Type
+- RO Sub Type
+- Bypass Flag
+- Open Date/Time
+- Status
+- HCMP
+- HCMP Registration Date
+- Active Warranty Type
+- Active Warranty Start Date
+- Active Warranty End Date
+- Active Warranty Start KM (ATW)
+- Active Warranty End KM
+- RSA Start Date
+- RSA End Date
+- RSA Service Provider
+- Standard Warranty Start Date
+- Standard Warranty End Date
+- Standard Warranty End Kilometer
+- Active SP Policy Type
+- Active SP Start Date
+- Active SP End Date
+- Honda Connect Activate Flag
+- Honda Connect Logged In Flag
+- Honda Connect Mobile Number
+- Bypass
+- Honda Connect Subscription Policy Type
+- Honda Connect Subscription Start Date
+- Honda Connect Subscription End Date
+- Exclude Lease Info ?
+- Lease Type
+- Lease Company Legal Name
+- Lease Company
+- Lease Company GSTIN
+- Lease End Date
+- Lease Company Address
+fields:
+- name: Vehicle Identification Number (VIN)
+  section: Vehicle & Customer Master Details
+  data_type: Alphanumeric
+  rules: Exact 17 characters, ISO 3779 standard (No letters I, O, Q)
+  description: Unique global chassis vehicle identification number assigned by Honda OEM
+  extraction_note: 'Extracted from raw parameter ''VIN #'' (Vehicle Header & Master Data)'
+  raw_names:
+  - 'VIN #'
+  canonical: vin
+  tier: 1
+  maps_to: vehicle.vin
+- name: Engine Serial Number
+  section: Vehicle & Customer Master Details
+  data_type: Alphanumeric
+  rules: Standard Honda engine block serial numbering (e.g., L15B-XXXXXXX)
+  description: OEM engine block serial number stamped by manufacturer
+  extraction_note: 'Extracted from raw parameter ''Engine #'' (Vehicle Technical Specs)'
+  raw_names:
+  - 'Engine #'
+  canonical: engine_number
+  tier: 2
+  maps_to: vehicle.engine_number
+- name: Vehicle Registration Number
+  section: Vehicle & Customer Master Details
+  data_type: Alphanumeric
+  rules: Standard regional motor vehicle license plate format (e.g., DL-XX-XX-XXXX)
+  description: Official government motor vehicle registration identifier issued by transit authority
+  extraction_note: Extracted from raw parameter 'Vehicle Registration No' (Vehicle Master)
+  raw_names:
+  - Vehicle Registration No
+  canonical: registration_number
+  tier: 1
+  maps_to: vehicle.registration_number
+- name: Vehicle Production Date
+  section: Vehicle & Customer Master Details
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); historical date <= Today
+  description: OEM factory manufacturing assembly date of the vehicle
+  extraction_note: Extracted from raw parameter 'Vehicle Production Date' (Factory Build Record)
+  raw_names:
+  - Vehicle Production Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Model-Trim-Option-Color Code (MTOC Code)
+  section: Vehicle & Customer Master Details
+  data_type: Alphanumeric
+  rules: Alphanumeric string; standard Honda OEM vehicle configuration matrix code
+  description: Specific internal code denoting model, trim level, transmission, options, and color
+  extraction_note: Extracted from raw parameter 'MTOC Code' (Vehicle Specification Master)
+  raw_names:
+  - MTOC Code
+  canonical: null
+  tier: null
+  maps_to: null
+- name: MTOC Description
+  section: Vehicle & Customer Master Details
+  data_type: Text
+  rules: Free text catalog name / build description string
+  description: Human-readable technical and commercial variant catalog description
+  extraction_note: Extracted from raw parameter 'MTOC Description' (Vehicle Specification Master)
+  raw_names:
+  - MTOC Description
+  canonical: variant
+  tier: 2
+  maps_to: vehicle.variant
+- name: Vehicle Model Line
+  section: Vehicle & Customer Master Details
+  data_type: Text
+  rules: City | Amaze | Elevate | Civic | Jazz | WR-V | CR-V | Accord
+  description: Commercial product line / nameplate of the Honda vehicle
+  extraction_note: Extracted from raw parameter 'Model' (Vehicle Line Master)
+  raw_names:
+  - Model
+  canonical: model
+  tier: 1
+  maps_to: vehicle.model
+- name: Vehicle Body / Transmission Type
+  section: Vehicle & Customer Master Details
+  data_type: Text
+  rules: Sedan | SUV | Hatchback | MT | CVT | e:HEV
+  description: Structural body style and powertrain drive configuration
+  extraction_note: Extracted from raw parameter 'Type' (Vehicle Model Classification)
+  raw_names:
+  - Type
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Exterior Paint Colour
+  section: Vehicle & Customer Master Details
+  data_type: Text
+  rules: OEM catalog exterior color name (e.g., Platinum White Pearl, Radiant Red)
+  description: Manufacturer factory exterior body paint finish
+  extraction_note: Extracted from raw parameter 'Colour' (Vehicle Paint Finish)
+  raw_names:
+  - Colour
+  canonical: null
+  tier: null
+  maps_to: vehicle.color
+- name: Service Model Code
+  section: Vehicle & Customer Master Details
+  data_type: Alphanumeric
+  rules: Standard Honda aftersales DMS technical model code
+  description: Workshop repair catalog service code mapped to vehicle chassis series
+  extraction_note: Extracted from raw parameter 'Service Model Code' (Workshop Catalog)
+  raw_names:
+  - Service Model Code
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Unit In Operation (UIO) Status
+  section: Vehicle & Customer Master Details
+  data_type: Dropdown / List
+  rules: Active | Inactive | Scrapped | Exported | Transferred
+  description: Lifecycle market presence status indicating whether vehicle is operational in car park
+  extraction_note: Extracted from raw parameter 'UIO Status' (OEM Fleet Population Master)
+  raw_names:
+  - UIO Status
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Vehicle Registered Owner
+  section: Vehicle & Customer Master Details
+  data_type: Text
+  rules: Primary owner legal or registered entity name
+  description: Registered legal owner or individual holder of title
+  extraction_note: Extracted from raw parameter 'Owned By' (Customer Master)
+  raw_names:
+  - Owned By
+  canonical: customer_name
+  tier: 2
+  maps_to: vehicle.customer_name
+- name: Customer Contact Name
+  section: Vehicle & Customer Master Details
+  data_type: Text
+  rules: Valid contact person name string
+  description: Primary personal contact individual associated with the account
+  extraction_note: Extracted from raw parameter 'Contact' (Customer Profile)
+  raw_names:
+  - Contact
+  canonical: null
+  tier: null
+  maps_to: ignore.contact
+- name: Customer Master Account ID
+  section: Vehicle & Customer Master Details
+  data_type: Alphanumeric
+  rules: Unique customer master account identifier in Honda CRM/DMS
+  description: Central customer master account entity ID in DMS
+  extraction_note: Extracted from raw parameter 'Account' (Customer Account Profile)
+  raw_names:
+  - Account
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Account Physical Site / Location
+  section: Vehicle & Customer Master Details
+  data_type: Text
+  rules: Geographical office, plant, branch, or residential site location
+  description: Secondary branch, corporate site, or residential campus for corporate/fleet account
+  extraction_note: Extracted from raw parameter 'Account Site' (Customer Master)
+  raw_names:
+  - Account Site
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Corporate Account Manager (CAM)
+  section: Vehicle & Customer Master Details
+  data_type: Text
+  rules: Staff employee name or corporate sales representative code
+  description: Designated Honda OEM Key / Corporate Account Manager responsible for client
+  extraction_note: Extracted from raw parameter 'CAM' (Fleet & Corporate CRM)
+  raw_names:
+  - CAM
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Organization / Operating Company
+  section: Vehicle & Customer Master Details
+  data_type: Text
+  rules: Commercial entity legal name or enterprise company title
+  description: Corporate or institutional enterprise entity name owning fleet assets
+  extraction_note: Extracted from raw parameter 'Organization' (Fleet Account Profile)
+  raw_names:
+  - Organization
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Alternate Contact Full Name
+  section: Vehicle & Customer Master Details
+  data_type: Text
+  rules: Full name string of designated backup or secondary contact
+  description: Secondary authorized contact person for vehicle service coordination
+  extraction_note: Extracted from raw parameter 'Alternate Contact Name' (Customer Profile)
+  raw_names:
+  - Alternate Contact Name
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Alternate Residential / Billing Address
+  section: Vehicle & Customer Master Details
+  data_type: Text
+  rules: Secondary physical street address, city, and postal code string
+  description: Alternate or delivery correspondence address linked to customer profile
+  extraction_note: Extracted from raw parameter 'Alternate Address' (Customer Master)
+  raw_names:
+  - Alternate Address
+  canonical: null
+  tier: null
+  maps_to: ignore.contact
+- name: Alternate Contact Phone Number
+  section: Vehicle & Customer Master Details
+  data_type: Alphanumeric
+  rules: Standard E.164 phone number or regional format (e.g., +91-XXXXXXXXXX)
+  description: Secondary or emergency mobile/telephone contact number
+  extraction_note: Extracted from raw parameter 'Alternate Contact Number' (Customer Profile)
+  raw_names:
+  - Alternate Contact Number
+  canonical: null
+  tier: null
+  maps_to: ignore.contact
+- name: Last Recorded Odometer Reading
+  section: Service Records & Repair Orders
+  data_type: Integer
+  rules: Positive integer >= 0 in kilometers (km); monotonic lifecycle progression
+  description: Vehicle mileage distance traveled logged at most recent workshop visit
+  extraction_note: Extracted from raw parameter 'Last Odometer Reading' (Service Reception)
+  raw_names:
+  - Last Odometer Reading
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Original Selling Dealership
+  section: Service Records & Repair Orders
+  data_type: Text
+  rules: Authorized Honda dealership franchise trading name & dealer code
+  description: Franchise retailer workshop that executed original retail new car delivery
+  extraction_note: Extracted from raw parameter 'Selling Dealer' (Vehicle Sales Master)
+  raw_names:
+  - Selling Dealer
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Last Periodic Maintenance Servicing Dealer
+  section: Service Records & Repair Orders
+  data_type: Text
+  rules: Authorized Honda dealership franchise facility name
+  description: Workshop facility that conducted the vehicle's most recent periodic maintenance
+  extraction_note: Extracted from raw parameter 'Last PM Servicing Dealer' (PM History Log)
+  raw_names:
+  - Last PM Servicing Dealer
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Penultimate Servicing Dealership
+  section: Service Records & Repair Orders
+  data_type: Text
+  rules: Authorized Honda dealership franchise facility name
+  description: Servicing facility that handled the second-to-last scheduled workshop visit
+  extraction_note: Extracted from raw parameter 'Penultimate Servicing Dealer' (Historical Workshop Log)
+  raw_names:
+  - Penultimate Servicing Dealer
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Last Periodic Maintenance Service Date
+  section: Service Records & Repair Orders
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); historical date <= Today
+  description: Calendar completion date of the last scheduled periodic maintenance service
+  extraction_note: Extracted from raw parameter 'Last PM Service Date' (Service History Log)
+  raw_names:
+  - Last PM Service Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Next Scheduled Service Due Date
+  section: Service Records & Repair Orders
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); calculated or recommended target date
+  description: Projected calendar date for subsequent periodic maintenance inspection
+  extraction_note: Extracted from raw parameter 'Next Service Due Date' (DMS Maintenance Reminder)
+  raw_names:
+  - Next Service Due Date
+  canonical: next_service_due_date
+  tier: 1
+  maps_to: visit.next_service_due_date
+- name: Next Scheduled Service Due Kilometers
+  section: Service Records & Repair Orders
+  data_type: Integer
+  rules: Positive integer > Last Odometer Reading (e.g., in increments of 10,000 km)
+  description: Cumulative mileage threshold triggering vehicle's next service interval
+  extraction_note: Extracted from raw parameter 'Next Service Due KMs' (DMS Maintenance Reminder)
+  raw_names:
+  - Next Service Due KMs
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Last Servicing Dealership Workshop
+  section: Service Records & Repair Orders
+  data_type: Text
+  rules: Authorized Honda dealer workshop facility name
+  description: Dealership workshop that performed the most recent repair or maintenance job
+  extraction_note: Extracted from raw parameter 'Last Servicing Dealer' (Service Event Log)
+  raw_names:
+  - Last Servicing Dealer
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Last Overall Service Visit Date
+  section: Service Records & Repair Orders
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); historical date <= Today
+  description: Most recent calendar date when vehicle underwent workshop billing/closure
+  extraction_note: Extracted from raw parameter 'Last Service Date' (Service History Master)
+  raw_names:
+  - Last Service Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Auto Terrace (AT) Last Resold Dealer
+  section: Service Records & Repair Orders
+  data_type: Text
+  rules: Authorized Honda Auto Terrace certified pre-owned dealer outlet name
+  description: Honda Auto Terrace pre-owned outlet responsible for secondary vehicle sale
+  extraction_note: Extracted from raw parameter 'AT Last Sold By Dealer' (Auto Terrace CPO Record)
+  raw_names:
+  - AT Last Sold By Dealer
+  canonical: null
+  tier: null
+  maps_to: null
+- name: 'Repair Order Docket Number (RO #)'
+  section: Service Records & Repair Orders
+  data_type: Alphanumeric
+  rules: Unique workshop job card / RO reference code (e.g., RO-HND-XXXXX)
+  description: Unique official repair order docket identifier generated at workshop reception
+  extraction_note: 'Extracted from raw parameter ''Repair Order #'' (RO Detail Record)'
+  raw_names:
+  - 'Repair Order #'
+  canonical: repair_order_number
+  tier: 1
+  maps_to: visit.repair_order_number
+- name: Repair Order Work Type
+  section: Service Records & Repair Orders
+  data_type: Dropdown / List
+  rules: Periodic Maintenance | Running Repair | Body & Paint | Campaign | PDI
+  description: High-level classification category of service visit booked under repair order
+  extraction_note: Extracted from raw parameter 'RO Type' (RO Header Data)
+  raw_names:
+  - RO Type
+  canonical: null
+  tier: null
+  maps_to: hint.service_category
+- name: Repair Order Operational Sub-Type
+  section: Service Records & Repair Orders
+  data_type: Text
+  rules: Paid Service | Free Service | Warranty Claim | Accidental Repair | Express Service
+  description: Granular secondary classification specifying job type and billing scheme
+  extraction_note: Extracted from raw parameter 'RO Sub Type' (RO Classification)
+  raw_names:
+  - RO Sub Type
+  canonical: null
+  tier: null
+  maps_to: hint.service_category
+- name: Workshop Reception Bypass Flag
+  section: Service Records & Repair Orders
+  data_type: Boolean / Flag
+  rules: Yes | No (or Y | N / 1 | 0)
+  description: Indicator flagging whether standard DMS reception workflow was bypassed
+  extraction_note: Extracted from raw parameter 'Bypass Flag' (RO Workflow Audit)
+  raw_names:
+  - Bypass Flag
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Repair Order Opening Timestamp
+  section: Service Records & Repair Orders
+  data_type: Timestamp
+  rules: ISO 8601 Timestamp format (YYYY-MM-DD hh:mm:ss); <= Current Timestamp
+  description: Formal DMS system date and time stamp when the repair order was initialized
+  extraction_note: Extracted from raw parameter 'Open Date/Time' (RO Lifecycle Log)
+  raw_names:
+  - Open Date/Time
+  canonical: service_date
+  tier: 1
+  maps_to: visit.service_date
+- name: Repair Order Current Lifecycle Status
+  section: Service Records & Repair Orders
+  data_type: Dropdown / List
+  rules: Open | Work In Progress | Suspended | Work Completed | Invoiced | Closed | Cancelled
+  description: Current operational, technical, and administrative processing state of repair order
+  extraction_note: Extracted from raw parameter 'Status' (RO Operational Tracking)
+  raw_names:
+  - Status
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Honda Care Maintenance Package (HCMP) Code
+  section: Warranty, RSA & Maintenance Contracts
+  data_type: Alphanumeric
+  rules: Unique prepaid maintenance service contract / plan subscription ID
+  description: Identifier for subscribed OEM prepaid maintenance package plan
+  extraction_note: Extracted from raw parameter 'HCMP' (Prepaid Maintenance Plan)
+  raw_names:
+  - HCMP
+  canonical: null
+  tier: null
+  maps_to: null
+- name: HCMP Registration Date
+  section: Warranty, RSA & Maintenance Contracts
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); historical enrollment date
+  description: Formal enrollment date when HCMP maintenance package was registered
+  extraction_note: Extracted from raw parameter 'HCMP Registration Date' (Contract Master)
+  raw_names:
+  - HCMP Registration Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Active Warranty Coverage Type
+  section: Warranty, RSA & Maintenance Contracts
+  data_type: Dropdown / List
+  rules: Standard Manufacturer Warranty | Extended Warranty | Anytime Warranty | Goodwill
+  description: Active manufacturer or extended warranty policy classification covering vehicle
+  extraction_note: Extracted from raw parameter 'Active Warranty Type' (Warranty Policy Header)
+  raw_names:
+  - Active Warranty Type
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Active Warranty Start Date
+  section: Warranty, RSA & Maintenance Contracts
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); policy commencement date
+  description: Effective start date of active warranty protection term
+  extraction_note: Extracted from raw parameter 'Active Warranty Start Date' (Warranty Contract)
+  raw_names:
+  - Active Warranty Start Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Active Warranty Expiry Date
+  section: Warranty, RSA & Maintenance Contracts
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be >= Active Warranty Start Date
+  description: Formal maturity expiration date for the vehicle's active warranty coverage
+  extraction_note: Extracted from raw parameter 'Active Warranty End Date' (Warranty Contract)
+  raw_names:
+  - Active Warranty End Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Active Anytime Warranty Start Mileage (ATW)
+  section: Warranty, RSA & Maintenance Contracts
+  data_type: Integer
+  rules: Positive integer >= 0 in kilometers (km); starting mileage threshold
+  description: Recorded vehicle odometer reading at initiation of Honda Anytime Warranty
+  extraction_note: Extracted from raw parameter 'Active Warranty Start KM (ATW)' (Anytime Warranty Record)
+  raw_names:
+  - Active Warranty Start KM (ATW)
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Active Anytime Warranty End Mileage
+  section: Warranty, RSA & Maintenance Contracts
+  data_type: Integer
+  rules: Positive integer >= Active Warranty Start KM (e.g., up to 100,000 / 120,000 km)
+  description: Upper odometer reading limit capping active anytime warranty coverage
+  extraction_note: Extracted from raw parameter 'Active Warranty End KM' (Warranty Terms)
+  raw_names:
+  - Active Warranty End KM
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Roadside Assistance (RSA) Policy Start Date
+  section: Warranty, RSA & Maintenance Contracts
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); policy inception date
+  description: Effective start date of active emergency roadside assistance coverage
+  extraction_note: Extracted from raw parameter 'RSA Start Date' (Roadside Assistance Log)
+  raw_names:
+  - RSA Start Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Roadside Assistance (RSA) Policy End Date
+  section: Warranty, RSA & Maintenance Contracts
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be >= RSA Start Date
+  description: Expiration date of emergency roadside breakdown service entitlement
+  extraction_note: Extracted from raw parameter 'RSA End Date' (Roadside Assistance Log)
+  raw_names:
+  - RSA End Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Roadside Assistance Service Provider
+  section: Warranty, RSA & Maintenance Contracts
+  data_type: Text
+  rules: Authorized third-party provider name (e.g., Allianz, Europ Assistance, TVS Auto Assist)
+  description: Designated OEM partner providing towing, roadside recovery, and emergency support
+  extraction_note: Extracted from raw parameter 'RSA Service Provider' (RSA Contract Profile)
+  raw_names:
+  - RSA Service Provider
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Standard Factory Warranty Start Date
+  section: Warranty, RSA & Maintenance Contracts
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); matches vehicle delivery / invoicing date
+  description: Inception date of original baseline factory manufacturer warranty
+  extraction_note: Extracted from raw parameter 'Standard Warranty Start Date' (Factory Warranty Master)
+  raw_names:
+  - Standard Warranty Start Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Standard Factory Warranty End Date
+  section: Warranty, RSA & Maintenance Contracts
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); typically 3 years from inception
+  description: Statutory expiration date of default baseline manufacturer warranty
+  extraction_note: Extracted from raw parameter 'Standard Warranty End Date' (Factory Warranty Master)
+  raw_names:
+  - Standard Warranty End Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Standard Factory Warranty End Kilometer
+  section: Warranty, RSA & Maintenance Contracts
+  data_type: Integer
+  rules: Standard OEM limit (e.g., 100,000 km); positive integer
+  description: Maximum distance traveled capping standard manufacturer factory warranty
+  extraction_note: Extracted from raw parameter 'Standard Warranty End Kilometer' (Warranty Terms)
+  raw_names:
+  - Standard Warranty End Kilometer
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Active Service Package (SP) Policy Type
+  section: Warranty, RSA & Maintenance Contracts
+  data_type: Dropdown / List
+  rules: Basic PMS | Comprehensive Maintenance | Oil Package | Shield Plus
+  description: Category code of currently active dealer or OEM service package policy
+  extraction_note: Extracted from raw parameter 'Active SP Policy Type' (Service Package Contract)
+  raw_names:
+  - Active SP Policy Type
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Active Service Package Start Date
+  section: Warranty, RSA & Maintenance Contracts
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); commencement date
+  description: Effective calendar date on which service package maintenance begins
+  extraction_note: Extracted from raw parameter 'Active SP Start Date' (Service Package Terms)
+  raw_names:
+  - Active SP Start Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Active Service Package Expiry Date
+  section: Warranty, RSA & Maintenance Contracts
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be >= Active SP Start Date
+  description: Maturity expiration date of active service package maintenance entitlement
+  extraction_note: Extracted from raw parameter 'Active SP End Date' (Service Package Terms)
+  raw_names:
+  - Active SP End Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Honda Connect Telematics Activation Flag
+  section: Honda Connect & Lease Governance
+  data_type: Boolean / Flag
+  rules: Yes | No (or Y | N / 1 | 0)
+  description: Indicator flagging whether vehicle telematics control unit (TCU) is activated
+  extraction_note: Extracted from raw parameter 'Honda Connect Activate Flag' (Telematics Master)
+  raw_names:
+  - Honda Connect Activate Flag
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Honda Connect User Login Status
+  section: Honda Connect & Lease Governance
+  data_type: Boolean / Flag
+  rules: Yes | No (or Y | N / 1 | 0)
+  description: Indicator showing vehicle owner has authenticated and logged into the mobile app
+  extraction_note: Extracted from raw parameter 'Honda Connect Logged In Flag' (Connected App Audit)
+  raw_names:
+  - Honda Connect Logged In Flag
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Honda Connect Registered Mobile Number
+  section: Honda Connect & Lease Governance
+  data_type: Alphanumeric
+  rules: 10-digit regional mobile number or international E.164 format
+  description: Primary mobile telephone number enrolled for telematics alerts and push notifications
+  extraction_note: Extracted from raw parameter 'Honda Connect Mobile Number' (Telematics User Account)
+  raw_names:
+  - Honda Connect Mobile Number
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Security & Inspection Bypass Status
+  section: Honda Connect & Lease Governance
+  data_type: Dropdown / List
+  rules: None | Technical Bypass | Management Authorized | Audit Override
+  description: System exception handling flag denoting authorized security bypass in DMS
+  extraction_note: Extracted from raw parameter 'Bypass' (Security & Audit Trail)
+  raw_names:
+  - Bypass
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Honda Connect Subscription Plan Type
+  section: Honda Connect & Lease Governance
+  data_type: Dropdown / List
+  rules: Complimentary 3-Year | Annual Renewal | Multi-Year Fleet | Premium Telematics
+  description: Classification of commercial subscription package active for telematics services
+  extraction_note: Extracted from raw parameter 'Honda Connect Subscription Policy Type' (Subscription Profile)
+  raw_names:
+  - Honda Connect Subscription Policy Type
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Honda Connect Subscription Start Date
+  section: Honda Connect & Lease Governance
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); activation date
+  description: Effective inception date of active Honda Connect telematics subscription
+  extraction_note: Extracted from raw parameter 'Honda Connect Subscription Start Date' (Subscription Master)
+  raw_names:
+  - Honda Connect Subscription Start Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Honda Connect Subscription End Date
+  section: Honda Connect & Lease Governance
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be >= Subscription Start Date
+  description: Expiry maturity date of Honda Connect telematics and remote services
+  extraction_note: Extracted from raw parameter 'Honda Connect Subscription End Date' (Subscription Master)
+  raw_names:
+  - Honda Connect Subscription End Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Exclude Lease Information Flag
+  section: Honda Connect & Lease Governance
+  data_type: Boolean / Flag
+  rules: Yes | No (or Y | N / 1 | 0)
+  description: Privacy and governance toggle excluding commercial lease records from third-party report
+  extraction_note: Extracted from raw parameter 'Exclude Lease Info ?' (Governance & Privacy Flag)
+  raw_names:
+  - Exclude Lease Info ?
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Commercial Lease Type Classification
+  section: Honda Connect & Lease Governance
+  data_type: Dropdown / List
+  rules: Operating Lease | Financial Lease | Corporate Lease | Wet Lease | Retail Loan
+  description: Classification category of lease agreement financing vehicle asset
+  extraction_note: Extracted from raw parameter 'Lease Type' (Fleet Lease Agreement)
+  raw_names:
+  - Lease Type
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Lease Company Registered Legal Name
+  section: Honda Connect & Lease Governance
+  data_type: Text
+  rules: Legal corporate name of leasing institution or fleet financier
+  description: Full statutory business registration name of vehicle lessor entity
+  extraction_note: Extracted from raw parameter 'Lease Company Legal Name' (Leasing Entity Record)
+  raw_names:
+  - Lease Company Legal Name
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Lease Operating Company / Brand
+  section: Honda Connect & Lease Governance
+  data_type: Text
+  rules: Commercial trade name (e.g., ALD Automotive, LeasePlan, ORIX, Arval)
+  description: Commercial fleet leasing brand managing asset contract
+  extraction_note: Extracted from raw parameter 'Lease Company' (Leasing Commercial Entity)
+  raw_names:
+  - Lease Company
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Lease Company Statutory GSTIN
+  section: Honda Connect & Lease Governance
+  data_type: Alphanumeric
+  rules: Standard 15-character alphanumeric GSTIN format (e.g., 27AABCL1234F1Z5)
+  description: Statutory Goods and Services Tax Identification Number of leasing entity
+  extraction_note: Extracted from raw parameter 'Lease Company GSTIN' (Fiscal Invoicing Compliance)
+  raw_names:
+  - Lease Company GSTIN
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Lease Agreement Maturity End Date
+  section: Honda Connect & Lease Governance
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); contract maturity date
+  description: Final calendar termination date of active commercial lease agreement
+  extraction_note: Extracted from raw parameter 'Lease End Date' (Fleet Lease Terms)
+  raw_names:
+  - Lease End Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Lease Company Headquarters / Branch Address
+  section: Honda Connect & Lease Governance
+  data_type: Text
+  rules: Full registered commercial corporate address string
+  description: Statutory postal communication address for billing and contract management
+  extraction_note: Extracted from raw parameter 'Lease Company Address' (Leasing Fiscal Record)
+  raw_names:
+  - Lease Company Address
+  canonical: null
+  tier: null
+  maps_to: null

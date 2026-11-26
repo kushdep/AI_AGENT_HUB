@@ -1,0 +1,271 @@
+# Format profile for Maruti Suzuki: built by scripts/build_format_profile.py from the
+# "Maruti" sheet of the service-history data dictionary. Rebuild instead of
+# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+id: maruti_suzuki_dms_v1
+brand: Maruti Suzuki
+title: MARUTI SUZUKI OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
+source: Raw Excel / DMS Extraction
+source_kind: spreadsheet
+standard: Multi-Section OEM Service History Data Dictionary
+status: Production Ready
+parameter_count: 21
+sections:
+- name: Vehicle & Workshop
+  parameters: 4
+- name: Service & Job Cards
+  parameters: 6
+- name: Recommendations
+  parameters: 3
+- name: Parts, Labour & Billing
+  parameters: 8
+summary: ''
+signature_checked: false
+signature:
+- Registration Number
+- Workshop Name
+- Service Type
+- JC Number
+- JC Date
+- Mileage
+- Repair Order Number
+- Repair Order Date
+- Index (Recommendation Number)
+- Service Recommendation (Recommendation Description)
+- Service Recommendation Action
+- Index
+- Description (Part Description)
+- Qty (Quantity)
+- Description (Labour Description)
+- Bill Date
+- Bill Amount
+fields:
+- name: Registration Number
+  section: Vehicle & Workshop Details
+  data_type: Alphanumeric
+  rules: Standard regional motor vehicle license plate format (e.g., DL-XX-XX-XXXX)
+  description: Official government vehicle registration identifier issued by transport authority
+  extraction_note: Extracted from raw parameter 'Registration Number' (1. Vehicle Details)
+  raw_names:
+  - Registration Number
+  canonical: registration_number
+  tier: 1
+  maps_to: vehicle.registration_number
+- name: Workshop Name
+  section: Vehicle & Workshop Details
+  data_type: Text
+  rules: Authorized Maruti Suzuki dealership outlet / workshop trade name
+  description: Official franchise workshop facility servicing the vehicle
+  extraction_note: Extracted from raw parameter 'Workshop Name' (Dealer Network Master)
+  raw_names:
+  - Workshop Name
+  canonical: dealer_name
+  tier: 1
+  maps_to: visit.dealer_name
+- name: Service Type
+  section: Vehicle & Workshop Details
+  data_type: Dropdown / List
+  rules: Free Service | Paid Service | Running Repair | Bodyshop | Accidental
+  description: Workshop service classification and commercial billing entitlement type
+  extraction_note: Extracted from raw parameter 'Service Type' (Service Docket)
+  raw_names:
+  - Service Type
+  canonical: service_type
+  tier: 1
+  maps_to: hint.service_category
+- name: Extraction File Format
+  section: Vehicle & Workshop Details
+  data_type: Text
+  rules: Standard Excel spreadsheet format (.xlsx / .xls) | DMS extraction
+  description: File container specification and data extraction provenance type
+  extraction_note: 'Extracted from raw parameter ''file type: excel'' (Header Metadata)'
+  raw_names: []
+  canonical: null
+  tier: null
+  maps_to: null
+- name: 'Job Card Number (JC #)'
+  section: Service Visits & Job Cards
+  data_type: Alphanumeric
+  rules: Unique dealer workshop JC docket code (e.g., JC-MSIL-XXXXX)
+  description: Primary workshop job card reference identifier initiated at reception
+  extraction_note: Extracted from raw parameter 'JC Number' (Workshop Job Card Master)
+  raw_names:
+  - JC Number
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Job Card Date (JC Date)
+  section: Service Visits & Job Cards
+  data_type: Date
+  rules: DD/MM/YYYY or ISO Date format; historical date <= Today
+  description: Official workshop vehicle reception and job card creation date
+  extraction_note: Extracted from raw parameter 'JC Date' (Workshop Reception)
+  raw_names:
+  - JC Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Job Card Mileage
+  section: Service Visits & Job Cards
+  data_type: Numeric / KM
+  rules: Positive integer >= 0; distance in kilometers logged at check-in
+  description: Vehicle odometer mileage recorded upon workshop reception
+  extraction_note: Extracted from raw parameter 'Mileage' (Job Card Check-in)
+  raw_names:
+  - Mileage
+  canonical: odometer_reading
+  tier: 1
+  maps_to: visit.odometer_reading
+- name: 'Repair Order Number (RO #)'
+  section: Service Visits & Job Cards
+  data_type: Alphanumeric
+  rules: Unique dealer RO billing docket code (e.g., RO-XXXXX)
+  description: Primary dealer repair order transaction number linking billing lines
+  extraction_note: Extracted from raw parameter 'Repair Order Number' (2. Visit Details)
+  raw_names:
+  - Repair Order Number
+  canonical: repair_order_number
+  tier: 1
+  maps_to: visit.repair_order_number
+- name: Repair Order Date (RO Date)
+  section: Service Visits & Job Cards
+  data_type: Date
+  rules: DD/MM/YYYY or ISO Date format; must be >= JC Date
+  description: Official calendar date when repair order was generated and authorized
+  extraction_note: Extracted from raw parameter 'Repair Order Date' (2. Visit Details)
+  raw_names:
+  - Repair Order Date
+  canonical: service_date
+  tier: 1
+  maps_to: visit.service_date
+- name: Repair Order Mileage
+  section: Service Visits & Job Cards
+  data_type: Numeric / KM
+  rules: Positive integer >= 0; distance in kilometers logged on RO
+  description: Odometer reading recorded upon repair order closing and road testing
+  extraction_note: Extracted from raw parameter 'Mileage' (2. Visit Details)
+  raw_names:
+  - Mileage
+  canonical: odometer_reading
+  tier: 1
+  maps_to: visit.odometer_reading
+- name: Recommendation Index
+  section: Technical & Recommendations
+  data_type: Integer
+  rules: Sequential positive integer >= 1 (e.g., 1, 2, 3...)
+  description: Line item sequence numbering for service recommendations
+  extraction_note: Extracted from raw parameter 'Index (Recommendation Number)' (3. Recommendations)
+  raw_names:
+  - Index (Recommendation Number)
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Service Recommendation Description
+  section: Technical & Recommendations
+  data_type: Text
+  rules: Technical advice, preventative maintenance, or deferred repair description
+  description: Detailed technician recommendation or deferred work item noted for customer
+  extraction_note: Extracted from raw parameter 'Service Recommendation (Recommendation Description)'
+  raw_names:
+  - Service Recommendation (Recommendation Description)
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Recommendation Customer Status
+  section: Technical & Recommendations
+  data_type: Dropdown / List
+  rules: Approved | Postponed | Declined | Carried Forward
+  description: Customer decision status regarding recommended maintenance items
+  extraction_note: Extracted from raw parameter 'Service Recommendation Action' (3. Recommendations)
+  raw_names:
+  - Service Recommendation Action
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Parts Line Item Index
+  section: Parts, Labour & Billing
+  data_type: Integer
+  rules: Sequential positive integer >= 1 (e.g., 1, 2, 3...)
+  description: Item sequence index for replacement parts billed on service invoice
+  extraction_note: Extracted from raw parameter 'Index' (4. Parts Details)
+  raw_names:
+  - Index
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Part Description
+  section: Parts, Labour & Billing
+  data_type: Text
+  rules: Maruti Suzuki OEM part commercial description and nomenclature
+  description: Descriptive catalog name of replacement spare part installed
+  extraction_note: Extracted from raw parameter 'Description (Part Description)' (4. Parts Details)
+  raw_names:
+  - Description (Part Description)
+  canonical: part_description
+  tier: 1
+  maps_to: null
+- name: Part Quantity (Qty)
+  section: Parts, Labour & Billing
+  data_type: Numeric / Decimal
+  rules: Positive numeric decimal > 0.0; units or volume consumed
+  description: Physical quantity of spare parts billed on repair order
+  extraction_note: Extracted from raw parameter 'Qty (Quantity)' (4. Parts Details)
+  raw_names:
+  - Qty (Quantity)
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Labour Line Item Index
+  section: Parts, Labour & Billing
+  data_type: Integer
+  rules: Sequential positive integer >= 1 (e.g., 1, 2, 3...)
+  description: Item sequence index for labour operations billed on service invoice
+  extraction_note: Extracted from raw parameter 'Index' (5. Labour Details)
+  raw_names:
+  - Index
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Labour Description
+  section: Parts, Labour & Billing
+  data_type: Text
+  rules: Standard Maruti Suzuki flat rate labour operation description
+  description: Descriptive title of workshop labour operation or mechanical repair performed
+  extraction_note: Extracted from raw parameter 'Description (Labour Description)' (5. Labour Details)
+  raw_names:
+  - Description (Labour Description)
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Labour Quantity / Hours
+  section: Parts, Labour & Billing
+  data_type: Numeric / Decimal
+  rules: Positive numeric decimal > 0.0; labour units or flat rate hours
+  description: Standard flat rate labour time units or hours consumed for operation
+  extraction_note: Extracted from raw parameter 'Qty (Quantity)' (5. Labour Details)
+  raw_names:
+  - Qty (Quantity)
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Bill Date
+  section: Parts, Labour & Billing
+  data_type: Date
+  rules: DD/MM/YYYY or ISO Date format; must be >= RO Creation Date
+  description: Official fiscal tax invoice billing date generated upon job completion
+  extraction_note: Extracted from raw parameter 'Bill Date' (Invoicing Master)
+  raw_names:
+  - Bill Date
+  canonical: delivery_date
+  tier: 2
+  maps_to: visit.delivery_date
+- name: Bill Amount
+  section: Parts, Labour & Billing
+  data_type: Currency / INR
+  rules: Numeric decimal >= 0.00; total invoice settlement amount in INR
+  description: Total net monetary invoice amount payable by customer or underwriter
+  extraction_note: Extracted from raw parameter 'Bill Amount' (Invoicing Master)
+  raw_names:
+  - Bill Amount
+  canonical: null
+  tier: null
+  maps_to: null

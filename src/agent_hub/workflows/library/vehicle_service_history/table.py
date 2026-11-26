@@ -34,6 +34,7 @@ from agent_hub.workflows.library.vehicle_service_history.columns import (
     normalise_header,
     role_of,
 )
+from agent_hub.workflows.library.vehicle_service_history.formats import detect_format
 
 HEADER_SCAN_ROWS = 15
 MIN_MAPPED = 3
@@ -58,6 +59,7 @@ class TableReading:
     mapped: dict[str, str] = field(default_factory=dict)  # header -> field
     headers: list[dict[str, Any]] = field(default_factory=list)  # T2: per sheet used
     skipped: list[dict[str, str]] = field(default_factory=list)  # T2: sheets not read, with the reason
+    formats: list[dict[str, Any]] = field(default_factory=list)  # T3: detected format per sheet used
     unused: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     extraction: dict[str, Any] | None = None
@@ -401,6 +403,17 @@ def read_sheets(sheets: Sequence[dict[str, Any]]) -> TableReading:
                 "known": found.known,
                 "anchors": found.anchors,
                 "repeated": len(below) - len(data_rows),
+            }
+        )
+        # T3: which known export format the header belongs to (None = unknown, read with columns.py).
+        match = detect_format(header)
+        reading.formats.append(
+            {
+                "sheet": name,
+                "profile": match.profile,
+                "brand": match.brand,
+                "score": match.score,
+                "candidates": match.candidates,
             }
         )
         reading.sheets.append(name)

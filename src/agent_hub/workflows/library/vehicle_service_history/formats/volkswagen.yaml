@@ -1,0 +1,346 @@
+# Format profile for Volkswagen: built by scripts/build_format_profile.py from the
+# "Volkswagon" sheet of the service-history data dictionary. Rebuild instead of
+# editing fields by hand; only the signature is curated (signature_checked: true keeps it).
+id: volkswagen_dms_v1
+brand: Volkswagen
+title: VOLKSWAGEN OEM SERVICE HISTORY REPORT — DATA DICTIONARY & PARAMETER SPECIFICATION
+source: Raw Excel / DMS Extraction
+source_kind: spreadsheet
+standard: Multi-Section OEM Service History Data Dictionary
+status: Production Ready
+parameter_count: 27
+sections:
+- name: Vehicle & Ownership
+  parameters: 6
+- name: Service Records
+  parameters: 8
+- name: Work & Technical
+  parameters: 6
+- name: Billing & Metrics
+  parameters: 7
+summary: 27 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM Excel/DMS Data
+  Elements Standardized & Validated | Volkswagen Aftersales Service & Repair Architecture | ETL & Report Extraction
+  Ready
+signature_checked: false
+signature:
+- VIN Unique identifier (MEXC16600GT077018)
+- Registration Number
+- Model & Trim
+- Fuel Type
+- Original Delivery Date
+- Customer Name & City
+- Service Events count
+- Repair order no
+- Repair order creation date
+- Repair order closed date
+- TAT of workshop
+- Odometer reading in
+- Service dealaer Name
+- Service Advisor Name
+- Customer Concern (voice note)
+- Labour Description
+- Part number
+- Part Name ( description)
+- Safety remarks/ advisory
+- Warranty item/ labor
+- invoice number
+- Labour Cost
+- Part amount
+- Discount
+- Taxes
+fields:
+- name: VIN Unique Identifier
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Exact 17 characters, ISO 3779 standard (e.g., MEXC16600GT077018)
+  description: Unique global chassis identification number assigned by Volkswagen OEM
+  extraction_note: 'raw file value : ''VIN Unique identifier (MEXC16600GT077018)'''
+  raw_names:
+  - VIN Unique identifier (MEXC16600GT077018)
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Registration Number
+  section: Vehicle & Ownership Details
+  data_type: Alphanumeric
+  rules: Standard regional motor vehicle license plate registration format
+  description: Official government vehicle registration identifier issued by transit authority
+  extraction_note: 'raw file value : ''Registration Number'''
+  raw_names:
+  - Registration Number
+  canonical: registration_number
+  tier: 1
+  maps_to: vehicle.registration_number
+- name: Model & Trim
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: Standard Volkswagen model nomenclature (e.g., Taigun, Virtus, Tiguan, Polo)
+  description: Commercial model line, equipment variant, and trim specification
+  extraction_note: 'raw file value : ''Model & Trim'''
+  raw_names:
+  - Model & Trim
+  canonical: variant
+  tier: 2
+  maps_to: vehicle.variant
+- name: Fuel Type
+  section: Vehicle & Ownership Details
+  data_type: Dropdown / List
+  rules: Petrol (TSI) | Diesel (TDI) | Electric | Hybrid
+  description: Powertrain fuel classification and engine propulsion type
+  extraction_note: 'raw file value : ''Fuel Type'''
+  raw_names:
+  - Fuel Type
+  canonical: fuel_type
+  tier: 1
+  maps_to: vehicle.fuel_type
+- name: Original Delivery Date
+  section: Vehicle & Ownership Details
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be historical date <= Today
+  description: Official date when the brand-new vehicle was delivered to original buyer
+  extraction_note: 'raw file value : ''Original Delivery Date'''
+  raw_names:
+  - Original Delivery Date
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Customer Name & City
+  section: Vehicle & Ownership Details
+  data_type: Text
+  rules: 'Parsed string: Full legal customer name and registered domicile city'
+  description: Primary registered vehicle owner and regional geographic location
+  extraction_note: 'raw file value : ''Customer Name & City'''
+  raw_names:
+  - Customer Name & City
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Service Events Count
+  section: Service Records
+  data_type: Integer
+  rules: Positive integer >= 1; sequential cumulative event counter
+  description: Cumulative number of authorized service visits logged in vehicle lifecycle
+  extraction_note: 'raw file value : ''Service Events count'''
+  raw_names:
+  - Service Events count
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Repair Order Number
+  section: Service Records
+  data_type: Alphanumeric
+  rules: Unique workshop job card / RO reference code (e.g., RO-VW-XXXXX)
+  description: Internal dealer repair order number generated upon service reception
+  extraction_note: 'raw file value : ''Repair order no'''
+  raw_names:
+  - Repair order no
+  canonical: repair_order_number
+  tier: 1
+  maps_to: visit.repair_order_number
+- name: Repair Order Creation Date
+  section: Service Records
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be <= RO Closed Date
+  description: Official timestamp when repair order was initiated upon vehicle check-in
+  extraction_note: 'raw file value : ''Repair order creation date'''
+  raw_names:
+  - Repair order creation date
+  canonical: service_date
+  tier: 1
+  maps_to: visit.service_date
+- name: Repair Order Closed Date
+  section: Service Records
+  data_type: Date
+  rules: ISO Date format (YYYY-MM-DD); must be >= RO Creation Date
+  description: Official completion timestamp when all repairs were finished and RO closed
+  extraction_note: 'raw file value : ''Repair order closed date'''
+  raw_names:
+  - Repair order closed date
+  canonical: delivery_date
+  tier: 2
+  maps_to: visit.delivery_date
+- name: Workshop Turnaround Time (TAT)
+  section: Service Records
+  data_type: Numeric / Hours
+  rules: Calculated numeric value >= 0.0 (hours or days elapsed from creation to close)
+  description: Total duration taken by workshop to execute diagnostic and repair works
+  extraction_note: 'raw file value : ''TAT of workshop'''
+  raw_names:
+  - TAT of workshop
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Odometer Reading (In)
+  section: Service Records
+  data_type: Numeric (km)
+  rules: Positive integer; strictly monotonic non-decreasing across service visits
+  description: Vehicle cumulative mileage in kilometers recorded at workshop check-in
+  extraction_note: 'raw file value : ''Odometer reading in'''
+  raw_names:
+  - Odometer reading in
+  canonical: odometer_reading
+  tier: 1
+  maps_to: visit.odometer_reading
+- name: Service Dealer Name
+  section: Service Records
+  data_type: Text
+  rules: Authorized Volkswagen franchise dealership network trading entity
+  description: Commercial legal name of the authorized dealership workshop facility
+  extraction_note: 'raw file value :: ''Service dealaer Name'''
+  raw_names:
+  - Service dealaer Name
+  canonical: dealer_name
+  tier: 1
+  maps_to: visit.dealer_name
+- name: Service Advisor Name
+  section: Service Records
+  data_type: Text
+  rules: Certified Volkswagen Service Advisor employee full name
+  description: Primary customer-facing service advisor overseeing service delivery
+  extraction_note: 'raw file value : ''Service Advisor Name'''
+  raw_names:
+  - Service Advisor Name
+  canonical: service_advisor
+  tier: 3
+  maps_to: visit.service_advisor
+- name: Customer Concern (Voice Note)
+  section: Work Job & Technical Specifications
+  data_type: Text / Audio Log
+  rules: Transcribed text or raw audio file link detailing symptom / malfunction
+  description: Voice recording or transcript capturing verbatim customer issue reported
+  extraction_note: 'raw file value : ''Customer Concern (voice note)'''
+  raw_names:
+  - Customer Concern (voice note)
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Labour Description
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: Standard Volkswagen flat-rate technical operation description
+  description: Scope of mechanical, electrical, diagnostic, or periodic maintenance work
+  extraction_note: 'raw file value : ''Labour Description'''
+  raw_names:
+  - Labour Description
+  canonical: operation_description
+  tier: 1
+  maps_to: line.operation_description
+- name: Part Number
+  section: Work Job & Technical Specifications
+  data_type: Alphanumeric
+  rules: Standard Volkswagen OEM Genuine Part number (e.g., 6RU-XXXXXX)
+  description: Unique catalog identifier for replacement component or assembly
+  extraction_note: 'raw file value : ''Part number'''
+  raw_names:
+  - Part number
+  canonical: part_number
+  tier: 1
+  maps_to: line.part_number
+- name: Part Name & Description
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: Official Volkswagen parts catalog technical description nomenclature
+  description: Commercial and technical name of replacement part or fluid installed
+  extraction_note: 'raw file value : ''Part Name ( description)'''
+  raw_names:
+  - Part Name ( description)
+  canonical: part_description
+  tier: 1
+  maps_to: line.part_description
+- name: Safety Remarks / Advisory
+  section: Work Job & Technical Specifications
+  data_type: Text
+  rules: Technical advisory notes, safety inspection observations, wear warnings
+  description: Safety recommendations, brake/tire wear alerts, and future service advisories
+  extraction_note: 'raw file value : ''Safety remarks/ advisory'''
+  raw_names:
+  - Safety remarks/ advisory
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Warranty Item / Labor Status
+  section: Work Job & Technical Specifications
+  data_type: Dropdown / List
+  rules: Warranty Covered | Goodwill | Extended Warranty | Non-Warranty / Retail
+  description: Indicates whether the specific line-item part or labour qualifies for OEM warranty
+  extraction_note: 'raw file value : ''Warranty item/ labor'''
+  raw_names:
+  - Warranty item/ labor
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Invoice Number
+  section: Billing & Financial Metrics
+  data_type: Alphanumeric
+  rules: Unique fiscal tax invoice reference number (e.g., INV-VW-XXXXX)
+  description: Official commercial invoice generated for settlement of workshop visit
+  extraction_note: 'raw file value : ''invoice number'''
+  raw_names:
+  - invoice number
+  canonical: invoice_number
+  tier: 1
+  maps_to: visit.invoice_number
+- name: Labour Cost
+  section: Billing & Financial Metrics
+  data_type: Currency
+  rules: Numeric decimal >= 0.00; Standard technician flat-rate hours * rate
+  description: Total billed monetary charge for all technical workshop labor operations
+  extraction_note: 'raw file value : ''Labour Cost'''
+  raw_names:
+  - Labour Cost
+  canonical: total_labor_amount
+  tier: 1
+  maps_to: visit.total_labor_amount
+- name: Part Amount
+  section: Billing & Financial Metrics
+  data_type: Currency
+  rules: Numeric decimal >= 0.00; Sum of individual part quantities * unit prices
+  description: Gross monetary expenditure on OEM genuine replacement parts and fluids
+  extraction_note: 'raw file value : ''Part amount'''
+  raw_names:
+  - Part amount
+  canonical: total_parts_amount
+  tier: 1
+  maps_to: visit.total_parts_amount
+- name: Discount
+  section: Billing & Financial Metrics
+  data_type: Currency
+  rules: Numeric decimal >= 0.00; promotional or loyalty concession applied
+  description: Commercial discount deducted from parts, labor, or package service pricing
+  extraction_note: 'raw file value : ''Discount'''
+  raw_names:
+  - Discount
+  canonical: null
+  tier: null
+  maps_to: visit.discount_amount
+- name: Taxes
+  section: Billing & Financial Metrics
+  data_type: Currency
+  rules: Numeric decimal >= 0.00; statutory GST / VAT / regional sales tax
+  description: Government statutory tax levy applied to taxable labor and part charges
+  extraction_note: 'raw file value : ''Taxes'''
+  raw_names:
+  - Taxes
+  canonical: tax_amount
+  tier: 2
+  maps_to: visit.tax_amount
+- name: Total Bill Amount
+  section: Billing & Financial Metrics
+  data_type: Currency
+  rules: 'Calculated: (Labour Cost + Part Amount - Discount) + Taxes; >= 0.00'
+  description: Final net payable monetary invoice total charged for service order
+  extraction_note: 'raw file value : Total Bill amount'''
+  raw_names: []
+  canonical: null
+  tier: null
+  maps_to: null
+- name: Bill to Customer Type
+  section: Billing & Financial Metrics
+  data_type: Dropdown / List
+  rules: Customer | Warranty | Insurance | Internal
+  description: Primary financial entity or settlement account responsible for billing
+  extraction_note: 'raw file value : ''Customer, Warranty, Insurance, Internal'''
+  raw_names: []
+  canonical: null
+  tier: null
+  maps_to: null

@@ -128,6 +128,8 @@ class DocumentCoverage(BaseModel):
     status: str | None = None
     pages: int = 0
     low_quality_pages: list[int] = Field(default_factory=list)
+    sha256: str | None = None
+    path: str | None = None  # "T" spreadsheet read by columns, "D" document path; None when not read
 
 
 class ServiceHistory(BaseModel):

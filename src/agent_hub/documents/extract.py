@@ -1,13 +1,17 @@
-"""Text, tables and sheets from PDF, DOCX, XLSX/XLS, CSV and text files. CPU-bound: call in a thread."""
+"""Text, tables and sheets from PDF, DOCX, XLSX/XLS, CSV, HTML-table and text files.
+
+CPU-bound: call in a thread.
+"""
 
 from __future__ import annotations
 
 import csv
 import io
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from typing import Any
 
-from agent_hub.documents.filetypes import Kind
+from agent_hub.documents.filetypes import Kind, decode_text, delimiter
 
 MIN_PAGE_CHARS = 20  # a PDF page with less text than this is treated as scanned (needs OCR)
 MAX_ROWS = 2000  # per sheet / table
@@ -76,10 +80,17 @@ def extract(data: bytes, kind: Kind) -> Extraction:
         return _xls(data)
     if kind == "csv":
         return _csv(data)
+    if kind == "html":
+        return _html(data)
     if kind == "txt":
-        return Extraction(kind="txt", pages=[{"n": 1, "text": data.decode("utf-8", errors="replace")}])
+        return Extraction(kind="txt", pages=[{"n": 1, "text": _text(data)}])
     if kind == "image":
         return Extraction(kind="image", ocr_pages=[1])
+    if kind == "encrypted":
+        raise DocumentError(
+            "DOCUMENT_ENCRYPTED",
+            "The file is password-protected. Save it without a password and upload again.",
+        )
     raise DocumentError(
         "UNSUPPORTED_TYPE", "This file type is not supported (pdf, docx, xlsx, xls, csv, txt, images)."
     )
@@ -167,17 +178,88 @@ def _xls(data: bytes) -> Extraction:
     return result
 
 
+def _text(data: bytes) -> str:
+    text = decode_text(data)
+    return text if text is not None else data.decode("utf-8", errors="replace")
+
+
 def _csv(data: bytes) -> Extraction:
-    text = data.decode("utf-8-sig", errors="replace")
-    try:
-        dialect: Any = csv.Sniffer().sniff(text[:8192])
-    except csv.Error:
-        dialect = csv.excel
+    text = _text(data)
+    dialect: Any = csv.excel
+    found = delimiter(text[:8192])
+    if found is None:
+        try:
+            dialect = csv.Sniffer().sniff(text[:8192])
+        except csv.Error:
+            found = ","
+    reader = (
+        csv.reader(io.StringIO(text), dialect)
+        if found is None
+        else csv.reader(io.StringIO(text), delimiter=found)
+    )
     rows: list[list[str]] = []
-    for row in csv.reader(io.StringIO(text), dialect):
+    for row in reader:
         if len(rows) >= MAX_ROWS:
             break
         rows.append([_cell(v) for v in row])
     return Extraction(
         kind="csv", sheets=[{"name": "csv", "rows": _trim_rows(rows)}], truncated=len(rows) >= MAX_ROWS
     )
+
+
+class _Tables(HTMLParser):
+    """Rows of every ``<table>`` in an HTML page (what DMS "Excel" exports saved as HTML contain)."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.tables: list[list[list[str]]] = []
+        self._depth = 0
+        self._row: list[str] | None = None
+        self._cell: list[str] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "table":
+            self._depth += 1
+            if self._depth == 1:
+                self.tables.append([])
+        elif self._depth == 1 and tag == "tr":
+            self._row = []
+        elif self._depth == 1 and tag in ("td", "th") and self._row is not None:
+            self._cell = []
+        elif tag == "br" and self._cell is not None:
+            self._cell.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "table":
+            self._end_row()
+            self._depth = max(0, self._depth - 1)
+        elif self._depth == 1 and tag in ("td", "th"):
+            self._end_cell()
+        elif self._depth == 1 and tag == "tr":
+            self._end_row()
+
+    def handle_data(self, data: str) -> None:
+        if self._cell is not None:
+            self._cell.append(data)
+
+    def _end_cell(self) -> None:
+        if self._cell is not None and self._row is not None:
+            self._row.append(_cell(" ".join("".join(self._cell).split())))
+        self._cell = None
+
+    def _end_row(self) -> None:
+        self._end_cell()
+        if self._row is not None and self.tables:
+            self.tables[-1].append(self._row)
+        self._row = None
+
+
+def _html(data: bytes) -> Extraction:
+    parser = _Tables()
+    parser.feed(_text(data))
+    parser.close()
+    result = Extraction(kind="html")
+    for i, rows in enumerate(parser.tables, 1):
+        result.truncated = result.truncated or len(rows) > MAX_ROWS
+        result.sheets.append({"name": f"table {i}", "rows": _trim_rows(rows[:MAX_ROWS])})
+    return result

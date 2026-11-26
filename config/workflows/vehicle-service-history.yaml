@@ -29,6 +29,17 @@ spec:
             file_id: {type: string}
             name: {type: string}
             kind: {type: string}
+            content_type: {type: string}
+            size: {type: integer}
+            sha256: {type: string}
+            extension: {type: string}
+            extension_mismatch: {type: boolean}
+      # Filled by the upload router (declaring it opts in to per-file skipping): uploads that were empty,
+      # unsupported, password-protected or a repeat of another file. They are reported, not read.
+      skipped_uploads:
+        type: array
+        default: []
+        items: {type: object}
       hints: {type: string, default: "", description: Optional extra instructions for the extractor}
   steps:
     # Spreadsheet exports are read by column here; every other document gets parse: [{file_id}].
@@ -37,6 +48,7 @@ spec:
       for_each: "${input.documents}"
       args:
         file_id: "${item.file_id}"
+        kind: "${item.kind?}"  # detected once by the upload router
 
     - id: parse
       tool: doc.parse
@@ -301,6 +313,7 @@ spec:
         extractions: "${steps.visits.result}"
         batches: "${steps.batches.result.batches}"
         classifications: "${steps.classify.result}"
+        skipped: "${input.skipped_uploads?}"
 
   output: "${steps.checks.result}"
   # One local model serves one request at a time (OLLAMA_NUM_PARALLEL=1); queued calls would only wait out

@@ -14,7 +14,7 @@ from PIL import Image
 
 from agent_hub.documents import ocr as ocr_engine
 from agent_hub.documents.extract import DocumentError, extract
-from agent_hub.documents.filetypes import detect
+from agent_hub.documents.filetypes import detect, extension, extension_mismatch
 from agent_hub.tools.context import ToolExecContext
 from agent_hub.tools.errors import ToolFailure
 from agent_hub.tools.native.builtin.documents import ExtractArgs, OcrArgs, extract_document, ocr_document
@@ -93,13 +93,45 @@ def png_bytes() -> bytes:
         (b"hello", "notes", "txt"),
         (b"\x00\x01\x02\xff\xfe", "x", "unsupported"),
         (b"PK\x03\x04garbage", "x.zip", "unsupported"),
+        # DMS "Excel" exports that are not Excel files.
+        (b"RO No\tDate\nRO-1\t01/02/2024\n", "export.xls", "csv"),  # tab-separated text
+        (b"<html><body><table><tr><td>RO No</td></tr></table></body></html>", "export.xls", "html"),
+        ("RO No\tDate\nRO-1\t01/02/2024\n".encode("utf-16"), "export.xls", "csv"),  # UTF-16 with BOM
+        (b"a;b;c\n1;2;3\n", "rows.txt", "csv"),  # a CSV by content, whatever its name
+        (b"Oil changed, filter replaced\nBrakes checked\n", "notes.txt", "txt"),  # prose with a comma
+        ("Caf\xe9 Motors\nService done\n".encode("cp1252"), "notes", "txt"),
+        (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + "EncryptedPackage".encode("utf-16-le"), "x.xlsx", "encrypted"),
     ],
 )
 def test_detect(data: bytes, name: str, kind: str) -> None:
     assert detect(data, name)[0] == kind
 
 
+def test_extension_mismatch() -> None:
+    assert extension("Report.XLS") == "xls" and extension("README") == ""
+    assert extension_mismatch("export.xls", "html") and extension_mismatch("scan.pdf", "image")
+    assert not extension_mismatch("rows.txt", "csv") and not extension_mismatch("upload", "pdf")
+
+
 # --- extraction ------------------------------------------------------------------------------
+
+
+def test_html_and_tsv_tables() -> None:
+    html = b"""<html><body><p>Export</p><table>
+      <tr><th>RO No</th><th>Labour</th></tr>
+      <tr><td>RO-1</td><td>Oil change<br>Filter</td></tr>
+    </table><table><tr><td>second</td></tr></table></body></html>"""
+    sheets = extract(html, "html").sheets
+    assert [s["name"] for s in sheets] == ["table 1", "table 2"]
+    assert sheets[0]["rows"] == [["RO No", "Labour"], ["RO-1", "Oil change Filter"]]
+    tsv = extract(b"RO No\tKms\nRO-1\t1,200\n", "csv").sheets
+    assert tsv[0]["rows"] == [["RO No", "Kms"], ["RO-1", "1,200"]]  # the comma is not a delimiter here
+
+
+def test_encrypted_files_say_so() -> None:
+    with pytest.raises(DocumentError) as info:
+        extract(b"", "encrypted")
+    assert info.value.code == "DOCUMENT_ENCRYPTED"
 
 
 def test_pdf_text_and_scanned_pages() -> None:

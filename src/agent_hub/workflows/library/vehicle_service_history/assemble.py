@@ -626,8 +626,18 @@ def _coverage(documents: Sequence[dict[str, Any]], review: _Review) -> list[Docu
                 status=_text(doc.get("status")),
                 pages=len(doc.get("pages") or []),
                 low_quality_pages=low,
+                sha256=_text(doc.get("sha256")),
+                path=_text(doc.get("path")),
             )
         )
+        if doc.get("extension_mismatch"):
+            review.add(
+                "info",
+                "EXTENSION_MISMATCH",
+                f"documents[{i}]",
+                f"{name} is named like another file type; it was read as "
+                f"{_text(doc.get('kind')) or 'its content'}.",
+            )
         if doc.get("status") == "partial_success":
             review.add("warning", "DOCUMENT_PARTIAL", f"documents[{i}]", f"{name} was only partly converted.")
         if doc.get("truncated"):
@@ -645,16 +655,54 @@ def _coverage(documents: Sequence[dict[str, Any]], review: _Review) -> list[Docu
     return coverage
 
 
+SKIP_REASONS = {
+    "empty": "is empty",
+    "unsupported": "is not a supported file type",
+    "encrypted": "is password-protected",
+}
+
+
+def _skipped(skipped: Sequence[dict[str, Any]], start: int, review: _Review) -> list[DocumentCoverage]:
+    """Coverage rows and review items for uploads the router did not store (they are not read)."""
+    coverage: list[DocumentCoverage] = []
+    for j, upload in enumerate(skipped):
+        i = start + j
+        name = _text(upload.get("name")) or f"upload {j + 1}"
+        reason = _text(upload.get("reason")) or "unsupported"
+        coverage.append(
+            DocumentCoverage(
+                document=name,
+                kind=_text(upload.get("kind")),
+                status=reason,
+                sha256=_text(upload.get("sha256")),
+            )
+        )
+        if reason == "duplicate":
+            first = _text(upload.get("duplicate_of")) or "another upload"
+            review.add(
+                "info",
+                "UPLOAD_DUPLICATE",
+                f"documents[{i}]",
+                f"{name} is the same file as {first}; read once.",
+            )
+        else:
+            text = SKIP_REASONS.get(reason, "could not be read")
+            review.add("warning", "UPLOAD_SKIPPED", f"documents[{i}]", f"{name} {text} and was not read.")
+    return coverage
+
+
 def assemble(
     documents: Sequence[dict[str, Any]],
     extractions: Sequence[dict[str, Any] | None],
     classifications: Sequence[dict[str, Any] | None] = (),
     *,
     notes: Sequence[tuple[int, str]] = (),
+    skipped: Sequence[dict[str, Any]] = (),
     today: date | None = None,
 ) -> ServiceHistory:
     review = _Review()
     coverage = _coverage(documents, review)
+    skipped_coverage = _skipped(skipped, len(coverage), review)
     for position, text in notes:
         review.add("info", "TABLE_READ", f"documents[{position}]", text)
     per_document: list[tuple[int, str, dict[str, Any]]] = []
@@ -701,7 +749,11 @@ def assemble(
             "error", "NO_SERVICE_VISITS", "service_visits", "No service visits were found in the documents."
         )
     return ServiceHistory(
-        vehicle=vehicle, service_visits=visits, extras=extras, review=review.items, documents=coverage
+        vehicle=vehicle,
+        service_visits=visits,
+        extras=extras,
+        review=review.items,
+        documents=[*coverage, *skipped_coverage],
     )
 
 
@@ -759,6 +811,7 @@ def combine(
     batches: Sequence[dict[str, Any]] = (),
     classifications: Sequence[dict[str, Any] | None] = (),
     *,
+    skipped: Sequence[dict[str, Any]] = (),
     today: date | None = None,
 ) -> ServiceHistory:
     """Put the workflow's per-document results back in upload order and assemble them.
@@ -766,7 +819,7 @@ def combine(
     ``tables`` has one ``vehicle.read_table`` result per uploaded document. Spreadsheets it read take their
     extraction from ``table_extractions`` (by ``extraction_file_id``); the other documents went through
     ``doc.parse`` and the ``visits`` model step, so ``parsed`` and ``extractions`` list them in the same
-    order.
+    order. ``skipped`` lists the uploads the router did not store; they are reported after the others.
     """
     documents: list[dict[str, Any]] = []
     per_document: list[dict[str, Any] | None] = []
@@ -774,6 +827,7 @@ def combine(
     pending = 0
     for i, table in enumerate(tables):
         name = _text(table.get("document")) or f"document {i + 1}"
+        intake: dict[str, Any] = {k: table[k] for k in ("sha256", "path", "extension_mismatch") if k in table}
         if table.get("tabular"):
             documents.append(
                 {
@@ -784,6 +838,7 @@ def combine(
                     "pages": [],
                     "low_quality": [],
                     "truncated": False,
+                    **intake,
                 }
             )
             per_document.append(table_extractions.get(_text(table.get("extraction_file_id")) or ""))
@@ -791,10 +846,12 @@ def combine(
             if unused := table.get("unused_columns"):
                 notes.append((i, f"{name}: columns not used: {', '.join(map(str, unused))}."))
             continue
-        if pending < len(parsed):
-            documents.append(parsed[pending])
+        if pending < len(parsed) and isinstance(parsed[pending], dict):
+            documents.append({**parsed[pending], **intake})
         else:
-            documents.append({"document": name, "file_id": table.get("file_id"), "status": "failure"})
+            documents.append(
+                {"document": name, "file_id": table.get("file_id"), "status": "failure", **intake}
+            )
         per_document.append(extractions[pending] if pending < len(extractions) else None)
         pending += 1
     labels = labels_for(batches, classifications)
@@ -803,5 +860,6 @@ def combine(
         per_document,
         [labels.get(i) for i in range(len(documents))],
         notes=notes,
+        skipped=skipped,
         today=today,
     )

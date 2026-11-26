@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -64,6 +65,19 @@ WORKFLOWS = {
             },
             output={"documents": "${input.documents}", "extra": "${input.extra?}"},
         ),
+        workflow(
+            "docs-skip",
+            [{"id": "seen", "tool": "hub.echo", "args": {"text": "names: ${input.documents.*.name}"}}],
+            input={
+                "type": "object",
+                "required": ["documents"],
+                "properties": {
+                    "documents": {"type": "array", "minItems": 1, "items": {"type": "object"}},
+                    "skipped_uploads": {"type": "array", "items": {"type": "object"}},
+                },
+            },
+            output={"documents": "${input.documents}", "skipped": "${input.skipped_uploads}"},
+        ),
     )
 }
 
@@ -114,6 +128,7 @@ async def test_list_and_describe(client: httpx.AsyncClient) -> None:
         "denied",
         "doc-echo",
         "docs-echo",
+        "docs-skip",
         "echo-chain",
         "needs-approval",
         "writes",
@@ -195,7 +210,10 @@ async def test_multipart_upload_stores_the_file_and_injects_a_reference(client: 
             "name": "invoice.pdf",
             "content_type": "application/pdf",
             "size": len(big),
+            "sha256": hashlib.sha256(big).hexdigest(),
             "kind": "pdf",
+            "extension": "pdf",
+            "extension_mismatch": False,
         },
         "note": "hi",
     }
@@ -213,6 +231,37 @@ async def test_multipart_rejects_unsupported_and_conflicting_parts(client: httpx
     assert twice.status_code == 400
     not_json = await upload(client, {"document": ("a.pdf", PDF, "application/pdf")}, {"input": "{oops"})
     assert not_json.status_code == 400
+
+
+async def test_opted_in_workflow_skips_unusable_and_repeated_files(client: httpx.AsyncClient) -> None:
+    exe = b"MZ\x90\x00\x03\x00\x00\x00"
+    files = [
+        ("documents", ("invoice.pdf", PDF, "application/pdf")),
+        ("documents", ("copy.pdf", PDF, "application/pdf")),
+        ("documents", ("tool.exe", exe, "application/octet-stream")),
+        ("documents", ("empty.csv", b"", "text/csv")),
+        ("documents", ("rows.xls", b"a\tb\n1\t2\n", "application/vnd.ms-excel")),  # TSV saved as .xls
+    ]
+    response = await client.post("/v1/workflows/docs-skip/invoke", files=files, headers=identity())
+    assert response.status_code == 200, response.text
+    output = response.json()["output"]
+    assert [(d["name"], d["kind"], d["extension_mismatch"]) for d in output["documents"]] == [
+        ("invoice.pdf", "pdf", False),
+        ("rows.xls", "csv", True),
+    ]
+    assert [(s["name"], s["reason"], s["duplicate_of"]) for s in output["skipped"]] == [
+        ("copy.pdf", "duplicate", "invoice.pdf"),
+        ("tool.exe", "unsupported", None),
+        ("empty.csv", "empty", None),
+    ]
+    assert output["skipped"][0]["sha256"] == hashlib.sha256(PDF).hexdigest()
+
+    nothing = await client.post(
+        "/v1/workflows/docs-skip/invoke",
+        files=[("documents", ("tool.exe", exe, "application/octet-stream"))],
+        headers=identity(),
+    )
+    assert nothing.status_code == 415 and "No usable file" in nothing.json()["error"]["message"]
 
 
 async def test_several_files_under_one_part_become_a_list(client: httpx.AsyncClient) -> None:

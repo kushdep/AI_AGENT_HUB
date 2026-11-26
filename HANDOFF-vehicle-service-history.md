@@ -1,0 +1,176 @@
+# Handoff: vehicle-service-history workflow (Agent Hub)
+
+Context for continuing this work in another Claude session. Last updated 2026-11-25, 21:45 IST.
+
+## 1. Goal
+
+Read a vehicle's service documents and return exactly the data needed to fill the **Vahan Service History report template** (`~/Downloads/Vahan_Service_History_Final 1.pdf`). Field names follow the data dictionary (`~/Downloads/Service History data_Organized (1).xlsx`, sheet "Parameters - Data Dictionry"). It lists canonical names, "Raw OEM Field Variations", and 20 OEM sheets that give raw column names in "Extracted from raw parameter '...'".
+
+- The test file is `~/Downloads/Audi.xlsx`: an Audi DMS export, one row per visit, with 21 visits and 248 labour/part lines.
+- The user calls the **`vehicle-service-history`** workflow. **`document-fields`** is the generic invoice workflow; it returns irrelevant invoice fields and must not be used for this.
+- The user is frustrated by slowness and irrelevant output. Keep answers short and keep the response limited to template data.
+
+## 2. Environment
+
+- **Project:** `/Users/anshulgupta/Documents/Projects/AI Service`. It is Agent Hub: FastAPI, MongoDB (db `agent_hub`), Redis, docker compose.
+  - The API is at `http://localhost:8080`; health is internal on :9000.
+  - Rebuild with `make up`.
+  - Branch `main`. All the work below is **uncommitted**.
+- **Python tools:** the `.venv/bin/*` shebangs point at a different copy (`~/Desktop/Agentic_AI/agent-hub`), so always use:
+  - `uv run python -m pytest`
+  - `uv run python -m mypy src`
+  - `uv run ruff check …` and `uv run ruff format …`
+  - `uv run python .venv/bin/lint-imports`
+- **Machine:** a 16 GB Mac under heavy memory pressure and swap.
+  - The Docker VM takes about 6.4 GB (7.7 GB allowance; containers use ~1.7 GB).
+  - The LM Studio model takes ~6 GB and docling-serve ~1.3 GB.
+- **LM Studio:** model `qwen/qwen3.5-9b`.
+  - It generates ~18 tok/s and processes prompts at ~160 tok/s under memory pressure.
+  - After a restart or a JIT load it comes back at its defaults (context 8192, parallel 4). The current state is 8192/4.
+  - To set the context manually: `export PATH="$HOME/.lmstudio/bin:$PATH"; lms load qwen/qwen3.5-9b --context-length 32768 --parallel 1 --identifier qwen/qwen3.5-9b -y`. Use 16384 if memory is tight.
+  - Logs: `~/.lmstudio/server-logs/2026-11/2026-11-25.1.log`.
+- **Tenancy:**
+  - The `X-Tenant-Id` header is the tenant's external_ref **`acme`**. The internal id `ten_01m88mgenz89zz33ndq358pynp` gives a 403 TENANT_NOT_PROVISIONED.
+  - Other headers: `X-User-Id: user-1`, `X-Roles: tenant.admin`. tenant.admin maps to hub.admin, hub.approver, hub.tool_invoker and hub.user.
+- **Tool grants** are per tenant (collection `tool_grants`). Admin endpoint: `POST /v1/tool-grants`. Grants are **done** for `vehicle.read_table` and `vehicle.plan_classification` (role hub.tool_invoker, callers direct+agent). `vehicle.assemble_history` was already granted.
+- **Security:**
+  - The user once pasted the raw gateway token in chat. Never repeat it; it should be rotated with `make secrets` (or delete `secrets/` and run `make up`).
+  - Claude's permission classifier blocked Claude from calling the Hub with admin roles and the token from `secrets/gateway_token`. Don't work around it; **the user runs those curl commands**.
+
+## 3. Hub mechanics that matter
+
+- **Workflows** are YAML DAGs in `config/workflows/`.
+  - Step types: `tool` and `llm` steps, `for_each`, and a step-level `if` (which cannot reference `item`).
+  - Templating: `${...}` with `?`, `??` and the `*` wildcard. The wildcard flattens list results, so a per-item list such as `parse: []` / `[{file_id}]` works as a filter.
+- **Tool results over 64 KB** (`tool_result_inline_max_bytes`) go to artifacts with `result: None`, and the workflow runner doesn't resolve `result_ref`.
+  - So large data goes through the file store (`ctx.files.put/get/read`) and is passed on by file ID.
+  - LLM steps accept `documents: [file_ids]`, whose text is appended to the prompt.
+- **Errors:** model errors are in `src/agent_hub/llm/errors.py`; the retry policy is in `src/agent_hub/llm/client.py` `_execute` (~line 326).
+  - `BadRequestError` (HTTP 400) becomes `ModelBadRequest` (not retryable).
+  - Connection errors and 5xx are retried twice (0.5 s, 1.5 s backoff), then raise `ModelUnavailable`.
+- **Audit:** collection `audit_log` (fields: occurred_at, action, target_id, outcome, request_id). The `runs` collection was empty for these workflow invokes.
+
+## 4. What was built (all uncommitted)
+
+The package is `src/agent_hub/workflows/library/vehicle_service_history/`.
+
+| File | Purpose |
+|---|---|
+| `models.py` | The template-aligned contract (`Vehicle`, `ServiceLine`, `ServiceVisit` and `ServiceHistory`, which holds vehicle, service_visits, extras, review and documents). |
+| `columns.py` | Header → (role, field) mapping built from the dictionary and OEM sheets. Roles: VEHICLE/VISIT/LINE/TAX/HINT/IGNORE. Also `WMI_MAKES` (VIN prefix → make, e.g. WAU = Audi), `normalise_header` and `role_of`. |
+| `table.py` | `read_sheets()`: reads spreadsheet exports with no model (details below). |
+| `batches.py` | `plan()`: splits visits into batches of ≤4 visits and ≤48 lines, written as compact text, so each classify call fits an 8k context. |
+| `assemble.py` | `assemble()` (legacy path), `combine()` (rebuilds upload order across tabular and parsed docs), `labels_for()` (maps batch answers back to visits and lines), and the checks. |
+| `tool.py` | Three native tools: `vehicle.read_table` v1, `vehicle.plan_classification` v1, `vehicle.assemble_history` v3. |
+| `evaluation.py`, `cli.py`, `config/evals/vehicle-service-history.json` (rev 2) | Evaluation using visit_recall and visit_precision. |
+
+**Contract fields:**
+- **Vehicle:** vin, registration_number, make, model, variant, model_year, engine_number, fuel_type, body_type, transmission, engine_capacity_cc, seating_capacity, color, vehicle_category, registration_date, registration_state, rto, rc_status, customer_name, ownership_sequence, ownership_type, financer_name, financing_status, loan_type, source.
+- **ServiceVisit:** repair_order_number, invoice_number, service_date, delivery_date, odometer_reading, dealer_name, dealer_code, dealer_city, service_advisor, customer_complaint, service_type, settlement_type, key_work (≤3), total_parts_amount, total_labor_amount, discount_amount, tax_amount, total_invoice_amount, next_service_due_date, lines, source.
+- **ServiceLine:** line_type (labour/part/other), operation_code, operation_description, labor_hours, part_number, part_description, part_quantity, part_unit_price, amount, component, action, body_panel, view, source.
+
+**What `table.py` handles:**
+- **One row per visit** (Audi): labour and part cells are comma-separated lists. Descriptions and codes are sorted *separately*, so codes are attached only when the lists look aligned; otherwise there is a "codes were not attached" note.
+- **One row per line:** rows are grouped by RO or invoice number.
+- **Amounts:** Amount is parts + labour before tax, so when the total ≈ parts + labour and tax > 0, the taxes (GST Total, VAT, Service Tax, CGST/IGST/SGST/UTGST) are added.
+- **Hints:** the workshop's service category and billing words, and warranty amounts, are passed to the model.
+- **Vehicle block:** the most frequent value per field; make comes from the VIN when there's no make column.
+- **Other columns:** constant unknown columns become `extras`, varying ones are listed in `unused_columns`, and contact columns are dropped.
+
+**Workflow `config/workflows/vehicle-service-history.yaml`:**
+
+| Step | What it does |
+|---|---|
+| `tables` | `vehicle.read_table` for each document |
+| `parse` | `doc.parse`, only for files that aren't service tables |
+| `vision` | Images |
+| `visits` | LLM extraction for non-tabular docs |
+| `batches` | `vehicle.plan_classification` |
+| `classify` | LLM for each batch: service_type, settlement_type, key_work, and components with line numbers |
+| `checks` | `vehicle.assemble_history` |
+
+Settings: `timeout_s 900`, `max_parallel 1`, `max_items 60`.
+
+**Other changed files:**
+- **Tests:** `tests/unit/workflows/test_vehicle_service_history_{assemble,workflow,evaluation,table}.py`.
+- **Docs:** `docs/implementation/vahan-report-field-mapping.md` (per-page template mapping, plus "How documents are read") and `docs/implementation/local-llm-vehicle-service-history-plan.md`.
+- The git status also shows earlier uncommitted work: a direct LLM client (`llm/factory.py`, LM Studio aliases), docling, and document-fields.
+
+**Checks at last run:**
+- 906 passed, 20 skipped.
+- mypy is clean.
+- Ruff is clean on changed files.
+- Import contracts: only the pre-existing broken `common.jsonutil -> bson`.
+
+The Hub is rebuilt and the tools are registered.
+
+## 5. Live results on Audi.xlsx (2026-11-25)
+
+| Time (IST) | Request id | Result |
+|---|---|---|
+| 19:23–19:26 | req_01m89fqabcd63v6c0b2w1eff74 | **failed.** Saved in `vsh-result.json`. Classify batches 1–2 succeeded; 3–5 got `MODEL_BAD_REQUEST` "Model rejected the request: Model unloaded."; 6–7 got `MODEL_UNAVAILABLE`; `checks` was skipped. |
+| 19:27–19:32 | req_01m89fye4yac4af2j7q3zsw3je | **succeeded** (305 s). Output went to the user's Postman; not saved. |
+| 21:19 | req_01m89paqh3gt1h1av35xvbt6dt | **failed** after 15 s, during classify (reason not checked yet; LM Studio was probably still loading). |
+| 21:28–21:33 | req_01m89pw2whydx4y97g02gnh2a8 | **succeeded** (271 s). Output in Postman; not saved. |
+
+**Root cause of the 19:26 failure:**
+1. At 19:25:40, LM Studio's model process crashed with `[ERROR][qwen/qwen3.5-9b] Error: Channel Error`, most likely from memory pressure.
+2. The JIT reload then failed twice: `Failed to load model … Operation canceled` and `… Error loading model`.
+3. The LM Studio server restarted at 19:26:24.
+4. Meanwhile the Hub:
+   - treated LM Studio's HTTP 400 "Model unloaded." as a permanent `ModelBadRequest`, with no retry;
+   - used up its 2 short retries (0.5 s and 1.5 s) on connection errors;
+   - failed the whole `classify` step because one item failed, so `checks` never ran.
+
+**Classification quality** (from the successful batches in the LM Studio log): the answers are plausible but rough. Examples:
+- Many lines are lumped under "Other / Inspected".
+- A wheel-speed sensor is tagged "Wheel Alignment & Balancing".
+- "Glass / Paint Work" appears.
+- Almost every visit gets settlement "Customer Paid".
+
+The prompt needs tuning once the full output is checked.
+
+## 6. Next steps (not done yet)
+
+1. **Treat model reloads as transient** in `src/agent_hub/llm/client.py` `_execute`.
+   - A 400 or stream error whose text contains `model unloaded`, `failed to load model`, `channel error`, `operation canceled` or `error loading model` should be retried like an unavailable model, not raised as `ModelBadRequest`.
+   - Use a longer backoff for the direct (LM Studio) client, e.g. 2, 5, 10, 20 s, because a reload takes ~10–20 s.
+   - Add a marker list plus a helper next to `is_context_error` in `llm/errors.py`, and unit tests in `tests/unit/llm/test_model_client.py` and `test_direct_model_client.py`.
+2. **Don't fail the whole run for one failed classify batch.**
+   - Check whether the workflow engine (`src/agent_hub/workflows/` runner/spec) supports item-level failure tolerance for `for_each`. A grep for `continue_on_error|on_error|allow_fail|partial` in `src/agent_hub/workflows/*.py` found nothing at the top level; check deeper.
+   - If there is none, add an option (e.g. `on_item_error: continue` → the item result is null). `labels_for` already treats a `None` answer as "leave those visits unclassified".
+   - Then `checks` should add a review item for the unclassified visits.
+3. **Save and check a successful output.**
+   - Ask the user to run the curl below (it writes `vsh-result.json`), or to save their Postman response.
+   - Verify 21 visits, the vehicle block (VIN `WAUZDE8U1EY002099`, reg `TN10AP9988`, make Audi, model Q3, variant "Audi Q3 quattro 35 TDI"), amounts, taxes and review items against Audi.xlsx and the template mapping doc.
+4. **Tune the classify prompt** using the issues in section 5.
+5. Optional:
+   - Smarter splitting of upper-case part names containing commas ("BUTT CONNECTOR, WATERTIGHT" is split into two lines today).
+   - Lower Docker's memory allowance (ask the user first).
+   - Commit the work (ask the user first; branch off `main`).
+
+## 7. Commands (the user runs these from the project folder)
+
+Run the workflow and save the result:
+
+```bash
+curl -sS -X POST http://localhost:8080/v1/workflows/vehicle-service-history/invoke -H "Authorization: Bearer $(cat secrets/gateway_token)" -H "X-Tenant-Id: acme" -H "X-User-Id: user-1" -H "X-Roles: tenant.admin" -F "documents=@/Users/anshulgupta/Downloads/Audi.xlsx" --max-time 900 -o vsh-result.json && jq '{status, steps: (.steps|map_values(.status)), visits: (.output.service_visits|length)}' vsh-result.json
+```
+
+Inspect a failed step:
+
+```bash
+jq -c '.steps.classify | {status, error, items: (.items|map({status, err: .error.code}))}' vsh-result.json
+```
+
+See the audit trail since a time (UTC):
+
+```bash
+docker compose exec -T mongo mongosh agent_hub --quiet --eval 'db.audit_log.find({occurred_at:{$gte:new Date("2026-11-25T13:55:00Z")}}).sort({seq:1}).forEach(r=>print([r.occurred_at.toISOString().slice(11,19), r.action, r.target_id, r.outcome, r.request_id].join(" ")))'
+```
+
+Check what LM Studio has loaded:
+
+```bash
+export PATH="$HOME/.lmstudio/bin:$PATH"; lms ps
+```

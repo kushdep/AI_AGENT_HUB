@@ -206,5 +206,7 @@ documents, check totals, and to audit each printed value back to its document an
 `CLASSIFICATION_LINE_UNKNOWN` and `CLASSIFICATION_LINE_CONFLICT` (the classifier named a line the visit lacks,
 or one line under two groups), `SERVICE_NUMBER_INVALID` (a service number outside 1-100, ignored), `NO_LINES`
 (info), `DOCUMENT_PARTIAL`, `DOCUMENT_TRUNCATED`, `PAGES_RE_READ` (info), `EXTRACTION_MISSING` and
-`NO_SERVICE_VISITS` (errors), and `TABLE_READ` (info: how a spreadsheet was read). Values are never changed by a check; the report decides whether to print a
+`NO_SERVICE_VISITS` (errors), `TABLE_READ` (info: how a spreadsheet was read), and the intake items
+`UPLOAD_SKIPPED` (warning: an upload that was empty, unsupported or password-protected), `UPLOAD_DUPLICATE` and
+`EXTENSION_MISMATCH` (info). Values are never changed by a check; the report decides whether to print a
 flagged value.

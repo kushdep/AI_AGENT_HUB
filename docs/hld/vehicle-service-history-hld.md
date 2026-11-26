@@ -1,0 +1,397 @@
+# Vehicle Service History Workflow: High-Level Design
+
+**Status:** draft (2026-11-26). Describes the workflow as built on branch `feature/vehicle-service-history`
+(section 4) and the target flow with a format registry and central evaluator (section 5, **Planned**).
+**Related:** [HLD.md](HLD.md) (the Hub platform), [vahan-report-field-mapping.md](../implementation/vahan-report-field-mapping.md)
+(template page by page), [service-history-db](../implementation/service-history-db/README.md) (MongoDB schema),
+[local-llm-vehicle-service-history-plan.md](../implementation/local-llm-vehicle-service-history-plan.md).
+
+---
+
+## 1. Purpose
+
+A user uploads a vehicle's service records: a dealer DMS export (XLSX/XLS/CSV), invoices, job cards or photos.
+The workflow returns one JSON document holding exactly the data the **Vahan Service History report** needs: the
+vehicle, every service visit with its labour and part lines, the classifications the report prints (service
+type, billing type, key work, component, action, body panel) and a review list of anything a person should
+check. The backend stores that JSON in MongoDB and builds the report from it.
+
+| In scope (AI service) | Out of scope (backend) |
+|---|---|
+| Reading spreadsheets, PDFs, scans and photos | Storing documents in MongoDB |
+| Mapping each brand's column names to standard fields | Vahan/RTO lookup (registration, ownership, finance) |
+| Classifying visits and lines into the template's fixed values | Report totals, averages, repeat repairs |
+| Validating values (VIN, totals, dates, odometer) as review items | Health score and service schedules |
+| Merging several documents of one vehicle | Rendering the PDF |
+
+**Principle:** extract and classify, never calculate. Anything that can be computed from the stored visits is
+left to the backend, so a report always matches its data.
+
+## 2. Inputs that define the design
+
+| Input | Role |
+|---|---|
+| *Service History data_Organized.xlsx* | **How to read.** 42 standard fields, the names 20 brands use for them, and one sheet per brand describing its export. Built into `columns.py`. |
+| *Vahan_Service_History_Final.pdf* | **What to produce.** The 8-page report template; its fixed value lists live in `taxonomy.py`. |
+| *service-history-db/schema.js* | **Where it goes.** The MongoDB collections the response is saved into. |
+
+## 3. System context
+
+```mermaid
+flowchart LR
+  User["User / app"] -->|upload files| Backend
+  Backend -->|"POST /v1/workflows/vehicle-service-history/invoke<br/>multipart: documents[]"| Hub["AI Agent Hub<br/>vehicle-service-history workflow"]
+  Hub --> Docling["docling-serve<br/>PDF / image to text"]
+  Hub --> LLM["Local model (LM Studio, qwen3.5-9b)<br/>via model aliases fast, vision"]
+  Hub -->|"JSON: vehicle, service_visits, extras, review, documents"| Backend
+  Backend --> Mongo[("MongoDB<br/>vehicles, service_visits,<br/>source_documents, vehicle_reports")]
+  Backend --> Vahan["Vahan / RTO lookup"]
+  Mongo --> Report["Report PDF"]
+```
+
+The backend calls the Hub's workflow API with the gateway service token and tenant headers, like any other
+Hub client. The Hub needs tool grants for `vehicle.read_table`, `vehicle.plan_classification` and
+`vehicle.assemble_history` for the tenant.
+
+## 4. Workflow (current)
+
+Defined in [vehicle-service-history.yaml](../../config/workflows/vehicle-service-history.yaml). Steps form a DAG
+and `for_each` steps run once per item. `max_parallel: 1`, because one local model serves one request at a time.
+`timeout_s: 900`, `max_items: 60`.
+
+```mermaid
+flowchart TD
+  In["documents[]"] --> T["1 tables<br/>vehicle.read_table<br/>(per document)"]
+  T -->|spreadsheet| X1["visits read from columns<br/>(no model)"]
+  T -->|"anything else"| P["2 parse<br/>doc.parse (Docling)"]
+  P -->|"low-quality pages"| V["3 vision<br/>LLM transcribes the page image"]
+  P --> E["4 visits<br/>LLM extracts visits + lines"]
+  V --> E
+  X1 --> B["5 batches<br/>vehicle.plan_classification<br/>+ wording rules"]
+  E --> B
+  B --> C["6 classify<br/>LLM per batch of ≤4 visits"]
+  C --> K["7 checks<br/>vehicle.assemble_history<br/>merge + validate"]
+  X1 --> K
+  E --> K
+  K --> Out["ServiceHistory JSON"]
+```
+
+| # | Step | Kind | What it does |
+|---|---|---|---|
+| 1 | `tables` | tool `vehicle.read_table` | Detects the file type. Spreadsheets are read by column into visits and lines; other files are passed on to `parse`. |
+| 2 | `parse` | tool `doc.parse` | Converts PDF/DOCX/images to Markdown with page markers through docling-serve; flags pages with too little text. |
+| 3 | `vision` | LLM (`vision`) | Transcribes each low-quality page from its image. |
+| 4 | `visits` | LLM (`fast`) | Extracts vehicle, visits and lines from the text, in the same shape step 1 produces. |
+| 5 | `batches` | tool `vehicle.plan_classification` | Splits all visits into batches of ≤4 visits / ≈48 lines, so each call fits an 8k-token model. Labels lines whose wording names their component. |
+| 6 | `classify` | LLM (`fast`) | Per batch: service type, settlement type, key work, and components for the lines still unlabelled. |
+| 7 | `checks` | tool `vehicle.assemble_history` | Merges everything in upload order, applies labels, validates, and returns the response. |
+
+A spreadsheet takes path 1 → 5 → 6 → 7: no model reads it, and the only model calls are the classification.
+For Audi.xlsx (21 visits, 248 lines) that is 7 calls, about 4.5 minutes on the local model.
+
+## 5. Target flow: format registry and central evaluator (Planned)
+
+The current workflow (section 4) is replaced by the flow below. Two ideas drive it: **code wherever the format
+is known, the model only where it is not**, and **one evaluator checks every record, whatever path it came
+from**, before anything reaches the database.
+
+```mermaid
+flowchart TD
+  IN["Upload: documents[]"] --> TYPE{"File type?"}
+
+  %% Spreadsheet path
+  TYPE -->|"xlsx / xls / csv"| RD["Read sheet<br/>find header row"]
+  RD --> DET{"Known format?<br/>(match headers)"}
+  DET -->|yes| ENG["Engine (code)<br/>read rows with format profile"]
+  DET -->|no| MAP["LLM: map columns<br/>(header + 3 sample rows)"]
+  MAP --> ENG
+
+  %% Document path
+  TYPE -->|"pdf / docx / image"| PARSE["Parse (Docling)<br/>text + tables per page"]
+  PARSE --> LQ{"Low-quality pages?"}
+  LQ -->|yes| VIS["Vision LLM<br/>re-read page image"]
+  LQ -->|no| LAY
+  VIS --> LAY{"Known document layout?"}
+  LAY -->|yes| CEX["Code extract<br/>labels + tables"]
+  LAY -->|no| LEX["LLM extract<br/>visits + lines"]
+
+  %% Registry
+  REG[("Format registry<br/>brand spreadsheet profiles<br/>+ document layouts")]
+  REG -.-> DET
+  REG -.-> ENG
+  REG -.-> LAY
+  MAP -.->|"saved after approval"| REG
+
+  %% Central evaluator
+  ENG --> EV
+  CEX --> EV
+  LEX --> EV
+  subgraph EVALUATOR["Central Evaluator — one rule set for all paths"]
+    EV{"Check every field<br/>missing · wrong type · not allowed · totals · dates · odometer"}
+    EV -->|"required fields fail"| FIX["LLM repair<br/>failing fields only + expected format"]
+    FIX --> RE{"Check again"}
+    RE -->|fail| NUL["null + review item"]
+  end
+
+  %% Classification
+  EV -->|ok| CLS
+  RE -->|ok| CLS
+  NUL --> CLS
+  CLS{"Classify<br/>can code decide?"}
+  CLS -->|yes| CODE["Code labels<br/>value maps + wording rules"]
+  CLS -->|leftovers| LCL["LLM classify<br/>small batches, fixed values only"]
+  LCL --> CODE
+
+  %% Output
+  CODE --> ASM["Assemble<br/>merge per RO · sort · review list"]
+  ASM --> OUT["Response in DB shape"]
+  OUT --> BE["Backend → MongoDB → Report"]
+```
+
+Every step of this flow, with its logic, decision and what it reports for monitoring, is broken down in
+[vehicle-service-history-steps.md](../implementation/vehicle-service-history-steps.md).
+
+### 5.1 Read: two entry paths by file type
+
+| File type | Known format | Unknown format |
+|---|---|---|
+| Spreadsheet (xlsx, xls, csv) | The engine reads every row with the format's profile. No model. | The model maps the columns only (header row + 3 sample rows, one short call); the same engine then reads the rows. |
+| Document (pdf, docx, image) | Code extracts fields from the known layout: labels such as "RO No:" and Docling's tables read by their headers. | The model extracts visits and lines (today's `visits` step). |
+
+For documents, the **low-quality check and vision** fix the *reading* (were the words read correctly?), while
+**extraction** finds the *fields* (which number is the odometer, which rows are parts). A page Docling read well
+skips vision but still needs extraction, because it is text, not columns.
+
+Asking the model for a column mapping, rather than every row, keeps an unknown spreadsheet to one short call,
+means the model cannot invent rows, and produces a profile that can be reused.
+
+### 5.2 Format registry
+
+One profile per format, built from the brand sheets of *Service History data_Organized.xlsx* (the "A, B, C, D"
+of the design sketch). Today this knowledge is spread across `columns.py` and `table.py` for all brands at once.
+
+| Part of a profile | Audi example |
+|---|---|
+| Signature (headers that identify it) | `RO No`, `RO Type`, `Mileage In`, `Labor Description` |
+| Column map | `Mileage In` → `odometer_reading` |
+| Layout | one row per visit; labour and parts as comma-separated lists |
+| Value maps | RO Type "Maintenance" → Regular Service / PERIODIC_MAINTENANCE; "PDI" → Other / PRE_DELIVERY_INSPECTION |
+| Quirks | `Amount` is before tax, so tax is added; codes are sorted separately from descriptions |
+| Required fields | repair order number, service date, odometer, total |
+
+**Detection** scores the file's header row against each profile's signature; a high match (for example ≥ 80% of
+the signature) selects the format, otherwise the file is treated as unknown. A profile drafted by the model for
+an unknown format is added to the registry after a person approves it, so that format needs no model next time.
+Document layouts are added only for layouts received often: invoice designs vary far more than DMS exports.
+
+### 5.3 Central evaluator
+
+One module and one rule set, applied to the records of every path. It replaces the checks now spread through
+`assemble.py` (section 9).
+
+| Check | Example failure |
+|---|---|
+| Required field present (Tier 1 of the data dictionary) | a visit with no repair order number or date |
+| Type and format | date `31/13/2019`; odometer `"abc"` |
+| Allowed values | an RO Type the format's value map does not know |
+| Cross-field | parts + labour + tax ≠ total; delivery before service |
+| Across records | odometer decreases; one repair order with two different totals |
+
+- The result is a **status per field** (ok, missing, invalid), so a repair can name exactly what to fix.
+- **Repair:** when required fields fail, the model gets only the failing rows and fields, the raw text, and the
+  expected format and allowed values. Its answer must fit a JSON Schema and is **checked again with the same
+  rules**; model output is never trusted unchecked.
+- **One repair attempt.** A field that still fails stays null and becomes a review item. Nothing is silently
+  guessed.
+
+### 5.4 Classify, assemble, return
+
+- **Classify:** value maps and wording rules set service type, billing, component, action and key work in code;
+  the model classifies only the leftovers, in small batches, with the template's fixed values (section 7).
+- **Assemble:** merges documents of one repair order into one visit, sorts by date, collects the review list.
+- **Return:** the response in the MongoDB shape (section 8); the backend stores it (section 10).
+
+### 5.5 Mapping to today's code
+
+| Target piece | Built from |
+|---|---|
+| Format registry | `columns.py` + the brand sheets, split into one profile per brand |
+| Detect + engine | `table.py` (`_header_row`, `_build_visit`, `_list_lines`) |
+| Central evaluator | `assemble.py` checks: `_check_vehicle`, `_check_totals`, `_check_dates`, `_check_odometer`, `_check_line_labels` |
+| Classify (code) | `rules.py` + new brand value maps |
+| LLM extract / classify | today's `visits` and `classify` steps |
+| Assemble | `assemble.py` without the checks |
+
+### 5.6 Example: Audi.xlsx
+
+`xlsx` → read → detected as format A (Audi) → engine reads 21 visits and 248 lines → evaluator passes → Audi
+value maps and wording rules label most of it → the model classifies only leftover lines (PASTE, BOLT…) →
+assemble → response. About a second plus one or two short model calls, against 7 calls and ~4.5 minutes today.
+
+## 6. Components
+
+Code is in `src/agent_hub/workflows/library/vehicle_service_history/`.
+
+| Module | Responsibility |
+|---|---|
+| `columns.py` | Header name → (role, standard field), from the data dictionary and the 20 brand sheets. Roles: vehicle, visit, line, tax, hint, ignore. VIN prefix → make. |
+| `table.py` | Reads spreadsheets without a model. Finds the header row; groups rows into visits; handles one-row-per-visit (comma-list cells, Audi) and one-row-per-line (Nissan, MG) layouts; adds tax when the amount column is pre-tax; keeps the workshop's own service type and warranty amounts as hints for classification. |
+| `rules.py` | Labels lines from their wording ("5W30" → Engine Oil, "speed sensor" → Electrical, "Pick Up & Drop" → no component) and finds positions (front/rear, LH/RH). Rule labels win over the model's. |
+| `batches.py` | Splits visits into classification batches and writes each as compact numbered text. |
+| `taxonomy.py` | The template's fixed values: service types, billing types, actions, components, body panels and their report view. The workflow YAML repeats them as enums; a test keeps both in step. |
+| `assemble.py` | Maps batch answers back to visits and lines, merges documents (an invoice and a job card of one repair order become one visit), normalises dates and numbers, runs the checks. |
+| `models.py` | The response contract (Pydantic). |
+| `tool.py` | The three native tools and their file-store plumbing. |
+| `evaluation.py` | Scores responses against labelled cases (`agent-hub eval-extraction`). |
+
+**Passing data between steps.** Tool results over 64 KB are not passed between steps, so large data (a
+spreadsheet's visits, a batch's text) is written to the Hub file store and passed by `file_id`.
+
+## 7. Classification strategy
+
+The report prints fixed values, and a small local model is slow and unreliable at choosing them. The design
+uses code first and the model second:
+
+```mermaid
+flowchart LR
+  L["Each line / visit"] --> R{"Wording rule<br/>or brand value map?"}
+  R -->|yes| D["Label from code<br/>(deterministic)"]
+  R -->|no| M["Model chooses from<br/>the schema enum"]
+  M --> V{"Valid value?<br/>Line exists?"}
+  V -->|no| W["Left empty +<br/>review warning"]
+  V -->|yes| D2["Label from model"]
+```
+
+- **Lines:** `rules.py` labels the clear cases (163 of Audi's 248 lines). The model sees those lines marked
+  "(labelled: …)" and groups only the rest (PASTE, BOLT, SENSOR…).
+- **Visits:** the model uses the workshop's own words ("RO Type: Routine Repair") as evidence, with rules in the
+  prompt (Maintenance → Regular Service; repairs are never Regular Service).
+- **Guard rails:** the model's answer must match a JSON Schema of the allowed values. Values outside the lists,
+  line numbers a visit lacks, and one line put under two components are dropped and reported.
+- **Planned (phase 2):** a profile per brand, built from its sheet, maps the workshop's values to service and
+  settlement types in code (Audi "PDI" → Other; Maruti "Bodyshop" → Accident Repair; warranty amount > 0 →
+  Warranty) and builds `key_work` from labelled lines. `classify` then runs only for leftovers and is skipped
+  when there are none.
+
+## 8. Response contract
+
+`ServiceHistory` in `models.py`. Field names are the data dictionary's canonical names; fields only the template
+needs use the names the MongoDB schema uses, so the backend stores the response without renaming.
+
+```
+ServiceHistory
+├─ vehicle            vin, registration_number, make, model, variant, model_year, fuel_type, engine_number,
+│                     body type / transmission / registration / ownership / finance fields, source
+├─ service_visits[]   repair_order_number, invoice_number, service_date, delivery_date, odometer_reading,
+│  │                  dealer_*, service_advisor, customer_complaint, service_type, service_package,
+│  │                  service_number, settlement_type, key_work[≤3], amounts, next_service_due_date, source[]
+│  └─ lines[]         line_type, operation_code/description, labor_hours, part_number/description,
+│                     quantity, unit_price, amount, component, action, body_panel, position, view, source
+├─ extras[]           other labelled values the documents give (OEM-specific)
+├─ review[]           severity (error | warning | info), code, path, message, source
+└─ documents[]        per file: status, pages, low-quality pages, truncated
+```
+
+**Conventions:** dates `YYYY-MM-DD`; amounts plain numbers in INR; unknown is `null`, never guessed. Registration,
+ownership and finance fields are usually null for dealer exports: the backend fills them from Vahan.
+
+**Planned (phase 1), so the response matches the DB fully:** `oem_service_type`, warranty amounts,
+`service_category` / `settlement_category` (data dictionary values), visit-level `extras`, the dictionary's
+technical fields (technician, QC status, battery health, fault codes, ECU version), `part_category`,
+`fuel_type` normalised to PETROL/DIESEL/…, and `field_origins` for the vehicle.
+
+## 9. Validation and review
+
+Checks never change a value; they add review items. The backend saves them on `source_documents` and marks the
+document `needs_review` when any is an error.
+
+| Area | Checks |
+|---|---|
+| Vehicle | VIN is 17 characters with a valid check digit; registration number format; conflicting values across documents |
+| Amounts | parts + labour + tax ≈ total; line amounts add up |
+| Dates | readable; delivery not before service; not in the future |
+| Odometer | never decreases between visits |
+| Classification | value not allowed; unknown or conflicting line numbers |
+| Coverage | document partly converted or truncated; pages re-read by vision; no visits found |
+| Reading | how a spreadsheet was read (mapped and unused columns, tax added, codes not attached) |
+
+## 10. Storage handoff
+
+The backend follows the steps in [service-history-db/README.md](../implementation/service-history-db/README.md#storing-one-ai-response):
+record each upload in `source_documents` (deduplicated by SHA-256), upsert the vehicle by VIN or registration
+number without overwriting Vahan or manual values, upsert visits by repair order number (else date + odometer),
+save review items, then build a `vehicle_reports` snapshot. Steps 2–4 run in one transaction.
+
+```mermaid
+flowchart LR
+  R["AI response"] --> V["vehicles<br/>(upsert by VIN)"]
+  R --> S["service_visits<br/>(upsert by RO no.)"]
+  R --> D["source_documents<br/>(review[], status)"]
+  V --> VR["vehicle_reports<br/>(summary, health score)"]
+  S --> VR
+  Vahan["Vahan / RTO"] --> V
+  Sched["service_schedules"] --> VR
+```
+
+## 11. Non-functional
+
+| Concern | Today | Notes |
+|---|---|---|
+| Latency | Spreadsheet: ~4.5 min for 21 visits (classification only). PDFs add parse, vision and extraction. | Phase 2 brings spreadsheets to seconds. |
+| Model | Local qwen3.5-9b in LM Studio, 8k context, ~18 tok/s, thinking off (`reasoning_effort: none`). | Aliases `fast` / `vision` can point at a larger or hosted model without workflow changes. |
+| Concurrency | `max_parallel: 1` | One local model serves one request at a time. |
+| Limits | 20 documents, 60 items per step, 2,000 rows per sheet, 30k characters per document for extraction, 900 s per run | Longer runs need an async job. |
+| Determinism | Spreadsheet reading and checks are code; temperature 0 for the model | Phase 2 moves most classification to code. |
+| Tenancy | `X-Tenant-Id` and per-tenant tool grants, as every Hub workflow | Files and results stay inside the tenant. |
+| Personal data | Customer names pass through; emails and phone numbers are dropped at read time | The data dictionary asks for names to be masked in public reports. |
+
+## 12. Failure handling
+
+| Failure | Today | Planned (phase 3) |
+|---|---|---|
+| Model unloaded or reloading (LM Studio "Model unloaded", "Channel Error") | HTTP 400 treated as permanent; run fails | Treat as temporary; retry after 2, 5, 10, 20 s |
+| Model server down | 2 retries (0.5 s, 1.5 s), then fails | Longer backoff for the local client |
+| One classify batch fails | Whole step fails; `checks` is skipped; no output | Those visits stay unclassified with a review warning; the run returns output |
+| Unreadable page | Re-read by vision; noted in `documents[]` | — |
+| Unknown spreadsheet layout | Not tabular, so it goes through parse + model extraction | Brand profiles cover known layouts |
+
+## 13. Key decisions
+
+| Decision | Why |
+|---|---|
+| Spreadsheets are read by code, not a model | Exact values, seconds instead of minutes, no hallucinated rows |
+| One generic reader + a mapping built from the brand sheets, not one parser per brand | Most brands differ only in column names and values; a brand gets its own code only for a different layout |
+| Classification in small batches | Fits an 8k-token local model; one bad answer affects at most 4 visits |
+| Wording rules beat the model | A 9B model mislabels obvious lines (5W30 oil as "Engine") |
+| Codes are not attached when the code list looks sorted on its own | A missing part number is better than a wrong one |
+| Template values in the response, dictionary values beside them | The report prints the template's words; the dictionary keeps finer meaning (recall, PDI) |
+| No calculations in the AI service | Reports are reproducible from stored data |
+| Validation produces review items, never silent fixes | A person decides; the original value is kept |
+| One format registry: a profile per brand export and per frequent document layout | Known formats are read by code; adding a brand is adding a profile, not code |
+| One central evaluator for every path | The same rules judge spreadsheet, code-extracted and model-extracted records |
+| For an unknown spreadsheet the model maps columns, not rows | One short call, no invented rows, and the mapping becomes a reusable profile |
+| Model repairs are re-checked, one attempt only | Model output is never trusted unchecked; no repair loops |
+
+## 14. Roadmap
+
+| Phase | Work |
+|---|---|
+| 0 ✅ | Intake (stage S): SHA-256 per file, duplicates read once, per-file skip of unusable uploads, content-based detection of CSV, HTML-table and TSV "xls" exports and password-protected files, detection reused by `read_table`, path recorded per document ([intake plan](../implementation/vehicle-service-history-intake-plan.md)) |
+| 1 | Response matches the MongoDB schema field for field (fields listed in section 8) |
+| 2 | Format registry and detection: one profile per brand (column map, layout, value maps, required fields); service and settlement type and key work in code; `classify` only for leftovers |
+| 2b | Central evaluator: move the checks out of `assemble.py`, per-field status, model repair with re-check |
+| 2c | Unknown spreadsheets: model column mapping into a draft profile, approval flow |
+| 3 | Retries for model reloads; partial results when a batch fails |
+| 4 | JSON Schema and sample response for the backend team |
+| 5 | Live verification on Audi.xlsx; samples from more brands (Maruti, Hyundai) |
+
+## 15. Open questions
+
+- Async invocation for long uploads, so a client does not hold a request open for minutes.
+- `service_schedules` data per make and model, needed for 40% of the health score.
+- Which model to use in production (local vs hosted) and its context size.
+- Whether Maruti and other multi-section exports are flat tables or need their own reader.
+- Which missing fields trigger a model repair: Tier 1 of the data dictionary only (proposed), or more.
+- Who approves a profile the model drafted for an unknown format, and where approved profiles are stored.
+- The detection threshold for a known format (proposed: ≥ 80% of the profile's signature headers).
+- Which document layouts are frequent enough to get a code extractor.

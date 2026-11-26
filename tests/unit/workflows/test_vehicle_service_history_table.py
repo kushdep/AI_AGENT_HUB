@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import date
+from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
+from agent_hub.tools.context import ToolExecContext
+from agent_hub.tools.errors import ToolFailure
 from agent_hub.workflows.library.vehicle_service_history import batches as batching
 from agent_hub.workflows.library.vehicle_service_history.assemble import combine, labels_for
 from agent_hub.workflows.library.vehicle_service_history.columns import role_of
 from agent_hub.workflows.library.vehicle_service_history.table import pair, read_sheets, split_items
+from agent_hub.workflows.library.vehicle_service_history.tool import ReadTableArgs, read_table
 
 # An Audi-style export: one row per visit, labour and parts as comma-separated lists sorted separately.
 AUDI_HEADER = [
@@ -220,3 +227,78 @@ def test_delivery_date_position_and_service_package() -> None:
         ("Brake Discs / Drums", "Rear"),
         ("Brake Pads", "Rear"),
     ]
+
+
+class _Files:
+    """The file store, for ``vehicle.read_table``."""
+
+    def __init__(self, files: dict[str, tuple[str, bytes]]) -> None:
+        self.files = files
+        self.saved: dict[str, bytes] = {}
+
+    async def get(self, tenant_id: str, file_id: str) -> Any:
+        name, data = self.files[file_id]
+        return SimpleNamespace(name=name, sha256=hashlib.sha256(data).hexdigest())
+
+    async def read(self, tenant_id: str, file_id: str, *, max_bytes: int | None = None) -> bytes:
+        return self.files[file_id][1] if file_id in self.files else self.saved[file_id]
+
+    async def put(self, tenant_id: str, name: str, content_type: str, data: bytes, **_: Any) -> Any:
+        file_id = f"fil_saved_{len(self.saved)}"
+        self.saved[file_id] = data
+        return SimpleNamespace(id=file_id)
+
+
+async def test_read_table_routes_and_reports_intake_facts() -> None:
+    tsv = "\n".join("\t".join(row) for row in [AUDI_HEADER, *AUDI_ROWS]).encode()
+    files = _Files({"fil_tsv": ("Audi.xls", tsv), "fil_pdf": ("bill.pdf", b"%PDF-1.4 bill")})
+    ctx = ToolExecContext(tenant_id="t1", user_id="u1", tool_call_id="tcl_1", files=files)
+
+    table = await read_table(ReadTableArgs(file_id="fil_tsv", kind="csv"), ctx)
+    assert (table.kind, table.tabular, table.path, table.visits) == ("csv", True, "T", 2)
+    assert table.extension_mismatch and table.sha256 == hashlib.sha256(tsv).hexdigest()
+    assert ctx.audit_details["detected_by"] == "router" and ctx.audit_details["path"] == "T"
+
+    bill = await read_table(ReadTableArgs(file_id="fil_pdf"), ctx)  # no kind: detected here
+    assert (bill.kind, bill.path, bill.parse[0].file_id) == ("pdf", "D", "fil_pdf")
+    assert ctx.audit_details["detected_by"] == "read_table"
+
+    files.files["fil_locked"] = ("locked.xlsx", b"x")
+    with pytest.raises(ToolFailure) as info:
+        await read_table(ReadTableArgs(file_id="fil_locked", kind="encrypted"), ctx)
+    assert info.value.code == "DOCUMENT_ENCRYPTED"
+
+
+def test_combine_reports_skipped_uploads_and_intake_facts() -> None:
+    table = {
+        "document": "Audi.xls",
+        "file_id": "fil_dms",
+        "kind": "csv",
+        "tabular": True,
+        "extraction_file_id": "fil_json",
+        "sha256": "abc",
+        "path": "T",
+        "extension_mismatch": True,
+    }
+    dms = {"service_visits": [{"repair_order_number": "RO-1", "service_date": "2024-01-01"}]}
+    skipped = [
+        {
+            "name": "copy.xls",
+            "reason": "duplicate",
+            "duplicate_of": "Audi.xls",
+            "sha256": "abc",
+            "kind": "csv",
+        },
+        {"name": "locked.xlsx", "reason": "encrypted", "kind": "encrypted"},
+    ]
+    history = combine([table], [], [], {"fil_json": dms}, skipped=skipped, today=date(2026, 1, 1))
+    assert [(d.document, d.status, d.path, d.sha256) for d in history.documents] == [
+        ("Audi.xls", "success", "T", "abc"),
+        ("copy.xls", "duplicate", None, "abc"),
+        ("locked.xlsx", "encrypted", None, None),
+    ]
+    found = {(r.code, r.path, r.severity) for r in history.review}
+    assert ("EXTENSION_MISMATCH", "documents[0]", "info") in found
+    assert ("UPLOAD_DUPLICATE", "documents[1]", "info") in found
+    assert ("UPLOAD_SKIPPED", "documents[2]", "warning") in found
+    assert not any(r.code == "EXTRACTION_MISSING" for r in history.review)  # skipped uploads are not read

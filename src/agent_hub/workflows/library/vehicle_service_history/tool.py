@@ -13,13 +13,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any
+from typing import Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_hub.common.tool_specs import SideEffect
 from agent_hub.documents.extract import DocumentError, extract
-from agent_hub.documents.filetypes import detect
+from agent_hub.documents.filetypes import UNUSABLE, Kind, detect, extension, extension_mismatch
 from agent_hub.tools.context import ToolExecContext
 from agent_hub.tools.errors import ToolFailure
 from agent_hub.tools.native.decorator import hub_tool
@@ -32,7 +32,9 @@ MAX_DOCUMENTS = 50
 MAX_BATCHES = 200
 MAX_FILE_BYTES = 50 * 1024 * 1024
 FILE_TTL_S = 3600
-TABLE_KINDS = ("xlsx", "xls", "csv")
+# Spreadsheet path (T): read by columns here. Everything else goes to the document path (D, doc.parse).
+TABLE_KINDS = ("xlsx", "xls", "csv", "html")
+KNOWN_KINDS = (*TABLE_KINDS, "pdf", "docx", "image", "txt", "encrypted", "unsupported")
 
 
 # --- file store helpers -------------------------------------------------------------------------------
@@ -42,7 +44,7 @@ def _files(ctx: ToolExecContext) -> Any:
     return ctx.files
 
 
-async def _read_file(ctx: ToolExecContext, file_id: str) -> tuple[bytes, str]:
+async def _read_file(ctx: ToolExecContext, file_id: str) -> tuple[bytes, Any]:
     files = _files(ctx)
     stored = await files.get(ctx.tenant_id, file_id)
     if stored is None:
@@ -53,7 +55,7 @@ async def _read_file(ctx: ToolExecContext, file_id: str) -> tuple[bytes, str]:
         raise ToolFailure("FILE_TOO_LARGE", str(exc)) from exc
     if data is None:
         raise ToolFailure("FILE_NOT_FOUND", f"File {file_id} was not found or has expired.")
-    return data, str(stored.name)
+    return data, stored
 
 
 async def _save(ctx: ToolExecContext, name: str, content_type: str, data: bytes) -> str:
@@ -86,6 +88,10 @@ class ReadTableArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     file_id: str = Field(min_length=3, max_length=64, description="An uploaded document's file ID")
+    kind: str | None = Field(
+        default=None,
+        description="The kind the upload router detected; when given, the file is not detected again",
+    )
 
 
 class ParseItem(BaseModel):
@@ -97,6 +103,11 @@ class ReadTableResult(BaseModel):
     file_id: str
     kind: str
     tabular: bool
+    size: int = 0
+    sha256: str | None = None
+    extension: str = ""
+    extension_mismatch: bool = False
+    path: str = Field(default="D", description='"T" when read here as a spreadsheet, "D" for doc.parse')
     sheets: list[str] = Field(default_factory=list)
     rows: int = 0
     visits: int = 0
@@ -126,9 +137,28 @@ class ReadTableResult(BaseModel):
     tags=["vehicle", "document", "extraction"],
 )
 async def read_table(args: ReadTableArgs, ctx: ToolExecContext) -> ReadTableResult:
-    data, name = await _read_file(ctx, args.file_id)
-    kind, _ = detect(data, name)
-    result = ReadTableResult(document=name, file_id=args.file_id, kind=kind, tabular=False)
+    data, stored = await _read_file(ctx, args.file_id)
+    name = str(stored.name)
+    kind = cast(Kind, args.kind) if args.kind in KNOWN_KINDS else detect(data, name)[0]
+    if kind in UNUSABLE:
+        message = (
+            "The file is password-protected. Save it without a password and upload again."
+            if kind == "encrypted"
+            else "The file is not a supported document type."
+        )
+        raise ToolFailure(
+            "DOCUMENT_ENCRYPTED" if kind == "encrypted" else "UNSUPPORTED_TYPE", f"{name}: {message}"
+        )
+    intake: dict[str, Any] = {
+        "document": name,
+        "file_id": args.file_id,
+        "kind": kind,
+        "size": len(data),
+        "sha256": getattr(stored, "sha256", None),
+        "extension": extension(name),
+        "extension_mismatch": extension_mismatch(name, kind),
+    }
+    result = ReadTableResult(**intake, tabular=False)
     if kind in TABLE_KINDS:
         try:
             extraction = await asyncio.to_thread(extract, data, kind)
@@ -141,10 +171,9 @@ async def read_table(args: ReadTableArgs, ctx: ToolExecContext) -> ReadTableResu
             if extraction.truncated:
                 notes.append("Rows past the extractor's limit were not read.")
             result = ReadTableResult(
-                document=name,
-                file_id=args.file_id,
-                kind=kind,
+                **intake,
                 tabular=True,
+                path="T",
                 sheets=reading.sheets,
                 rows=reading.rows,
                 visits=reading.visits,
@@ -156,7 +185,19 @@ async def read_table(args: ReadTableArgs, ctx: ToolExecContext) -> ReadTableResu
             )
     if not result.tabular:
         result.parse = [ParseItem(file_id=args.file_id)]
-    ctx.report(kind=kind, tabular=result.tabular, visits=result.visits, lines=result.lines)
+    # The S1/S2 (intake) and T events of this document, in the step's audit details.
+    ctx.report(
+        kind=kind,
+        detected_by="router" if args.kind in KNOWN_KINDS else "read_table",
+        size=result.size,
+        sha256=result.sha256,
+        extension=result.extension,
+        extension_mismatch=result.extension_mismatch,
+        path=result.path,
+        tabular=result.tabular,
+        visits=result.visits,
+        lines=result.lines,
+    )
     return result
 
 
@@ -263,6 +304,11 @@ class AssembleArgs(BaseModel):
     batches: list[dict[str, Any]] = Field(
         default_factory=list, max_length=MAX_BATCHES, description="vehicle.plan_classification batches"
     )
+    skipped: list[dict[str, Any]] | None = Field(
+        default=None,
+        max_length=MAX_DOCUMENTS,
+        description="Uploads the router did not store (empty, unsupported, password-protected, repeated)",
+    )
 
 
 @hub_tool(
@@ -288,6 +334,7 @@ async def assemble_history(args: AssembleArgs, ctx: ToolExecContext) -> ServiceH
             await _table_extractions(ctx, args.tables),
             args.batches,
             args.classifications,
+            skipped=args.skipped or [],
         )
     elif args.documents:
         history = assemble(args.documents, args.extractions, args.classifications)

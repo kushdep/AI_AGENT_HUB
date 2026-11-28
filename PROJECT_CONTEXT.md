@@ -116,9 +116,9 @@ Eleven platform specs live in [config/agents](config/agents): `general-assistant
 
 ## Development and verification
 
-Use [Makefile](Makefile) for the standard workflow: `make install`, `make secrets`, `make env`, then `make up`. LiteLLM must be reachable on the external `litellm_default` network. `make up-artifacts` adds document-service wiring; `make up-knowledge` also enables ingestion. R3 and sandbox services have separate Compose profiles and require their external dependencies/runtime setup.
+Use [Makefile](Makefile) for the standard workflow: `make install`, `make env`, then `make up`. Configuration comes from `HUB_*` variables in `.env`. LiteLLM must be reachable on the external `litellm_default` network. `make up-artifacts` adds document-service wiring; `make up-knowledge` also enables ingestion. R3 and sandbox services have separate Compose profiles and require their external dependencies/runtime setup.
 
-`make check` runs Ruff formatting/lint, mypy, import-linter, and pytest. Enforced boundaries keep FastAPI inside `api`, prevent core modules from depending on `api`, and prevent graph code from importing `api`, `worker`, or `store` directly. Process configuration uses `HUB_*` environment variables and `*_FILE` secrets; tenant settings live in the database.
+`make check` runs Ruff formatting/lint, mypy, import-linter, and pytest. Enforced boundaries keep FastAPI inside `api`, prevent core modules from depending on `api`, and prevent graph code from importing `api`, `worker`, or `store` directly. Process configuration uses `HUB_*` environment variables from `.env`; tenant settings live in the database.
 
 Tests are concentrated in `tests/unit/`, with fake repositories, fake Redis, model stubs, and HTTP mocks. The opt-in [live storage suite](tests/integration/test_store_live.py) (`make test-mongo`) needs a MongoDB 8 replica set in `HUB_TEST_MONGO_URL`; each test uses and drops a random database. Schema setup is idempotent (`agent-hub migrate`). Live Brave checks and a capacity driver are separate from ordinary unit coverage. SDK checks are defined in [sdk/package.json](sdk/package.json).
 

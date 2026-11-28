@@ -1,0 +1,8 @@
+# hub-qwen: the model named in config/model_aliases.local.yaml. up.sh replaces the FROM line with
+# BASE_MODEL. The OpenAI-compatible API cannot set num_ctx or repeat_penalty per request, so they live here.
+# repeat_penalty 1.0 keeps repeated part numbers and amounts intact.
+FROM qwen3.5:9b
+PARAMETER num_ctx 16384
+PARAMETER temperature 0
+PARAMETER repeat_penalty 1.0
+PARAMETER num_predict 8192

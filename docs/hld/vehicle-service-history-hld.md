@@ -56,7 +56,7 @@ Hub client. The Hub needs tool grants for `vehicle.read_table`, `vehicle.plan_cl
 ## 4. Workflow (current)
 
 Defined in [vehicle-service-history.yaml](../../config/workflows/vehicle-service-history.yaml). Steps form a DAG
-and `for_each` steps run once per item. `max_parallel: 1`, because one local model serves one request at a time.
+and `for_each` steps run once per item. `max_parallel: 4`, because LM Studio serves 4 requests at once (TO RECONSIDER).
 `timeout_s: 900`, `max_items: 60`.
 
 ```mermaid
@@ -365,7 +365,7 @@ flowchart LR
 |---|---|---|
 | Latency | Spreadsheet: ~4.5 min for 21 visits (classification only). PDFs add parse, vision and extraction. | Phase 2 brings spreadsheets to seconds. |
 | Model | Local qwen3.5-9b in LM Studio, 8k context, ~18 tok/s, thinking off (`reasoning_effort: none`). | Aliases `fast` / `vision` can point at a larger or hosted model without workflow changes. |
-| Concurrency | `max_parallel: 1` | One local model serves one request at a time. |
+| Concurrency | `max_parallel: 4` | LM Studio serves 4 requests at once (PARALLEL 4). TO RECONSIDER. |
 | Limits | 20 documents, 60 items per step, 2,000 rows per sheet, 30k characters per document for extraction, 900 s per run | Longer runs need an async job. |
 | Determinism | Spreadsheet reading and checks are code; temperature 0 for the model | Phase 2 moves most classification to code. |
 | Tenancy | `X-Tenant-Id` and per-tenant tool grants, as every Hub workflow | Files and results stay inside the tenant. |

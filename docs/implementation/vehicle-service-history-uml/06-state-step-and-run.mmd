@@ -1,0 +1,25 @@
+stateDiagram-v2
+  direction LR
+  state "Step" as step {
+    [*] --> waiting
+    waiting --> skipped : dependency failed · when all_succeeded
+    waiting --> skipped : if is false
+    waiting --> failed : TEMPLATE_ERROR
+    waiting --> running : dependencies done
+    waiting --> not_run : run timed out or paused
+    running --> succeeded
+    running --> failed : tool or model error · any item failed · step timeout
+    running --> pending_approval : WRITE tool under strict autonomy
+    succeeded --> [*]
+    failed --> [*]
+    skipped --> [*]
+    pending_approval --> [*]
+    not_run --> [*]
+  }
+  state "Run" as run {
+    [*] --> executing
+    executing --> waiting_approval : any step pending_approval
+    executing --> run_failed : any step failed · WORKFLOW_TIMEOUT · OUTPUT_UNRESOLVED
+    executing --> run_succeeded
+  }
+  step --> run : _finish

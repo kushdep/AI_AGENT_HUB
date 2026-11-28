@@ -225,7 +225,7 @@ raise the cap for this workflow or run it as an async job. Decide after Phase 4 
   (`${steps.parse.result.*.low_quality}`); each transcription starts with a `=== document page N ===` line.
 - `source` is kept per vehicle, visit, line and extra (document + page), not per individual field.
 - Form uploads: repeated parts become a list, and so does one file for an `array` property; up to 20 files.
-- `max_parallel: 1` (one local model), `timeout_s: 900`.
+- `max_parallel: 4` (LM Studio, 4 parallel slots), `timeout_s: 900`.
 - The component and panel lists in `vehicle_service_history/taxonomy.py` are a starting point until the data dictionary
   sheet is read; canonical field names still need the "OEM Data Intelligence Report" sheet.
 

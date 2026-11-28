@@ -1,0 +1,16 @@
+stateDiagram-v2
+  direction LR
+  [*] --> pending : apply_column_maps · save_draft t4_hash
+  pending --> approved : POST approve, brand optional
+  pending --> rejected : POST reject, reason
+  rejected --> pending : same header drafted again on a later upload
+  pending --> pending : later uploads match it at 1.0, no model call
+  approved --> approved : later uploads match it at 1.0
+  note right of rejected
+    left out of detection
+    a new draft replaces this row
+  end note
+  note left of approved
+    packaged YAML profiles
+    are always approved
+  end note

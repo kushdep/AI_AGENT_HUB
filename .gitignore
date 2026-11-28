@@ -1,5 +1,4 @@
 .env
-secrets/
 .venv/
 __pycache__/
 *.pyc
@@ -10,3 +9,4 @@ __pycache__/
 htmlcov/
 dist/
 build/
+/vsh-audi.json

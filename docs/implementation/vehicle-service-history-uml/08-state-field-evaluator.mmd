@@ -1,0 +1,28 @@
+stateDiagram-v2
+  state tier <<choice>>
+  state gap <<choice>>
+  state budget <<choice>>
+  state recheck <<choice>>
+  [*] --> read
+  read --> ok : E1 parses
+  read --> invalid : E1 cannot parse
+  read --> missing : empty
+  ok --> passed : E3 bounds, E4 allowed
+  ok --> failing : out of range or not allowed
+  invalid --> failing
+  failing --> tier : E7 decide
+  missing --> gap : E2
+  gap --> tier : document, some records have it
+  gap --> review : absent everywhere, or spreadsheet
+  tier --> to_repair : Tier 1
+  tier --> review : Tier 2 or 3
+  to_repair --> budget : E8 plan
+  budget --> asked : within 6 records, 8 requests
+  budget --> review : over budget, not sent
+  asked --> recheck : model answered
+  asked --> review : REPAIR_UNANSWERED
+  recheck --> repaired : E9 kind + E3/E4 pass
+  recheck --> review : rejected, value stays
+  passed --> [*]
+  repaired --> [*] : MODEL_REPAIRED, origin model_repair
+  review --> [*] : review item, by severity

@@ -1,0 +1,34 @@
+flowchart TD
+  start(("start")) --> S["S1–S2 · router saves files, detects kind,<br/>skips empty / encrypted / duplicate"]
+  S --> tables["tables · vehicle.read_table<br/>for_each document"]
+  tables --> fork{{"fork"}}
+
+  fork --> g1{"any sheet with<br/>unknown columns?"}
+  g1 -- yes --> columns["columns · LLM<br/>header → target enum"]
+  columns --> maps["maps · vehicle.apply_column_maps<br/>when: always · save draft, re-read"]
+  g1 -- no --> join
+
+  fork --> g2{"any non-table<br/>documents?"}
+  g2 -- yes --> parse["parse · doc.parse<br/>Docling → Markdown"]
+  parse --> g3{"pages under<br/>40 chars?"}
+  g3 -- yes --> vision["vision · LLM<br/>transcribe page images"]
+  g3 -- no --> visits
+  vision --> visits["visits · LLM<br/>extract visits + lines"]
+  g2 -- no --> join
+
+  maps --> join{{"join"}}
+  visits --> join
+
+  join --> batches["batches · vehicle.plan_classification<br/>C1–C5 rules first"]
+  batches --> g4{"visits with<br/>leftovers?"}
+  g4 -- yes --> classify["classify · LLM<br/>for_each batch ≤ 4 visits"]
+  g4 -- "no · for_each over []" --> repairs
+  classify --> repairs["repairs · vehicle.plan_repairs<br/>assemble once, E1–E7"]
+  repairs --> g5{"Tier 1 fields<br/>to repair?"}
+  g5 -- yes --> repair["repair · LLM<br/>for_each document ≤ 8"]
+  g5 -- no --> checks
+  repair --> checks["checks · vehicle.assemble_history<br/>when: always · E9, A1–A5"]
+  checks --> done(("end"))
+
+  classDef llm fill:#e2f0f1,stroke:#0f6a73,color:#1b2228
+  class columns,vision,visits,classify,repair llm

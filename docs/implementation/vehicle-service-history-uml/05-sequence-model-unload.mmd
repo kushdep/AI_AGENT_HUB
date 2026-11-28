@@ -1,0 +1,24 @@
+sequenceDiagram
+  participant W as WorkflowRunner
+  participant L as Model client
+  participant M as LM Studio
+  participant T as Tool gateway
+
+  W->>L: classify batch 3
+  L->>M: chat completion
+  Note over M: Channel Error, model unloaded
+  M-->>L: 400 Model unloaded.
+  L-->>W: ModelBadRequest, no retry
+  W->>L: classify batch 6
+  L->>M: chat completion
+  M--xL: connection refused
+  L->>M: retry after 0.5 s
+  M--xL: connection refused
+  L->>M: retry after 1.5 s
+  M--xL: connection refused
+  L-->>W: ModelUnavailable
+  Note over W: one item failed → classify failed
+  Note over W: repairs skipped, dependency failed
+  W->>T: vehicle.assemble_history, when always
+  T-->>W: output, failed batches unclassified
+  Note over W: run status failed, output present

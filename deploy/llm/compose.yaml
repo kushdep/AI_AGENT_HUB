@@ -1,0 +1,46 @@
+# Ollama on an NVIDIA GPU server, for the Hub's direct LLM backend (D-056).
+# Start it with deploy/llm/up.sh, which also creates the hub-qwen model and runs a smoke test.
+#
+# Ollama has no authentication. The port is published on OLLAMA_BIND only:
+#   127.0.0.1 (default)  Hub on the same machine reaches it at http://ollama:11434/v1 over litellm_default;
+#                        from a laptop, use an SSH tunnel.
+#   <private IP>         Hub on another machine reaches it at http://<private IP>:11434/v1. Allow port 11434
+#                        from the Hub's IP only, in the cloud firewall or security group: Docker-published
+#                        ports bypass ufw.
+# Never set OLLAMA_BIND to 0.0.0.0 or a public IP.
+name: hub-llm
+
+services:
+  ollama:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:latest} # pin a version tag once one is tested
+    container_name: ollama
+    restart: unless-stopped
+    environment:
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-16384}
+      OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL:-4} # match max_parallel in the workflow YAML
+      OLLAMA_MAX_LOADED_MODELS: ${OLLAMA_MAX_LOADED_MODELS:-1}
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}
+    ports:
+      - "${OLLAMA_BIND:-127.0.0.1}:11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    networks: [litellm_default]
+
+volumes:
+  ollama: {}
+
+networks:
+  # Shared with the Hub's compose.yaml; up.sh creates it if it does not exist.
+  litellm_default: { external: true }

@@ -1,0 +1,49 @@
+# vLLM on an NVIDIA GPU server, for the Hub's direct LLM backend (alternative to deploy/llm Ollama).
+# Start it with deploy/vllm/up.sh. vLLM batches requests continuously, so it handles the Hub's parallel
+# workflow calls better than Ollama. It needs a vLLM release that supports Qwen3.5; pin VLLM_IMAGE once tested.
+#
+# The port is published on VLLM_BIND only (default 127.0.0.1). Never set it to 0.0.0.0 or a public IP:
+# Docker-published ports bypass ufw. VLLM_API_KEY is still required by the server as a second layer.
+name: hub-vllm
+
+services:
+  vllm:
+    image: ${VLLM_IMAGE:-vllm/vllm-openai:latest}
+    container_name: vllm
+    restart: unless-stopped
+    ipc: host
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      VLLM_API_KEY: ${VLLM_API_KEY:?run up.sh, it generates this}
+    command:
+      - --model=${BASE_MODEL:-Qwen/Qwen3.5-9B}
+      - --served-model-name=hub-qwen
+      - --max-model-len=${MAX_MODEL_LEN:-16384}
+      - --max-num-seqs=${MAX_NUM_SEQS:-8}
+      - --gpu-memory-utilization=${GPU_MEM_UTIL:-0.90}
+      - --reasoning-parser=qwen3
+      - --enable-prefix-caching
+    ports:
+      - "${VLLM_BIND:-127.0.0.1}:8000:8000"
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 80 # first start downloads ~18 GB of weights (bf16) and compiles kernels
+      start_period: 60s
+    networks: [litellm_default]
+
+volumes:
+  hf-cache: {}
+
+networks:
+  litellm_default: { external: true }

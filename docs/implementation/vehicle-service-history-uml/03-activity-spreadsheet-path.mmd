@@ -1,0 +1,24 @@
+flowchart TD
+  a(("file")) --> k{"S2 kind"}
+  k -- "pdf · docx · image · txt" --> d["return parse: file_id<br/>→ document path"]
+  k -- "xlsx · xls · csv · html" --> T1["T1 read sheets<br/>≤ 2,000 data rows each"]
+  T1 --> T2["T2 find header row<br/>first 15 rows"]
+  T2 --> h{"≥ 3 known columns<br/>and a visit key?"}
+  h -- no --> skip["skip sheet<br/>+ reason"]
+  h -- yes --> T3["T3 score header vs<br/>20 profiles + tenant drafts"]
+  T3 --> f{"match"}
+  f -- "best ≥ 0.8" --> known["known format"]
+  f -- "hinted brand ≥ 0.6" --> weak["hinted format<br/>weak if under 0.8"]
+  f -- "else" --> unk["unknown format<br/>closest profile noted"]
+  weak -- "under 0.8" --> q["queue unknown columns<br/>with data → column_maps"]
+  unk --> q
+  known --> T5
+  weak --> T5
+  q --> T5["T5 map columns<br/>profile first, then columns.py"]
+  T5 --> T6["T6 clean cells, drop empty rows"]
+  T6 --> T7["T7 group rows into visits<br/>RO → invoice → date+km → row"]
+  T7 --> T8["T8 build labour / part lines"]
+  T8 --> T9["T9 amounts and tax"]
+  T9 --> T10["T10 value maps<br/>workshop word → template enum"]
+  T10 --> T11["T11 vehicle block<br/>make, fuel"]
+  T11 --> out(("records + notes"))

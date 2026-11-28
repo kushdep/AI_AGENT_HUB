@@ -215,16 +215,12 @@ With artifacts enabled, an override file `compose.artifacts.yaml` adds the docum
 services:
   hub-tool-executor:
     networks: [hub, egress, doc_service]
-    secrets: [hub_doc_service_api_key]
-    environment: { HUB_ARTIFACTS_ENABLED: "true", HUB_DOC_SERVICE_API_KEY_FILE: /run/secrets/hub_doc_service_api_key }
+    environment: { HUB_ARTIFACTS_ENABLED: "true" }
   hub-api:
     networks: [hub, edge, litellm_default, doc_service]
-    secrets: [hub_doc_service_api_key]
-    environment: { HUB_ARTIFACTS_ENABLED: "true", HUB_DOC_SERVICE_API_KEY_FILE: /run/secrets/hub_doc_service_api_key }
+    environment: { HUB_ARTIFACTS_ENABLED: "true" }
 networks:
   doc_service: { name: ${HUB_DOC_SERVICE_NETWORK:-doc_service_default}, external: true }
-secrets:
-  hub_doc_service_api_key: { file: ./secrets/hub_doc_service_api_key }
 ```
 
 `docker compose -f compose.yaml -f compose.artifacts.yaml up`. The worker and webhook dispatcher never join `doc_service` or receive the key.
@@ -284,7 +280,7 @@ If LiteLLM runs on another host, drop the external network and point `HUB_LITELL
 
 Agent Hub stores durable files (large tool results, `web.fetch` spills, audit exports) in the existing FITSIB document service instead of running its own object store ([decision D-031](../../hld/decision-log.md)).
 
-1. The document-service owners issue Agent Hub its own API key (sent as `X-API-Key`); store it in `./secrets/hub_doc_service_api_key`.
+1. The document-service owners issue Agent Hub its own API key (sent as `X-API-Key`); set it as `HUB_DOC_SERVICE_API_KEY` in `.env`.
 2. Set `HUB_DOC_SERVICE_URL` to the service's internal base URL (the one other backends use for `/internal/documents`, not the public viewer URL).
 3. Start with `compose.artifacts.yaml` (section 4). `/readyz` of `hub-tool-executor` and `hub-api` then includes a TCP connect check to the `HUB_DOC_SERVICE_URL` host (no document-service health endpoint is assumed); a failure marks them not ready for artifact work but basic tool execution continues.
 4. Without these steps (`HUB_ARTIFACTS_ENABLED=false`, the default), no document-service setting is needed and readiness ignores it.
@@ -293,9 +289,9 @@ Agent Hub uploads only with `visibility=private` and the categories in [shared/9
 
 ## 7. Secrets and configuration
 
-- `.env` holds non-secret settings; secrets are provided as files under `./secrets/` (git-ignored) and read through `*_FILE` variants (`HUB_KEK_FILE`, `HUB_GRANT_SIGNING_KEY_FILE`, `HUB_LITELLM_ADMIN_KEY_FILE`, database URLs with passwords). pydantic-settings reads `X_FILE` when `X` is unset.
-- `make secrets` generates development secrets (random KEK, signing keys, DB passwords).
-- Production-like environments mount secrets from the platform secret store instead of files.
+- `.env` holds process settings, including secrets, as `HUB_*` environment variables. Compose loads that file into every hub service. `.env` is git-ignored.
+- A `HUB_*_FILE` variable is still read when the plain variable is unset. Local development does not use that path.
+- Production-like environments inject the same variables from the platform secret store.
 
 ## 8. Capacity starting point (prod-like single host)
 

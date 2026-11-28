@@ -82,7 +82,7 @@ Prove these on a branch before committing:
 
 ### Phase 2 — MongoDB foundation (≈1–2 weeks)
 - `store/mongo/`: client factory, `TenantCollection`, `PlatformCollection`, `MongoUnitOfWork`, migration runner, validators, indexes, role provisioning.
-- Compose: `mongo` replica-set service, `hub_mongo_*` secrets via `deploy/gen_secrets.py`, `HUB_MONGO_URL_FILE`.
+- Compose: `mongo` replica-set service, with `HUB_MONGO_URL` and the other role URLs set in `.env`.
 - Import-linter contract: only `agent_hub.store.mongo` imports `pymongo`.
 - Contract-test harness: each repository test runs against both backends (`pytest -m contract`, parametrised fixture).
 

@@ -1,0 +1,48 @@
+sequenceDiagram
+  autonumber
+  participant C as Client
+  participant R as API router
+  participant F as File store
+  participant W as WorkflowRunner
+  participant T as Tool gateway + executor
+  participant M as LM Studio
+  participant D as MongoDB
+
+  C->>R: POST /v1/workflows/vehicle-service-history/invoke<br/>multipart documents[] + input
+  R->>R: detect kind by magic bytes, SHA-256, skip unusable
+  R->>F: put each file, 24 h
+  R->>W: invoke(principal, input)
+  loop tables · each document
+    W->>T: vehicle.read_table
+    Note over T: grant check, else TOOL_FORBIDDEN
+    T->>F: read file
+    T->>D: tenant format drafts
+    T-->>W: visits, column_maps, parse
+  end
+  opt unknown columns
+    W->>M: columns prompt
+    M-->>W: header → target
+    W->>T: vehicle.apply_column_maps
+    T->>D: save_draft, approval pending
+    T-->>W: tables re-read with draft
+  end
+  opt non-table documents
+    W->>T: doc.parse via Docling
+    T->>F: Markdown file
+    W->>M: vision per poor page, visits per document
+  end
+  W->>T: vehicle.plan_classification
+  T-->>W: batches of leftover visits
+  loop classify · each batch
+    W->>M: batch text, enums forced
+    M-->>W: service type, settlement, key work, components
+  end
+  W->>T: vehicle.plan_repairs
+  opt repair requests
+    W->>M: repair per document
+  end
+  W->>T: vehicle.assemble_history
+  T-->>W: ServiceHistory JSON + review
+  W->>D: audit workflow.invoked
+  W-->>R: WorkflowResult
+  R-->>C: 200 status, steps, output<br/>202 when waiting_approval

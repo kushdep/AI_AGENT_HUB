@@ -1,0 +1,9 @@
+# Hub model aliases -> Qwen3.5 served by vLLM (deploy/vllm). Select with:
+#   HUB_LLM_BACKEND=direct
+#   HUB_LLM_BASE_URL=http://vllm:8000/v1   (or http://<private IP>:8000/v1)
+#   HUB_MODEL_ALIASES_PATH=config/model_aliases.vllm.yaml
+# vLLM turns thinking off per request with chat_template_kwargs.enable_thinking=false (not reasoning_effort).
+aliases:
+  default: { model: "hub-qwen", max_tokens: 8192, temperature: 0, extra_body: { chat_template_kwargs: { enable_thinking: false } } }
+  fast:    { model: "hub-qwen", max_tokens: 8192, temperature: 0, extra_body: { chat_template_kwargs: { enable_thinking: false } } }
+  vision:  { model: "hub-qwen", max_tokens: 8192, temperature: 0, extra_body: { chat_template_kwargs: { enable_thinking: false } } }

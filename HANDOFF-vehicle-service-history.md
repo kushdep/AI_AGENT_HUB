@@ -34,8 +34,8 @@ Read a vehicle's service documents and return exactly the data needed to fill th
   - Other headers: `X-User-Id: user-1`, `X-Roles: tenant.admin`. tenant.admin maps to hub.admin, hub.approver, hub.tool_invoker and hub.user.
 - **Tool grants** are per tenant (collection `tool_grants`). Admin endpoint: `POST /v1/tool-grants`. Grants are **done** for `vehicle.read_table` and `vehicle.plan_classification` (role hub.tool_invoker, callers direct+agent). `vehicle.assemble_history` was already granted.
 - **Security:**
-  - The user once pasted the raw gateway token in chat. Never repeat it; it should be rotated with `make secrets` (or delete `secrets/` and run `make up`).
-  - Claude's permission classifier blocked Claude from calling the Hub with admin roles and the token from `secrets/gateway_token`. Don't work around it; **the user runs those curl commands**.
+  - The user once pasted the raw gateway token in chat. Never repeat it. It lives in `.env` as `GATEWAY_TOKEN`; the hub checks `HUB_GATEWAY_TOKEN_HASHES`.
+  - Claude's permission classifier blocked Claude from calling the Hub with admin roles and the gateway token. Don't work around it; **the user runs those curl commands**.
 
 ## 3. Hub mechanics that matter
 
@@ -154,7 +154,7 @@ The prompt needs tuning once the full output is checked.
 Run the workflow and save the result:
 
 ```bash
-curl -sS -X POST http://localhost:8080/v1/workflows/vehicle-service-history/invoke -H "Authorization: Bearer $(cat secrets/gateway_token)" -H "X-Tenant-Id: acme" -H "X-User-Id: user-1" -H "X-Roles: tenant.admin" -F "documents=@/Users/anshulgupta/Downloads/Audi.xlsx" --max-time 900 -o vsh-result.json && jq '{status, steps: (.steps|map_values(.status)), visits: (.output.service_visits|length)}' vsh-result.json
+curl -sS -X POST http://localhost:8080/v1/workflows/vehicle-service-history/invoke -H "Authorization: Bearer $GATEWAY_TOKEN" -H "X-Tenant-Id: acme" -H "X-User-Id: user-1" -H "X-Roles: tenant.admin" -F "documents=@/Users/anshulgupta/Downloads/Audi.xlsx" --max-time 900 -o vsh-result.json && jq '{status, steps: (.steps|map_values(.status)), visits: (.output.service_visits|length)}' vsh-result.json
 ```
 
 Inspect a failed step:

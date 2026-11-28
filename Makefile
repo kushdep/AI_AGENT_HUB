@@ -1,10 +1,7 @@
-.PHONY: install secrets env network build up up-artifacts up-knowledge test-mongo down logs ps migrate fmt lint typecheck imports test check
+.PHONY: install env network build up up-artifacts up-knowledge test-mongo down logs ps migrate fmt lint typecheck imports test check
 
 install:
 	uv sync
-
-secrets:
-	uv run python deploy/gen_secrets.py
 
 env:
 	@test -f .env || cp .env.example .env
@@ -15,13 +12,13 @@ network:
 build:
 	docker compose build
 
-up: secrets env network
+up: env network
 	docker compose up -d --build
 
-up-artifacts: secrets env network
+up-artifacts: env network
 	docker compose -f compose.yaml -f compose.artifacts.yaml up -d --build
 
-up-knowledge: secrets env network
+up-knowledge: env network
 	docker compose -f compose.yaml -f compose.artifacts.yaml --profile knowledge up -d --build
 
 # Live storage tests against the dev MongoDB replica set started by `make up` (fresh database per test).

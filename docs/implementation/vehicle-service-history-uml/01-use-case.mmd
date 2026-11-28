@@ -1,0 +1,35 @@
+flowchart LR
+  client["«actor»<br/>Client app / dealer upload"]
+  admin["«actor»<br/>Tenant admin"]
+  model["«actor»<br/>Local model<br/>LM Studio qwen3.5-9b"]
+  backend["«actor»<br/>Backend service"]
+
+  subgraph hub["Agent Hub · vehicle-service-history"]
+    direction TB
+    U1(["Upload service documents"])
+    U2(["Get service history JSON"])
+    U3(["Read spreadsheet by columns"])
+    U4(["Parse PDF / DOCX / image"])
+    U5(["Map unknown columns"])
+    U6(["Re-read poor pages"])
+    U7(["Classify leftover visits"])
+    U8(["Check and repair fields"])
+    U9(["Review drafted formats"])
+    U10(["Grant workflow tools"])
+  end
+
+  client --- U1
+  client --- U2
+  U2 -. include .-> U3
+  U2 -. include .-> U4
+  U2 -. include .-> U7
+  U2 -. include .-> U8
+  U5 -. extend .-> U3
+  U6 -. extend .-> U4
+  model --- U5
+  model --- U6
+  model --- U7
+  model --- U8
+  admin --- U9
+  admin --- U10
+  backend --- U2

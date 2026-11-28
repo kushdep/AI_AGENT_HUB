@@ -424,8 +424,9 @@ spec:
         repair_answers: "${steps.repair.result?}"
 
   output: "${steps.checks.result}"
-  # One local model serves one request at a time (OLLAMA_NUM_PARALLEL=1); queued calls would only wait out
-  # their read timeout. 900 s is the cap; long uploads may need an async job (plan, open decision 2).
+  # LM Studio serves 4 requests at once (lms ps: PARALLEL 4), so for_each LLM items (classify, repair) go 4 at a
+  # time. TO RECONSIDER: not yet timed on the 16 GB M4; lower it if the model server has fewer slots.
+  # 900 s is the cap; long uploads may need an async job (plan, open decision 2).
   timeout_s: 900
-  max_parallel: 1
+  max_parallel: 4
   max_items: 60

@@ -12,9 +12,8 @@ Requires [uv](https://docs.astral.sh/uv/), Docker, and the LiteLLM deployment ru
 
 ```bash
 make install          # uv sync with dev dependencies
-make secrets          # writes ./secrets/* (set LITELLM_MASTER_KEY first)
 make env              # copies .env.example to .env
-make up               # builds the image, runs migrations, starts api, worker, postgres, redis
+make up               # builds the image, runs migrations, starts api, worker, mongo, redis
 make check            # ruff, mypy, import-linter, pytest
 ```
 
@@ -55,7 +54,7 @@ HUB_TEST_POSTGRES_URL=postgresql://owner:password@localhost/disposable_db uv run
 
 Tenant admins create a draft with `POST /v1/agents`, then publish its full hub/v1 spec with `POST /v1/agents/{id}/versions`. Published versions are immutable. Control graphs require the `fast` alias; tenant bounds cap the agent's requested bounds. `GET /v1/agents?capability=research` discovers enabled versions.
 
-The optional knowledge path accepts UTF-8 text documents through `/v1/knowledge`. Configure the document-service URL and its issued API key in `secrets/hub_doc_service_api_key`, allow the `embed` alias in tenant settings **before provisioning the embedding agent's LiteLLM key**, and grant `kb.search` to the agent/caller. Then run `make up-knowledge`. Query results carry verified `[kb:document:chunk]` markers. A knowledge spec can restrict collections; an explicit empty list denies all, while an omitted list allows tenant collections under tool policy and RLS.
+The optional knowledge path accepts UTF-8 text documents through `/v1/knowledge`. Set `HUB_DOC_SERVICE_URL` and `HUB_DOC_SERVICE_API_KEY` in `.env`, allow the `embed` alias in tenant settings **before provisioning the embedding agent's LiteLLM key**, and grant `kb.search` to the agent/caller. Then run `make up-knowledge`. Query results carry verified `[kb:document:chunk]` markers. A knowledge spec can restrict collections; an explicit empty list denies all, while an omitted list allows tenant collections under tool policy and RLS.
 
 `hub-router` targets enabled platform agents by `platform:<name>`; both the router and its targets must be enabled for a tenant. Explicit agent calls bypass routing. Root events expose child lifecycle and result summaries; child token streams remain separate.
 

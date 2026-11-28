@@ -7,7 +7,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from jsonschema import Draft202012Validator
+
 from agent_hub.audit.models import NullAudit
+from agent_hub.llm.errors import ModelContextExceeded
 from agent_hub.policy.models import PolicySubject
 from agent_hub.tools.direct import InvokeRequest
 from agent_hub.tools.gateway import ToolCallResult
@@ -15,6 +18,7 @@ from agent_hub.workflows.library.vehicle_service_history import batches as batch
 from agent_hub.workflows.library.vehicle_service_history.assemble import combine, document_inputs
 from agent_hub.workflows.library.vehicle_service_history.checks import Evaluation, decide
 from agent_hub.workflows.library.vehicle_service_history.repair import page_texts, recheck, repair_requests
+from agent_hub.workflows.library.vehicle_service_history.tool import AssembleArgs
 from agent_hub.workflows.llm import LlmAnswer, LlmRequest
 from agent_hub.workflows.runner import WorkflowRunner
 from agent_hub.workflows.spec import load_workflows
@@ -166,14 +170,17 @@ class Tools:
         elif name == "vehicle.plan_repairs":
             result = _plan_repairs(args)
         elif name == "vehicle.assemble_history":
-            rechecked = recheck(args.get("repairs") or [], args.get("repair_answers"), date.today())
+            # The gateway checks the JSON schema, then the tool reads the arguments: both must take nulls.
+            Draft202012Validator(AssembleArgs.model_json_schema()).validate(args)
+            checked = AssembleArgs.model_validate(args)
+            rechecked = recheck(checked.repairs or [], checked.repair_answers, date.today())
             result = combine(
-                args["tables"],
-                args["documents"],
-                args["extractions"],
+                checked.tables,
+                checked.documents,
+                checked.extractions,
                 {"fil_dms_json": DMS},
-                args["batches"],
-                args["classifications"],
+                checked.batches,
+                checked.classifications,
                 fixes=rechecked.fixes,
             ).model_dump(mode="json")
         else:
@@ -410,3 +417,33 @@ async def test_unreadable_tier1_value_is_repaired_and_rechecked() -> None:
     codes = {(r["code"], r["path"]) for r in result.output["review"]}
     assert ("MODEL_REPAIRED", "documents[0].service_visits[0].odometer_reading") in codes
     assert not any(code == "VALUE_UNREADABLE" for code, _ in codes)
+
+
+class TooLongModel(Model):
+    """The extraction call does not fit the model's context, as for a long report-layout spreadsheet."""
+
+    async def call(self, principal: Any, request: LlmRequest) -> LlmAnswer:
+        assert request.output_schema is not None
+        if "vehicle" in request.output_schema["properties"]:
+            raise ModelContextExceeded("The input is longer than the fast model's context window.")
+        return await super().call(principal, request)
+
+
+async def test_a_failed_document_step_still_gives_an_output() -> None:
+    workflows = load_workflows(ROOT / "config/workflows")
+    tools = Tools()
+    runner = WorkflowRunner(workflows, tools=tools, audit=NullAudit(), llm=TooLongModel(), files=Files())
+    documents = [{"file_id": "fil_inv", "name": "invoice.pdf", "kind": "pdf"}]
+    result = await runner.invoke(
+        principal(), "vehicle-service-history", {"documents": documents}, idempotency_key=None
+    )
+    steps = {name: step.status for name, step in result.steps.items()}
+    assert result.status == "failed"
+    assert steps["visits"] == "failed" and steps["batches"] == steps["classify"] == "skipped"
+    # checks runs whatever failed before it (when: always): batches and classify are null, not an error.
+    assert steps["checks"] == "succeeded", result.view()
+    checks = dict(tools.calls)["vehicle.assemble_history"]
+    assert checks["batches"] is None and checks["classifications"] is None
+    output = result.output
+    assert output["service_visits"] == [] and [d["document"] for d in output["documents"]] == ["invoice.pdf"]
+    assert output["review"], "the review says the document gave nothing"

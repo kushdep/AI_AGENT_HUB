@@ -21,9 +21,9 @@ import asyncio
 import json
 from collections import Counter
 from datetime import date
-from typing import Any, Literal, cast
+from typing import Annotated, Any, Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from agent_hub.common.tool_specs import SideEffect
 from agent_hub.documents.extract import MAX_ROWS, DocumentError, extract
@@ -808,18 +808,36 @@ async def plan_classification(args: PlanArgs, ctx: ToolExecContext) -> PlanResul
 
 
 # --- vehicle.assemble_history -------------------------------------------------------------------------
+def _skipped_step(value: Any) -> Any:
+    """A skipped step's result is null: read it as nothing, so the output is still built."""
+    return [] if value is None else value
+
+
+# The gateway checks arguments against the JSON schema before Pydantic runs, so it must allow null too.
+_StepResults = Annotated[
+    list[dict[str, Any] | None],
+    BeforeValidator(_skipped_step, json_schema_input_type=list[dict[str, Any] | None] | None),
+]
+_StepItems = Annotated[
+    list[dict[str, Any]],
+    BeforeValidator(_skipped_step, json_schema_input_type=list[dict[str, Any]] | None),
+]
+
+
 class AssembleArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    documents: list[dict[str, Any]] = Field(
-        default_factory=list, max_length=MAX_DOCUMENTS, description="doc.parse results, in upload order"
+    documents: _StepResults = Field(
+        default_factory=list,
+        max_length=MAX_DOCUMENTS,
+        description="doc.parse results, in upload order (null: that parse failed)",
     )
-    extractions: list[dict[str, Any] | None] = Field(
+    extractions: _StepResults = Field(
         default_factory=list,
         max_length=MAX_DOCUMENTS,
         description="Per-document vehicle and service-visit extractions, same order as documents",
     )
-    classifications: list[dict[str, Any] | None] = Field(
+    classifications: _StepResults = Field(
         default_factory=list,
         max_length=MAX_BATCHES,
         description=(
@@ -827,12 +845,12 @@ class AssembleArgs(BaseModel):
             "service visits and lines by index)"
         ),
     )
-    tables: list[dict[str, Any]] = Field(
+    tables: _StepItems = Field(
         default_factory=list,
         max_length=MAX_DOCUMENTS,
         description="vehicle.read_table results, in upload order; documents/extractions then list the rest",
     )
-    batches: list[dict[str, Any]] = Field(
+    batches: _StepItems = Field(
         default_factory=list, max_length=MAX_BATCHES, description="vehicle.plan_classification batches"
     )
     skipped: list[dict[str, Any]] | None = Field(
@@ -884,7 +902,7 @@ async def assemble_history(args: AssembleArgs, ctx: ToolExecContext) -> ServiceH
         )
     elif args.documents:
         history = assemble(
-            args.documents,
+            [d if d is not None else {"status": "failure"} for d in args.documents],  # null: parse failed
             args.extractions,
             args.classifications,
             stats=e1,

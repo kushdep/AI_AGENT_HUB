@@ -1,6 +1,89 @@
 # Handoff: vehicle-service-history workflow (Agent Hub)
 
-Context for continuing this work in another Claude session. Last updated 2026-11-25, 21:45 IST.
+Context for continuing this work in another Claude session. Last updated 2026-11-29, 00:50 IST.
+
+## 0. Latest state (2026-11-29): read this first
+
+Sections 1–7 below date from 2026-11-25 and are partly stale. The branch is now
+`feature/vehicle-service-history`, not `main`. The spreadsheet path, format profiles and PDF report have been
+built since then. Where this section disagrees with sections 1–7, this section wins.
+
+### Docs to read
+
+| Doc | What it holds |
+|---|---|
+| `docs/implementation/vehicle-service-history-test-findings.md` | **Start here.** 9 real dealer files run on 2026-11-28/29: results, problems A–F, fix order |
+| `docs/implementation/vehicle-service-history-handoff.md` | Product, contract and step map (as of 2026-11-26) |
+| `docs/implementation/vehicle-service-history-function-flow.md` | Call tree of every step, module by module |
+| `docs/implementation/vehicle-service-history-speed-plan.md` | Why a run takes minutes, and the speed steps |
+| `docs/implementation/vehicle-service-history-uml/` | Use case, activity, sequence and state diagrams (Mermaid) |
+
+### Where things stand
+
+- **The spreadsheet path (`T`) works.** Volkswagen.xlsx gave 20 of 20 visits.
+- **The document path (`D`) fails on every PDF.**
+  - BYD, ISUZU, Mahindra, MG and TATA lose or merge visits.
+  - Nissan, Renault and Volvo time out at 900 s.
+  - Toyota (58.6 MB scan) is rejected with 413.
+  - Root cause: the whole document goes to one `visits` LLM call. Small files stop after the first visit, large files are cut at `max_input_chars: 30000`, and long answers pass the 300 s per-call limit, are retried twice, and then hit the workflow timeout.
+- **Agreed fix order** (findings doc, section 3):
+  1. Split documents per visit before `visits`.
+  2. Never merge visits whose RO, date or km differ, and don't accept billing codes as invoice numbers.
+  3. Limit classify: `max_tokens` ~1,500, `maxItems`, and dedupe components. This fixes the repetition loop: one call wrote "Fuel Filter" 102 times.
+  4. No model repair of RO or invoice numbers.
+  5. Use a document's summary table as a checklist of expected visits.
+  6. Fix value maps, fuel words, and VIN WMIs `MEX` and `LC0`.
+  7. Split comma-joined part cells.
+- **Nothing from the fix list is implemented yet.** The user had not yet said to start.
+- **Uncommitted code from another session or the user, not by this session:**
+  - `assemble.py` and `tool.py`: `checks` still builds the output when an earlier step failed or was skipped; null step results are read as empty.
+  - the workflow YAML: `batches` is optional in `checks`.
+  - `test_vehicle_service_history_workflow.py`.
+
+  Check `git diff` before building on it.
+
+### Environment changes since 2026-11-25
+
+- **LM Studio** must have `qwen/qwen3.5-9b` loaded with **context 16384**. It is currently 16384 with parallel 4.
+  - At 8192 the `visits` step fails with `MODEL_CONTEXT_EXCEEDED`.
+  - Load it with:
+
+    ```bash
+    lms unload --all && lms load qwen/qwen3.5-9b --context-length 16384
+    ```
+
+  - Check with `lms ps`.
+  - Server logs are in `~/.lmstudio/server-logs/2026-11/<date>.1.log`. "Client disconnected. Stopping generation" there means the Hub cut a call at 300 s.
+  - The prompt cache disk is full (3,652 of 3,656 MiB).
+- **Gateway token:** it is in `.env` as `GATEWAY_TOKEN`; `secrets/` and `deploy/gen_secrets.py` are gone.
+  - The user pasted the raw token in chat three times. Never repeat it; it must be rotated.
+  - Claude must not read it or call the Hub with admin roles (the permission classifier blocks it). The user runs the curl.
+- **Test files** are in `~/Documents/Projects/`:
+  - Volkswagen.xlsx, Skoda.xlsx, KIA 1/2.xlsx, FORD (1).xlsx, Ford.xlsx, Maruti.xlsx, maruti 2.xlsx, Audi.xlsx
+  - BYD.pdf, ISUZU.pdf, Mahindra.pdf, MG.pdf, TATA.pdf, NISSAN AND DATSUN.PDF, RENAULT.PDF, VOLVO.pdf, TOYOTA.PDF
+
+  They hold real customer data. Never commit them, and anonymise any file before using it as a fixture.
+- **Results** are saved in `vsh-results/<file>.json`. This folder holds customer data and is **not yet in `.gitignore`**: add it before any `git add .`.
+- **`~/vsh-summary.jq`** (on the user's machine) prints a short summary of a result: status, step times, vehicle with the VIN's last 6 characters only, visit count, date and km range, service type and billing counts, line types, top components, review codes and documents.
+- **UAT server** (`ubuntu@uat-fitsib:~/repo/fitsib-ai-service`):
+  - Create the external network first: `sudo docker network create litellm_default`.
+  - Then run `sudo docker compose up -d --build`.
+  - The UAT compose has no `mongo` service, so `.env` must point at a reachable MongoDB and LLM.
+
+### Test command (the user runs it from the repo root)
+
+```bash
+T=$(grep '^GATEWAY_TOKEN=' .env | cut -d= -f2-); f="BYD.pdf"; b="BYD"; out="vsh-results/${f%.*}.json"; mkdir -p vsh-results; curl -sS -X POST http://localhost:8080/v1/workflows/vehicle-service-history/invoke -H "Authorization: Bearer $T" -H "X-Tenant-Id: acme" -H "X-User-Id: user-1" -H "X-Roles: tenant.admin" -F "documents=@/Users/anshulgupta/Documents/Projects/$f" -F "input={\"brand\":\"$b\"}" --max-time 960 -o "$out" -w '\nHTTP %{http_code} | first byte %{time_starttransfer}s | total %{time_total}s | response %{size_download}B\n' & pid=$!; s=$SECONDS; while kill -0 $pid 2>/dev/null; do printf "\r⏳ running %ds" $((SECONDS-s)); sleep 1; done; wait $pid; jq -f ~/vsh-summary.jq "$out" 2>/dev/null || cat "$out"
+```
+
+Use `--max-time 960`. At 900 the server's timeout error body is lost.
+
+### Working with the user
+
+- The user writes in Hinglish and wants short answers with tables and analogies.
+- Commit only when the user says so.
+- Use `uv run python -m …`; the `.venv/bin/*` scripts point at a different copy.
+- Customer names appear only as initials in traces, and contact columns are never read.
 
 ## 1. Goal
 

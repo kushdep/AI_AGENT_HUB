@@ -9,4 +9,5 @@ __pycache__/
 htmlcov/
 dist/
 build/
-/vsh-audi.json
+/vsh-results
+.DS_Store

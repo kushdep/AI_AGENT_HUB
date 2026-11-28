@@ -879,7 +879,7 @@ def labels_for(
 
 def combine(
     tables: Sequence[dict[str, Any]],
-    parsed: Sequence[dict[str, Any]],
+    parsed: Sequence[dict[str, Any] | None],
     extractions: Sequence[dict[str, Any] | None],
     table_extractions: Mapping[str, dict[str, Any]],
     batches: Sequence[dict[str, Any]] = (),
@@ -942,8 +942,9 @@ def combine(
             if unused := table.get("unused_columns"):
                 notes.append((i, f"{name}: columns not used: {', '.join(map(str, unused))}."))
             continue
-        if pending < len(parsed) and isinstance(parsed[pending], dict):
-            documents.append({**parsed[pending], **intake})
+        found = parsed[pending] if pending < len(parsed) else None
+        if isinstance(found, dict):
+            documents.append({**found, **intake})
         else:
             documents.append(
                 {"document": name, "file_id": table.get("file_id"), "status": "failure", **intake}
@@ -968,7 +969,7 @@ def combine(
 
 
 def document_inputs(
-    tables: Sequence[dict[str, Any]], parsed: Sequence[dict[str, Any]], extractions: Sequence[Any]
+    tables: Sequence[dict[str, Any]], parsed: Sequence[dict[str, Any] | None], extractions: Sequence[Any]
 ) -> list[tuple[str, bool, dict[str, Any] | None, Any]]:
     """Per document position, as ``combine`` orders them: ``(name, spreadsheet, parse result, extraction)``
     (the extraction is the model's for a document; a spreadsheet's is read from the file store)."""

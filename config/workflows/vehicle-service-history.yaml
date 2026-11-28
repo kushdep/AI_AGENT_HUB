@@ -417,7 +417,8 @@ spec:
         tables: "${steps.maps.result.tables ?? steps.tables.result}"
         documents: "${steps.parse.result}"
         extractions: "${steps.visits.result}"
-        batches: "${steps.batches.result.batches}"
+        # Optional: when an earlier step failed, batches is skipped and checks must still build the output.
+        batches: "${steps.batches.result.batches?}"
         classifications: "${steps.classify.result}"
         skipped: "${input.skipped_uploads?}"
         repairs: "${steps.repairs.result.requests?}"

@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import Counter
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import date
 from typing import Annotated, Any, Literal, cast
 
@@ -32,6 +33,7 @@ from agent_hub.tools.context import ToolExecContext
 from agent_hub.tools.errors import ToolFailure
 from agent_hub.tools.native.decorator import hub_tool
 from agent_hub.workflows.library.vehicle_service_history import batches as batching
+from agent_hub.workflows.library.vehicle_service_history import pieces as pieces_of
 from agent_hub.workflows.library.vehicle_service_history.assemble import assemble, combine, document_inputs
 from agent_hub.workflows.library.vehicle_service_history.checks import Evaluation, decide, locate, split_path
 from agent_hub.workflows.library.vehicle_service_history.formats import (
@@ -59,15 +61,33 @@ from agent_hub.workflows.library.vehicle_service_history.rules import (
     rule_label,
     visit_rules,
 )
+from agent_hub.workflows.library.vehicle_service_history.split import detect_document, split_visits
 from agent_hub.workflows.library.vehicle_service_history.table import TableReading, read_sheets
 
 MAX_DOCUMENTS = 50
 MAX_BATCHES = 200
+MAX_PIECES = 200  # step P1: visit pieces per run (each is one model call)
 MAX_FILE_BYTES = 50 * 1024 * 1024
 FILE_TTL_S = 3600
 # Spreadsheet path (T): read by columns here. Everything else goes to the document path (D, doc.parse).
 TABLE_KINDS = ("xlsx", "xls", "csv", "html")
 KNOWN_KINDS = (*TABLE_KINDS, "pdf", "docx", "image", "txt", "encrypted", "unsupported")
+
+
+def _skipped_step(value: Any) -> Any:
+    """A skipped step's result is null: read it as nothing, so the output is still built."""
+    return [] if value is None else value
+
+
+# The gateway checks arguments against the JSON schema before Pydantic runs, so it must allow null too.
+_StepResults = Annotated[
+    list[dict[str, Any] | None],
+    BeforeValidator(_skipped_step, json_schema_input_type=list[dict[str, Any] | None] | None),
+]
+_StepItems = Annotated[
+    list[dict[str, Any]],
+    BeforeValidator(_skipped_step, json_schema_input_type=list[dict[str, Any]] | None),
+]
 
 
 # --- file store helpers -------------------------------------------------------------------------------
@@ -679,6 +699,183 @@ async def apply_column_maps(args: ApplyColumnMapsArgs, ctx: ToolExecContext) -> 
     return ApplyColumnMapsResult(tables=tables, drafts=drafts)
 
 
+# --- vehicle.split_visits -----------------------------------------------------------------------------
+class SplitArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    documents: _StepResults = Field(
+        default_factory=list, max_length=MAX_DOCUMENTS, description="doc.parse results (null: parse failed)"
+    )
+    transcripts: list[Any] | None = Field(
+        default=None, max_length=MAX_DOCUMENTS * 50, description="vision step results (re-read pages)"
+    )
+    brand: str | None = Field(default=None, max_length=100, description="Optional brand hint (e.g. BYD)")
+
+
+class SplitPiece(BaseModel):
+    document_index: int = Field(description="Position in the doc.parse results")
+    document: str
+    kind: Literal["visit", "window"]
+    n: int = Field(description="Visit (or window) number in its document, from 1")
+    part: int = Field(description="Part of an over-long visit, from 1")
+    parts: int
+    key: str | None = Field(default=None, description="The summary key (RO number) that started the visit")
+    pages: list[int]
+    text_file_id: str
+    note: str = Field(description="What the piece is, for the visits prompt")
+    facts: dict[str, str] = Field(
+        default_factory=dict,
+        description="Step P4: visit values the document's summary table prints, read in code (part 1 only)",
+    )
+
+
+class SplitHeader(BaseModel):
+    document_index: int
+    document: str
+    text_file_id: str = Field(description="The document's header and first visit, for the vehicle step")
+
+
+class SplitDocument(BaseModel):
+    document_index: int
+    document: str
+    status: Literal["split", "failed"]
+    profile: str | None = None
+    score: float = 0.0
+    mode: str | None = None
+    visits: int = 0
+    pieces: int = 0
+    expected: list[str] = Field(default_factory=list, description="Summary keys: the visits it lists")
+    missing: list[str] = Field(default_factory=list, description="Summary keys not found after the summary")
+    chars: int = 0
+
+
+class SplitResult(BaseModel):
+    pieces: list[SplitPiece] = Field(default_factory=list)
+    headers: list[SplitHeader] = Field(default_factory=list)
+    documents: list[SplitDocument] = Field(default_factory=list)
+    pieces_dropped: int = Field(default=0, description="Pieces over MAX_PIECES, not read")
+
+
+async def split_documents(
+    documents: Sequence[dict[str, Any] | None],
+    transcripts: Sequence[Any],
+    brand: str | None,
+    profiles: Sequence[FormatProfile],
+    read: Callable[[str], Awaitable[bytes | None]],
+    save: Callable[[str, str], Awaitable[str]],
+) -> SplitResult:
+    """``vehicle.split_visits`` without the tool context: ``read`` gives a stored file's bytes (None: gone),
+    ``save(name, text)`` stores a text file and gives its ID."""
+    by_id = {p.id: p for p in profiles}
+    vision = vision_texts(list(transcripts))
+    result = SplitResult()
+    for i, parsed in enumerate(documents):
+        name = str((parsed or {}).get("document") or f"document {i + 1}")
+        pages = {n: text for (document, n), text in vision.items() if document == name}
+        file_id = (parsed or {}).get("markdown_file_id")
+        data = await read(file_id) if isinstance(file_id, str) else None
+        markdown = data.decode("utf-8", errors="replace") if data is not None else ""
+        # A photo has no Markdown of its own, only its vision transcript.
+        if not isinstance(parsed, dict) or parsed.get("status") == "failure" or not (markdown or pages):
+            result.documents.append(SplitDocument(document_index=i, document=name, status="failed"))
+            continue
+        text = pieces_of.document_text(markdown, pages)
+        match = detect_document(text, profiles, brand)
+        split = split_visits(text, by_id.get(match.profile) if match.profile else None)
+        result.headers.append(
+            SplitHeader(
+                document_index=i,
+                document=name,
+                text_file_id=await save(f"{name}.vehicle.txt", pieces_of.vehicle_text(split)),
+            )
+        )
+        body = [p for p in split.pieces if p.kind != "header"]
+        parts = Counter(p.n for p in body if p.kind == "visit")
+        for piece in body:
+            if len(result.pieces) >= MAX_PIECES:
+                result.pieces_dropped += 1
+                continue
+            label = f"{piece.kind}-{piece.n}" + (f".{piece.part}" if piece.part > 1 else "")
+            result.pieces.append(
+                SplitPiece(
+                    document_index=i,
+                    document=name,
+                    kind=cast(Literal["visit", "window"], piece.kind),
+                    n=piece.n,
+                    part=piece.part,
+                    parts=parts.get(piece.n, 1) if piece.kind == "visit" else 1,
+                    key=piece.key,
+                    pages=piece.pages,
+                    text_file_id=await save(f"{name}.{label}.txt", piece.text),
+                    note=pieces_of.note(piece, name, split.visits, parts.get(piece.n, 1)),
+                    facts=piece.facts,
+                )
+            )
+        result.documents.append(
+            SplitDocument(
+                document_index=i,
+                document=name,
+                status="split",
+                profile=match.profile,
+                score=match.score,
+                mode=split.mode,
+                visits=split.visits,
+                pieces=len(body),
+                expected=split.expected,
+                missing=split.missing,
+                chars=split.chars,
+            )
+        )
+    return result
+
+
+@hub_tool(
+    "vehicle.split_visits",
+    title="Split service documents into visits",
+    description=(
+        "Step P1: find each parsed document's export format from its labels and cut its text into one "
+        "piece per service visit (or overlapping windows when the format is unknown), with no model. Each "
+        "piece and each document's header are written to files for the vehicle and visits model steps."
+    ),
+    side_effect=SideEffect.READ,
+    timeout_ms=60_000,
+    idempotent=True,
+    tags=["vehicle", "document", "extraction"],
+)
+async def split_document_visits(args: SplitArgs, ctx: ToolExecContext) -> SplitResult:
+    async def read(file_id: str) -> bytes | None:
+        try:
+            data, _ = await _read_file(ctx, file_id)
+        except ToolFailure:
+            return None
+        return data
+
+    async def save(name: str, text: str) -> str:
+        return await _save(ctx, name, "text/plain; charset=utf-8", text.encode())
+
+    result = await split_documents(
+        args.documents, args.transcripts or [], args.brand, await _profiles(ctx), read, save
+    )
+    ctx.report(
+        documents=len(result.documents),
+        pieces=len(result.pieces),
+        pieces_dropped=result.pieces_dropped,
+        visits=sum(d.visits for d in result.documents),
+        modes=dict(Counter(d.mode or d.status for d in result.documents)),
+        profiles=[d.profile for d in result.documents],
+    )
+    return result
+
+
+def _document_extractions(
+    extractions: list[dict[str, Any] | None], split: dict[str, Any] | None, vehicles: list[Any] | None
+) -> tuple[list[dict[str, Any] | None], list[dict[str, Any]]]:
+    """Per parsed document: the visits step's answers as given, or (with split) joined from its pieces."""
+    if split is None:
+        return extractions, []
+    return pieces_of.regroup(split, vehicles or [], extractions)
+
+
 # --- vehicle.plan_classification ----------------------------------------------------------------------
 class PlanArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -686,10 +883,15 @@ class PlanArgs(BaseModel):
     tables: list[dict[str, Any]] = Field(
         min_length=1, max_length=MAX_DOCUMENTS, description="vehicle.read_table results, in upload order"
     )
-    extractions: list[dict[str, Any] | None] = Field(
+    extractions: _StepResults = Field(
         default_factory=list,
-        max_length=MAX_DOCUMENTS,
-        description="visits step results for the documents read by the model (tabular=false), same order",
+        max_length=MAX_PIECES,
+        description="visits step results for the documents read by the model (tabular=false), same order; "
+        "with split, one per piece",
+    )
+    split: dict[str, Any] | None = Field(default=None, description="vehicle.split_visits result (step P1)")
+    vehicles: _StepResults | None = Field(
+        default=None, max_length=MAX_DOCUMENTS, description="vehicle step results, one per split header"
     )
 
 
@@ -759,6 +961,7 @@ def _code_decisions(documents: list[tuple[int, str, dict[str, Any]]]) -> CodeDec
 )
 async def plan_classification(args: PlanArgs, ctx: ToolExecContext) -> PlanResult:
     from_tables = await _table_extractions(ctx, args.tables)
+    per_document, _ = _document_extractions(args.extractions, args.split, args.vehicles)
     documents: list[tuple[int, str, dict[str, Any]]] = []
     pending = 0
     for i, table in enumerate(args.tables):
@@ -767,7 +970,7 @@ async def plan_classification(args: PlanArgs, ctx: ToolExecContext) -> PlanResul
         if table.get("tabular"):
             extraction = from_tables.get(str(table.get("extraction_file_id")))
         else:
-            extraction = args.extractions[pending] if pending < len(args.extractions) else None
+            extraction = per_document[pending] if pending < len(per_document) else None
             pending += 1
         if isinstance(extraction, dict):
             documents.append((i, name, extraction))
@@ -808,20 +1011,6 @@ async def plan_classification(args: PlanArgs, ctx: ToolExecContext) -> PlanResul
 
 
 # --- vehicle.assemble_history -------------------------------------------------------------------------
-def _skipped_step(value: Any) -> Any:
-    """A skipped step's result is null: read it as nothing, so the output is still built."""
-    return [] if value is None else value
-
-
-# The gateway checks arguments against the JSON schema before Pydantic runs, so it must allow null too.
-_StepResults = Annotated[
-    list[dict[str, Any] | None],
-    BeforeValidator(_skipped_step, json_schema_input_type=list[dict[str, Any] | None] | None),
-]
-_StepItems = Annotated[
-    list[dict[str, Any]],
-    BeforeValidator(_skipped_step, json_schema_input_type=list[dict[str, Any]] | None),
-]
 
 
 class AssembleArgs(BaseModel):
@@ -834,8 +1023,13 @@ class AssembleArgs(BaseModel):
     )
     extractions: _StepResults = Field(
         default_factory=list,
-        max_length=MAX_DOCUMENTS,
-        description="Per-document vehicle and service-visit extractions, same order as documents",
+        max_length=MAX_PIECES,
+        description="Per-document vehicle and service-visit extractions, same order as documents; with "
+        "split, the visits step's answers, one per piece",
+    )
+    split: dict[str, Any] | None = Field(default=None, description="vehicle.split_visits result (step P1)")
+    vehicles: _StepResults | None = Field(
+        default=None, max_length=MAX_DOCUMENTS, description="vehicle step results, one per split header"
     )
     classifications: _StepResults = Field(
         default_factory=list,
@@ -868,6 +1062,61 @@ class AssembleArgs(BaseModel):
     )
 
 
+def _unread_pieces(tables: list[dict[str, Any]], failed: list[dict[str, Any]]) -> list[ReviewItem]:
+    """Step P1: a review item for every piece whose model call gave no answer (on_item_error: continue)."""
+    parsed_at = [i for i, t in enumerate(tables) if not t.get("tabular")]  # parse position -> upload position
+    items = []
+    for piece in failed:
+        k = piece.get("document_index")
+        at = parsed_at[k] if isinstance(k, int) and 0 <= k < len(parsed_at) else 0
+        name = str(piece.get("document") or "")
+        pages = piece.get("pages") or []
+        if piece.get("kind") == "header":
+            what, code = "the vehicle details were not read", "VEHICLE_NOT_READ"
+        else:
+            label = f"visit {piece.get('n')}" if piece.get("kind") == "visit" else f"window {piece.get('n')}"
+            part = f" (part {piece.get('part')})" if int(piece.get("part") or 1) > 1 else ""
+            key = f", RO {piece.get('key')}" if piece.get("key") else ""
+            what, code = f"{label}{part}{key} was not read", "VISIT_NOT_READ"
+        items.append(
+            ReviewItem(
+                severity="warning",
+                code=code,
+                path=f"documents[{at}]",
+                message=f"{name}: {what} (the model call failed); check the pages {pages} by hand.",
+                source=[Source(document=name, page=pages[0] if pages else None)] if name else [],
+            )
+        )
+    return items
+
+
+def _missing_visits(
+    tables: list[dict[str, Any]], split: dict[str, Any] | None, history: ServiceHistory
+) -> list[ReviewItem]:
+    """Step P2: a warning for every document whose history has fewer visits than the split found."""
+    if split is None:
+        return []
+    parsed_at = [i for i, t in enumerate(tables) if not t.get("tabular")]  # parse position -> upload position
+    visits = [(v.repair_order_number, [s.document for s in v.source]) for v in history.service_visits]
+    items = []
+    for short in pieces_of.missing_visits(split, visits):
+        k = short["document_index"]
+        at = parsed_at[k] if isinstance(k, int) and 0 <= k < len(parsed_at) else 0
+        name, pages = short["document"], short["pages"]
+        named = f"; not found: RO {', '.join(short['missing'])}" if short["missing"] else ""
+        items.append(
+            ReviewItem(
+                severity="warning",
+                code="MISSING_VISITS",
+                path=f"documents[{at}]",
+                message=f"{name}: the document has {short['expected']} visits, the history "
+                f"{short['found']}{named}. Check them by hand.",
+                source=[Source(document=name, page=pages[0] if pages else None)],
+            )
+        )
+    return items
+
+
 @hub_tool(
     "vehicle.assemble_history",
     title="Assemble vehicle service history",
@@ -886,11 +1135,12 @@ async def assemble_history(args: AssembleArgs, ctx: ToolExecContext) -> ServiceH
     e1, e2, evaluation = E1Stats(), E2Stats(), Evaluation()
     repairs = args.repairs or []
     rechecked = recheck(repairs, args.repair_answers, date.today())  # step E9
+    extractions, unread = _document_extractions(args.extractions, args.split, args.vehicles)
     if args.tables:
         history = combine(
             args.tables,
             args.documents,
-            args.extractions,
+            extractions,
             await _table_extractions(ctx, args.tables),
             args.batches,
             args.classifications,
@@ -903,7 +1153,7 @@ async def assemble_history(args: AssembleArgs, ctx: ToolExecContext) -> ServiceH
     elif args.documents:
         history = assemble(
             [d if d is not None else {"status": "failure"} for d in args.documents],  # null: parse failed
-            args.extractions,
+            extractions,
             args.classifications,
             stats=e1,
             required=e2,
@@ -912,6 +1162,8 @@ async def assemble_history(args: AssembleArgs, ctx: ToolExecContext) -> ServiceH
         )
     else:
         raise ToolFailure("TOOL_ARGS_INVALID", "Give tables (workflow use) or documents.")
+    history.review.extend(_unread_pieces(args.tables, unread))
+    history.review.extend(_missing_visits(args.tables, args.split, history))
     for i, request in enumerate(repairs):
         answers = args.repair_answers or []
         if not isinstance(answers[i] if i < len(answers) else None, dict):
@@ -1019,18 +1271,19 @@ async def plan_repairs(args: RepairArgs, ctx: ToolExecContext) -> RepairPlan:
     if not args.tables:
         raise ToolFailure("TOOL_ARGS_INVALID", "Give tables (the workflow's read_table results).")
     from_tables = await _table_extractions(ctx, args.tables)
+    per_document, _ = _document_extractions(args.extractions, args.split, args.vehicles)
     evaluation = Evaluation()
     combine(
         args.tables,
         args.documents,
-        args.extractions,
+        per_document,
         from_tables,
         args.batches,
         args.classifications,
         skipped=args.skipped or [],
         evaluation=evaluation,
     )
-    inputs = document_inputs(args.tables, args.documents, args.extractions)
+    inputs = document_inputs(args.tables, args.documents, per_document)
     extractions: dict[int, dict[str, Any] | None] = {}
     for i, (_, tabular, _, extraction) in enumerate(inputs):
         found = from_tables.get(str(args.tables[i].get("extraction_file_id"))) if tabular else extraction

@@ -34,6 +34,18 @@ class LlmSpec(_Strict):
     images: list[str] | str = Field(default_factory=list, description="Image file IDs sent to a vision model")
     output_schema: dict[str, Any] | None = Field(default=None, description="JSON Schema of the typed result")
     max_input_chars: int = Field(default=120_000, ge=1000, le=1_000_000)
+    max_tokens: int | None = Field(
+        default=None,
+        ge=64,
+        le=32000,
+        description="Answer limit in tokens; default: the agent's max_output_tokens. A short limit ends a "
+        "repeating answer early instead of at the per-call time limit.",
+    )
+    omit_nulls: bool = Field(
+        default=False,
+        description="The model may leave out output_schema fields it has no value for (they read as null), "
+        "instead of writing every field; a shorter answer for schemas with many empty fields.",
+    )
 
     @model_validator(mode="after")
     def check_schema(self) -> LlmSpec:
@@ -68,6 +80,11 @@ class StepSpec(_Strict):
         "A step skipped this way does not block all_succeeded dependents.",
     )
     for_each: str | None = Field(default=None, max_length=500)
+    on_item_error: Literal["fail", "continue"] = Field(
+        default="fail",
+        description="for_each only. fail: one failed item fails the step. continue: the step succeeds and a "
+        "failed item's result is null (its error stays in items).",
+    )
     timeout_s: int | None = Field(
         default=None,
         ge=1,
@@ -97,6 +114,8 @@ class StepSpec(_Strict):
             raise ValueError(f"step {self.id}: agent steps take message only (no args, version or confirm)")
         if self.tool is not None and self.message is not None:
             raise ValueError(f"step {self.id}: tool steps take args, not message")
+        if self.on_item_error != "fail" and self.for_each is None:
+            raise ValueError(f"step {self.id}: on_item_error needs for_each")
         return self
 
     @property

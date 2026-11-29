@@ -3,8 +3,9 @@
 Inputs are the workflow's per-document results, in upload order: ``documents`` (``doc.parse``),
 ``extractions`` (the ``events`` step) and ``classifications`` (the ``classify`` step, matched to visits and
 lines by index). Visits that appear in several documents (an invoice and its job card) are merged by
-repair-order number, then invoice number, then service date and odometer. Every value keeps its document
-and page.
+repair-order number, then invoice number, then service date and odometer, and only when none of those
+disagree (step P2: otherwise they stay two visits, with a ``VALUE_CONFLICT`` warning). Every value keeps its
+document and page.
 
 Checks never change a value; they add ``review`` items. They are the central evaluator's (``normalise``: E1,
 ``required``: E2, ``checks``: E3-E7): E1-E4 run on each record as its document gave it (paths
@@ -38,6 +39,7 @@ from agent_hub.workflows.library.vehicle_service_history.checks import (
     locate,
     split_path,
 )
+from agent_hub.workflows.library.vehicle_service_history.columns import vin_make, vin_model_year
 from agent_hub.workflows.library.vehicle_service_history.models import (
     DocumentCoverage,
     Extra,
@@ -68,6 +70,7 @@ from agent_hub.workflows.library.vehicle_service_history.rules import (
     rule_label,
     visit_rules,
 )
+from agent_hub.workflows.library.vehicle_service_history.table import fuel_of, lineup_fuel
 from agent_hub.workflows.library.vehicle_service_history.taxonomy import (
     ACTIONS,
     BILLING_TYPES,
@@ -489,15 +492,21 @@ def _line_key(line: ServiceLine) -> tuple[Any, ...]:
     )
 
 
-def _merge(into: ServiceVisit, other: ServiceVisit, review: Any, path: str, conflicts: Any = None) -> None:
-    for name, mine, theirs in identity_conflicts(into, other):  # step E6: one visit, two identities
-        (conflicts or review).add(
+def _kept_apart(first: ServiceVisit, other: ServiceVisit, review: Any, path: str) -> None:
+    """Step E6/P2: two records share a key but an identity field disagrees, so they stay two visits."""
+    for name, mine, theirs in identity_conflicts(first, other):
+        review.add(
             "warning",
             "VALUE_CONFLICT",
             f"{path}.{name}",
-            f"Documents disagree on {name} for one visit: {mine!r} and {theirs!r}.",
-            [*into.source, *other.source],
+            f"Two records look like one visit but differ on {name}: {mine!r} and {theirs!r}; they are kept "
+            "as two visits.",
+            [*first.source, *other.source],
         )
+
+
+def _merge(into: ServiceVisit, other: ServiceVisit, review: Any, path: str) -> None:
+    """Join a record into the visit it matched (no identity field disagrees): fill what is missing."""
     fill = ("odometer_reading", "service_number", *VISIT_TEXT, *VISIT_DATES, *VISIT_CLASSIFIED)
     for field in fill:
         if getattr(into, field) is None:
@@ -587,6 +596,39 @@ def _vehicle(
     return vehicle
 
 
+def _service_fuel(visits: Sequence[ServiceVisit]) -> str | None:
+    """The one fuel type the visits' service names give ("XUV300 GASOLINE AMT 20000 KM SERVICE", "30K SERVICE
+    (PETROL)"): the package, or a labour line naming a service. None when they name none or disagree."""
+    texts = [v.service_package for v in visits] + [
+        line.operation_description
+        for v in visits
+        for line in v.lines
+        if line.operation_description and re.search(r"\bservice\b", line.operation_description, re.I)
+    ]
+    fuels = {fuel for text in texts if (fuel := fuel_of(text))}
+    return fuels.pop() if len(fuels) == 1 else None
+
+
+def _derive(vehicle: Vehicle, visits: Sequence[ServiceVisit], today: date) -> None:
+    """Fix 6 (test findings D3, D4): what the VIN, the model name and the service names say, for fields no
+    document gave.
+
+    The spreadsheet path does the same for make and fuel (``table._vehicle``, with notes); this covers the
+    model path, the model year for both, and the fuel named in the visits' service names.
+    """
+    if vehicle.vin and not vehicle.make and (make := vin_make(vehicle.vin, vehicle.model, vehicle.variant)):
+        vehicle.make, vehicle.field_origins["make"] = make, "vin_decode"
+    if vehicle.vin and vehicle.model_year is None and (year := vin_model_year(vehicle.vin, today.year + 1)):
+        vehicle.model_year, vehicle.field_origins["model_year"] = year, "vin_decode"
+    if not vehicle.fuel_type:
+        if fuel := fuel_of(vehicle.variant) or fuel_of(vehicle.model):
+            vehicle.fuel_type, vehicle.field_origins["fuel_type"] = fuel, "model_name"
+        elif fuel := lineup_fuel(vehicle.make):
+            vehicle.fuel_type, vehicle.field_origins["fuel_type"] = fuel, "make_lineup"
+        elif fuel := _service_fuel(visits):
+            vehicle.fuel_type, vehicle.field_origins["fuel_type"] = fuel, "service_text"
+
+
 def _check_lines_present(visit: ServiceVisit, review: _Review, path: str) -> None:
     if not visit.lines:
         review.add("info", "NO_LINES", f"{path}.lines", "No parts or labour lines were found.", visit.source)
@@ -608,6 +650,7 @@ VEHICLE_ORIGINS = {
     "vin_and_profile": "format_profile",
     "vin": "vin_decode",
     "model_name": "model_name",
+    "make": "make_lineup",
 }
 
 
@@ -790,12 +833,17 @@ def assemble(
             path = f"documents[{position}].service_visits[{j}]"
             record = _Record(position, path, None, today, evaluation)
             visit = _build_visit(raw, labels.get(j, {}), name, review, path, order, stats, record)
-            match = next((index[k] for k in _visit_keys(visit) if k in index), None)
+            found = [index[k] for k in _visit_keys(visit) if k in index]
+            # Step P2: records join only when no identity field disagrees (RO, invoice, date, kilometres);
+            # one shared key is not enough (test findings: TATA's 3 visits became 1).
+            match = next((m for m in found if not identity_conflicts(m, visit)), None)
             if match is None:
+                if found:
+                    _kept_apart(found[0], visit, Counted(review, evaluation.e6 if evaluation else None), path)
                 visits.append(visit)
                 match = visit
             else:
-                _merge(match, visit, review, path, Counted(review, evaluation.e6 if evaluation else None))
+                _merge(match, visit, review, path)
             for key in _visit_keys(match):
                 index.setdefault(key, match)
         for item in extraction.get("extras") or []:
@@ -805,6 +853,7 @@ def assemble(
                 )
 
     visits.sort(key=_sort_key)
+    _derive(vehicle, visits, today)
     e5 = Counted(review, evaluation.e5 if evaluation else None)
     for i, visit in enumerate(visits):
         _check_lines_present(visit, review, f"service_visits[{i}]")
@@ -839,7 +888,8 @@ def labels_for(
 
     A batch answer names its visits by ``visit_index`` (else the batch's next unanswered visit) and groups
     lines under components (``components[].lines``); each line in a group gets that component, action and
-    body panel. The first group naming a line wins.
+    body panel. The first group naming a line wins. A group or key-work phrase the answer repeats is read
+    once (test findings C1: one answer listed "Fuel Filter" 102 times).
     """
     labels: dict[int, dict[str, Any]] = {}
     for batch, answer in zip(batches, classifications, strict=False):
@@ -860,20 +910,26 @@ def labels_for(
                     continue
             answered.add(int(index))
             lines = [line for line in row.get("lines") or [] if isinstance(line, dict)]
+            seen: set[tuple[Any, ...]] = set()
             for group in row.get("components") or []:
                 if not isinstance(group, dict):
                     continue
                 for number in group.get("lines") or []:
-                    if (line_index := _number(number)) is not None:
-                        lines.append(
-                            {
-                                "line_index": int(line_index),
-                                "component": group.get("component"),
-                                "action": group.get("action"),
-                                "body_panel": group.get("body_panel"),
-                            }
-                        )
-            rows.append({**row, "visit_index": int(index), "lines": lines})
+                    if (line_index := _number(number)) is None:
+                        continue
+                    label = {
+                        "line_index": int(line_index),
+                        "component": group.get("component"),
+                        "action": group.get("action"),
+                        "body_panel": group.get("body_panel"),
+                    }
+                    if (key := tuple(label.values())) not in seen:
+                        seen.add(key)
+                        lines.append(label)
+            out = {**row, "visit_index": int(index), "lines": lines}
+            if isinstance(row.get("key_work"), list):
+                out["key_work"] = list(dict.fromkeys(w for w in row["key_work"] if isinstance(w, str)))
+            rows.append(out)
     return labels
 
 

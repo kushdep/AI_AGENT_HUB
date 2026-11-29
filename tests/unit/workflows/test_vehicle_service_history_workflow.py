@@ -17,8 +17,14 @@ from agent_hub.tools.gateway import ToolCallResult
 from agent_hub.workflows.library.vehicle_service_history import batches as batching
 from agent_hub.workflows.library.vehicle_service_history.assemble import combine, document_inputs
 from agent_hub.workflows.library.vehicle_service_history.checks import Evaluation, decide
+from agent_hub.workflows.library.vehicle_service_history.formats import load_profiles
 from agent_hub.workflows.library.vehicle_service_history.repair import page_texts, recheck, repair_requests
-from agent_hub.workflows.library.vehicle_service_history.tool import AssembleArgs
+from agent_hub.workflows.library.vehicle_service_history.tool import (
+    AssembleArgs,
+    _document_extractions,
+    _unread_pieces,
+    split_documents,
+)
 from agent_hub.workflows.llm import LlmAnswer, LlmRequest
 from agent_hub.workflows.runner import WorkflowRunner
 from agent_hub.workflows.spec import load_workflows
@@ -156,8 +162,13 @@ class Tools:
                 }
         elif name == "doc.parse":
             result = PARSED[args["file_id"]]
+        elif name == "vehicle.split_visits":
+            result = (await _split(args)).model_dump(mode="json")
         elif name == "vehicle.plan_classification":
-            pending = iter(args["extractions"])
+            extractions, _ = _document_extractions(
+                args["extractions"], args.get("split"), args.get("vehicles")
+            )
+            pending = iter(extractions)
             documents = [
                 (i, t["document"], DMS if t["tabular"] else next(pending))
                 for i, t in enumerate(args["tables"])
@@ -174,15 +185,18 @@ class Tools:
             Draft202012Validator(AssembleArgs.model_json_schema()).validate(args)
             checked = AssembleArgs.model_validate(args)
             rechecked = recheck(checked.repairs or [], checked.repair_answers, date.today())
-            result = combine(
+            extractions, unread = _document_extractions(checked.extractions, checked.split, checked.vehicles)
+            history = combine(
                 checked.tables,
                 checked.documents,
-                checked.extractions,
+                extractions,
                 {"fil_dms_json": DMS},
                 checked.batches,
                 checked.classifications,
                 fixes=rechecked.fixes,
-            ).model_dump(mode="json")
+            )
+            history.review.extend(_unread_pieces(checked.tables, unread))
+            result = history.model_dump(mode="json")
         else:
             raise AssertionError(name)
         return ToolCallResult(tool_call_id=tcl, status="succeeded", result=result)
@@ -191,10 +205,27 @@ class Tools:
         raise AssertionError("every call finishes synchronously")
 
 
+async def _split(args: dict[str, Any]) -> Any:
+    """vehicle.split_visits with the in-memory files."""
+
+    async def read(file_id: str) -> bytes | None:
+        return Files.content.get(file_id)
+
+    async def save(name: str, text: str) -> str:
+        file_id = f"fil_piece_{len(Files.content)}"
+        Files.content[file_id] = text.encode()
+        return file_id
+
+    return await split_documents(
+        args["documents"], args.get("transcripts") or [], args.get("brand"), load_profiles(), read, save
+    )
+
+
 def _plan_repairs(args: dict[str, Any]) -> dict[str, Any]:
     """What vehicle.plan_repairs does, with the in-memory files (steps E7, E8)."""
     evaluation = Evaluation()
-    tables, parsed, extractions = args["tables"], args["documents"], args["extractions"]
+    tables, parsed = args["tables"], args["documents"]
+    extractions, _ = _document_extractions(args["extractions"], args.get("split"), args.get("vehicles"))
     combine(tables, parsed, extractions, {"fil_dms_json": DMS}, args["batches"], args["classifications"],
             evaluation=evaluation)  # fmt: skip
     inputs = document_inputs(tables, parsed, extractions)
@@ -239,9 +270,13 @@ class Model:
         assert request.output_schema is not None
         if "fixes" in request.output_schema["properties"]:
             return LlmAnswer(self.repair(request), usage)
-        if "vehicle" in request.output_schema["properties"]:
+        if "vehicle" in request.output_schema["properties"]:  # the vehicle step: once per document
             name = "invoice.pdf" if "Document: invoice.pdf" in request.prompt else "job-card.jpg"
-            result = EXTRACTIONS[name]
+            found = EXTRACTIONS[name]
+            result = {k: found[k] for k in ("document_type", "vehicle", "extras")}
+        elif "window 1 of" in request.prompt:  # the visits step: no format, so one window per document
+            name = "invoice.pdf" if "window 1 of invoice.pdf" in request.prompt else "job-card.jpg"
+            result = {"service_visits": EXTRACTIONS[name]["service_visits"]}
         elif "Service visits from dms.xlsx" in request.prompt:
             result = {
                 "service_visits": [
@@ -294,17 +329,25 @@ async def test_vehicle_service_history_workflow_end_to_end() -> None:
         ("vehicle.read_table", "fil_photo"),
         ("doc.parse", "fil_inv"),
         ("doc.parse", "fil_photo"),
+        ("vehicle.split_visits", None),
         ("vehicle.plan_classification", None),
         ("vehicle.plan_repairs", None),  # nothing to repair: the repair step is skipped
         ("vehicle.assemble_history", None),
     ]
 
-    vision, invoice_visits, photo_visits, *classify = model.requests
+    vision = model.requests[0]
     assert vision.model == "vision" and vision.images == ["data:image/jpeg;base64,/9j/anBlZw=="]
     assert "=== job-card.jpg page 1 (vision) ===" in vision.prompt
+    # Step P1: one vehicle call per document and one visits call per piece (an unknown format: one window).
+    vehicles = [r for r in model.requests if r.output_schema and "vehicle" in r.output_schema["properties"]]
+    pieces = [r for r in model.requests if "window 1 of" in r.prompt]
+    assert len(vehicles) == len(pieces) == 2 and all(r.max_tokens for r in [*vehicles, *pieces])
+    invoice_visits = next(r for r in pieces if "invoice.pdf" in r.prompt)
+    photo_visits = next(r for r in pieces if "job-card.jpg" in r.prompt)
     assert "| Engine oil | 2600 |" in invoice_visits.prompt  # the stored Markdown is appended
     assert "RO-77 Brake noise" in photo_visits.prompt  # the vision transcription reaches the extractor
     # One small batch per document; the batch text file is appended to the classify prompt.
+    classify = [r for r in model.requests if "Service visits from" in r.prompt]
     assert len(classify) == 3
     dms_batch = next(r for r in classify if "dms.xlsx" in r.prompt)
     assert "workshop service type: Maintenance" in dms_batch.prompt
@@ -385,7 +428,7 @@ class RepairModel(Model):
 
     async def call(self, principal: Any, request: LlmRequest) -> LlmAnswer:
         answer = await super().call(principal, request)
-        if isinstance(answer.result, dict) and "vehicle" in answer.result:
+        if "window 1 of" in request.prompt and isinstance(answer.result, dict):
             visit = {**answer.result["service_visits"][0], "odometer_reading": "2O5OO"}
             return LlmAnswer({**answer.result, "service_visits": [visit]}, answer.usage)
         return answer
@@ -420,16 +463,16 @@ async def test_unreadable_tier1_value_is_repaired_and_rechecked() -> None:
 
 
 class TooLongModel(Model):
-    """The extraction call does not fit the model's context, as for a long report-layout spreadsheet."""
+    """The model calls do not fit the model's context, as for a long report-layout document."""
 
     async def call(self, principal: Any, request: LlmRequest) -> LlmAnswer:
         assert request.output_schema is not None
-        if "vehicle" in request.output_schema["properties"]:
+        if "vehicle" in request.output_schema["properties"] or "window 1 of" in request.prompt:
             raise ModelContextExceeded("The input is longer than the fast model's context window.")
         return await super().call(principal, request)
 
 
-async def test_a_failed_document_step_still_gives_an_output() -> None:
+async def test_failed_piece_calls_leave_review_items_not_a_failed_run() -> None:
     workflows = load_workflows(ROOT / "config/workflows")
     tools = Tools()
     runner = WorkflowRunner(workflows, tools=tools, audit=NullAudit(), llm=TooLongModel(), files=Files())
@@ -437,13 +480,45 @@ async def test_a_failed_document_step_still_gives_an_output() -> None:
     result = await runner.invoke(
         principal(), "vehicle-service-history", {"documents": documents}, idempotency_key=None
     )
+    # on_item_error: continue: the failed calls are null results, and the run still finishes.
+    assert result.status == "succeeded", result.view()
+    visits = result.steps["visits"]
+    assert visits.result == [None] and visits.items and visits.items[0].status == "failed"
+    output = result.output
+    assert output["service_visits"] == [] and [d["document"] for d in output["documents"]] == ["invoice.pdf"]
+    codes = {(r["code"], r["path"]) for r in output["review"]}
+    assert ("VISIT_NOT_READ", "documents[0]") in codes and ("VEHICLE_NOT_READ", "documents[0]") in codes
+    # An unknown format is cut into windows, which count no visits: there is no checklist to miss (step P2).
+    assert not any(code == "MISSING_VISITS" for code, _ in codes)
+
+
+class SplitFailsTools(Tools):
+    async def invoke(
+        self, subject: PolicySubject, name: str, request: InvokeRequest, **kw: Any
+    ) -> ToolCallResult:
+        if name == "vehicle.split_visits":
+            self.calls.append((name, request.args))
+            return ToolCallResult(tool_call_id="tcl_split", status="failed", result=None)
+        return await super().invoke(subject, name, request, **kw)
+
+
+async def test_a_failed_document_step_still_gives_an_output() -> None:
+    workflows = load_workflows(ROOT / "config/workflows")
+    tools = SplitFailsTools()
+    runner = WorkflowRunner(workflows, tools=tools, audit=NullAudit(), llm=Model(), files=Files())
+    documents = [{"file_id": "fil_inv", "name": "invoice.pdf", "kind": "pdf"}]
+    result = await runner.invoke(
+        principal(), "vehicle-service-history", {"documents": documents}, idempotency_key=None
+    )
     steps = {name: step.status for name, step in result.steps.items()}
     assert result.status == "failed"
-    assert steps["visits"] == "failed" and steps["batches"] == steps["classify"] == "skipped"
-    # checks runs whatever failed before it (when: always): batches and classify are null, not an error.
+    assert (
+        steps["split"] == "failed" and steps["visits"] == steps["batches"] == steps["classify"] == "skipped"
+    )
+    # checks runs whatever failed before it (when: always): skipped steps are null, not an error.
     assert steps["checks"] == "succeeded", result.view()
     checks = dict(tools.calls)["vehicle.assemble_history"]
-    assert checks["batches"] is None and checks["classifications"] is None
+    assert checks["batches"] is None and checks["classifications"] is None and checks["split"] is None
     output = result.output
     assert output["service_visits"] == [] and [d["document"] for d in output["documents"]] == ["invoice.pdf"]
     assert output["review"], "the review says the document gave nothing"

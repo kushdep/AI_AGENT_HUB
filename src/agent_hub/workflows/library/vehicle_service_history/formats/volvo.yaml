@@ -623,3 +623,6 @@ value_maps:
     Dealer: null
     Insurance: Insurance Claim
     Warranty: Warranty
+document:
+  visit_start:
+  - '^\|.*?\b\d{1,3}\s*\|?\s*(?P<key>F?\d{4}D[A-Z]\d{9})\b'

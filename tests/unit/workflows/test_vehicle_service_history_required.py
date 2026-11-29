@@ -161,7 +161,9 @@ async def test_assemble_history_reports_e2() -> None:
     await assemble_history(AssembleArgs(tables=[table]), ctx)
     details = ctx.audit_details
     assert details["tier1_missing"]["visit.next_service_due_date"] == 1
-    assert "vehicle.model_year" in details["tier1_not_in_format"][DOC]
+    # The Audi profile has no model-year column, but the VIN gives it (Fix 6: "E" at position 10 is 2014).
+    assert "vehicle.fuel_type" in details["tier1_not_in_format"][DOC]
+    assert "vehicle.model_year" not in details["tier1_not_in_format"][DOC]
     assert details["required_missing"] == {}
     # combine passes each table's formats on.
     history = combine([table], [], [], {"fil_json": extraction}, today=date(2026, 1, 1))

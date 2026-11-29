@@ -506,7 +506,45 @@ WMI_MAKES = {
     "MAK": "Honda",
     "MBJ": "Toyota",
     "MZB": "Kia",
+    "LC0": "BYD",  # Fix 6 (test findings D4)
 }
+# Fix 6 (test findings D4): codes two makes share; the brand or model name decides, else the VIN names none.
+WMI_SHARED: dict[str, tuple[str, ...]] = {"MEX": ("Volkswagen", "Skoda")}  # Skoda Auto Volkswagen India
+MODEL_NAMES: dict[str, tuple[str, ...]] = {
+    "Volkswagen": ("polo", "vento", "ameo", "virtus", "taigun", "tiguan", "t-roc", "jetta", "passat"),
+    "Skoda": ("rapid", "slavia", "kushaq", "kylaq", "octavia", "superb", "kodiaq", "laura", "fabia", "yeti"),
+}
+# Model-year letters at VIN position 10 (ISO 3779), for makes known to print them there; other makes in India
+# (Maruti Suzuki, Tata, Mahindra, ...) use their own codes, so their year is not read from the VIN.
+VIN_YEAR_WMIS = frozenset({"MEX", "LC0", "WAU", "WUA", "TMB"})
+_YEAR_CODES = "ABCDEFGHJKLMNPRSTVWXY123456789"
+
+
+def vin_make(vin: str | None, *names: str | None) -> str | None:
+    """The make a VIN's manufacturer code names; for a shared code, the one ``names`` (brand, model) name."""
+    wmi = re.sub(r"\W", "", vin or "").upper()[:3]
+    if make := WMI_MAKES.get(wmi):
+        return make
+    text = " ".join(n for n in names if n).lower()
+    named = [
+        make
+        for make in WMI_SHARED.get(wmi, ())
+        if make.lower() in text
+        or any(re.search(rf"\b{re.escape(m)}\b", text) for m in MODEL_NAMES.get(make, ()))
+    ]
+    return named[0] if len(named) == 1 else None
+
+
+def vin_model_year(vin: str | None, latest: int) -> int | None:
+    """The model year at VIN position 10 for ``VIN_YEAR_WMIS`` makes: the latest year of its 30-year cycle
+    that is not after ``latest`` (next year, for a car sold before its model year)."""
+    text = re.sub(r"\W", "", vin or "").upper()
+    if len(text) != 17 or text[:3] not in VIN_YEAR_WMIS or text[9] not in _YEAR_CODES:
+        return None
+    year = 1980 + _YEAR_CODES.index(text[9])
+    while year + 30 <= latest:
+        year += 30
+    return year if year <= latest else None
 
 
 def normalise_header(text: str) -> str:

@@ -31,6 +31,7 @@ the packaged ones. Step T5 reads a matched sheet **profile-first**: a header a p
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -158,6 +159,54 @@ class ValueMap(BaseModel):
         return False, None
 
 
+# Step P4: visit fields a document's summary table may give, and the shape a value must have to be taken.
+SUMMARY_FIELDS = ("service_date", "delivery_date", "odometer_reading", "dealer_name")
+
+
+class DocumentLayout(BaseModel):
+    """Step P0: where a visit starts in this format's document (PDF) text, for ``split.split_visits``.
+
+    ``summary_key`` names the column of the document's summary table whose values identify each visit (BYD
+    "RO Number"); each value's first appearance after the summary starts that visit. ``summary_with`` names
+    other columns only the summary has (MG's detail tables also have "RO Num", not "Visit num."). Header
+    cells match a label exactly or ending with it (Docling writes "Summary - RO Num."). ``visit_start`` holds
+    regular expressions (case-insensitive, matched against one Markdown line with runs of spaces squeezed);
+    a matching line starts a visit. The summary is tried first, then the patterns.
+
+    Step P4: ``summary_fields`` names, per visit field, the summary columns that print it (BYD
+    ``odometer_reading: [KM Reading]``); the split reads them in code, and they replace what the model read.
+    ``visit_fields`` does the same for the table a visit starts with, its header and first row (TATA's
+    "| SH # | Service Date | Servicing Dealer | Kms |"). Only for formats whose table Docling keeps whole.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    summary_key: tuple[str, ...] = ()
+    summary_with: tuple[str, ...] = ()
+    summary_fields: dict[str, tuple[str, ...]] = Field(default_factory=dict)
+    visit_start: tuple[str, ...] = ()
+    visit_fields: dict[str, tuple[str, ...]] = Field(default_factory=dict)
+
+    @field_validator("summary_fields", "visit_fields")
+    @classmethod
+    def _fields(cls, value: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
+        if unknown := set(value) - set(SUMMARY_FIELDS):
+            raise ValueError(
+                f"summary_fields can name {', '.join(SUMMARY_FIELDS)}, not {', '.join(sorted(unknown))}"
+            )
+        return value
+
+    @field_validator("visit_start")
+    @classmethod
+    def _patterns(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        for pattern in value:
+            try:
+                re.compile(pattern)
+            except re.error as exc:
+                raise ValueError(f"visit_start {pattern!r} is not a regular expression: {exc}") from exc
+        return value
+
+
 class FormatProfile(BaseModel):
     """One export format: who produces it, the headers that identify it and every parameter it carries."""
 
@@ -180,6 +229,7 @@ class FormatProfile(BaseModel):
     fields: tuple[ProfileField, ...] = ()
     approval: Approval = "approved"
     value_maps: tuple[ValueMap, ...] = ()  # step T10
+    document: DocumentLayout | None = None  # step P0: visit starts in document text
 
     @field_validator("signature")
     @classmethod

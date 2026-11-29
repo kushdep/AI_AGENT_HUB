@@ -112,3 +112,49 @@ async def test_unknown_agent_is_not_found() -> None:
     caller = ModelLlmCaller(Models(), Agents())  # type: ignore[arg-type]
     with pytest.raises(NotFound):
         await caller.call(principal(), LlmRequest(agent="platform:nope", model="fast", prompt="x"))
+
+
+async def test_omit_nulls_sends_a_loose_schema_and_fills_left_out_fields() -> None:
+    seen: dict[str, Any] = {}
+
+    class Loose(Models):
+        async def structured(
+            self, ctx: Any, alias: str, messages: list[Any], schema: type[BaseModel], **params: Any
+        ) -> Any:
+            seen.update(params)
+            return schema.model_validate({"lines": [{"name": "pen"}]}), {}
+
+    caller = ModelLlmCaller(Loose(), Agents())  # type: ignore[arg-type]
+    request = LlmRequest(
+        agent="platform:document-extractor", model="fast", prompt="doc", output_schema=SCHEMA, omit_nulls=True
+    )
+    answer = await caller.call(principal(), request)
+    assert seen == {"strict": False}
+    # The answer keeps every key: what the model left out reads as null.
+    assert answer.result == {
+        "invoice_number": None,
+        "total": None,
+        "status": None,
+        "lines": [{"name": "pen", "qty": None}],
+    }
+
+    loose = schema_model(SCHEMA, optional=True)
+    assert loose.model_json_schema()["required"] == ["lines"]  # arrays and objects keep the answer's shape
+    with pytest.raises(PydanticValidationError):
+        loose.model_validate({})
+    # Properties the schema lists as required stay required (and nullable).
+    listed = schema_model({**SCHEMA, "required": ["total"]}, optional=True)
+    assert listed.model_json_schema()["required"] == ["total", "lines"]
+    assert listed.model_validate({"total": None, "lines": []}).model_dump()["invoice_number"] is None
+
+
+def test_max_items_goes_to_the_model_and_cuts_a_longer_list() -> None:
+    model = schema_model(
+        {
+            "type": "object",
+            "properties": {"tags": {"type": "array", "maxItems": 2, "items": {"type": "string"}}},
+        }
+    )
+    assert model.model_json_schema()["properties"]["tags"]["anyOf"][0]["maxItems"] == 2
+    assert model.model_validate({"tags": ["a", "a", "a"]}).model_dump() == {"tags": ["a", "a"]}
+    assert model.model_validate({"tags": None}).model_dump() == {"tags": None}

@@ -23,7 +23,9 @@ from agent_hub.workflows.library.vehicle_service_history.rules import (
 )
 
 MAX_VISITS = 4
-MAX_LINES = 48
+# Test findings P1: a 40-line batch answered in about 1,350 tokens, close to what a local model writes in
+# the 300 s per-call limit with 4 calls at once; smaller batches answer well inside it and run side by side.
+MAX_LINES = 30
 MAX_COMPLAINT_CHARS = 300
 MAX_LINE_CHARS = 120
 

@@ -34,7 +34,37 @@ built since then. Where this section disagrees with sections 1–7, this section
   5. Use a document's summary table as a checklist of expected visits.
   6. Fix value maps, fuel words, and VIN WMIs `MEX` and `LC0`.
   7. Split comma-joined part cells.
-- **Nothing from the fix list is implemented yet.** The user had not yet said to start.
+- **Fix 1 is built (P0 + P1, 2026-11-29, uncommitted, first live run on BYD done):**
+  - `split.py` finds a PDF's format from the profile signature and cuts its Docling text per visit. Profiles have a new `document:` section (`summary_key`/`summary_with` or `visit_start` regexes); 8 PDF profiles have one. Offline on the 8 text PDFs: visit counts 13/5/13/7/2/14/3/24, all correct (Volvo has 24, not ~15).
+  - Workflow: new steps `split` (tool `vehicle.split_visits`, **needs a tool grant**), `vehicle` (one call per document) and `visits` (one call per piece, `max_tokens: 3000`). `batches`/`repairs`/`checks` regroup pieces per document (`pieces.regroup`).
+  - Runner: `on_item_error: continue` (failed item = null, `VISIT_NOT_READ` / `VEHICLE_NOT_READ` review items) and `llm.max_tokens`.
+  - Docling pads tables: Volvo's 595K chars are 128K once squeezed (`split.squeeze`).
+  - Live BYD run 1: 13/13 visits with the right RO numbers, but `WORKFLOW_TIMEOUT` at 900 s (visits 501 s, classify 336 s). With 4 calls at once each writes ~5 tokens/s, so 300 s ≈ 1,600 tokens; one visits call and one classify call ran to the 300 s cut and were tried again.
+  - Speed fix (P3, uncommitted, not yet run live): `llm.omit_nulls` lets the model leave out empty value fields. `LiteLLMModelClient.structured(strict=False)` sends a plain JSON Schema, because the OpenAI SDK makes every Pydantic field required. Objects and arrays stay required. This is on for `vehicle`, `visits` and `classify`; visits `max_tokens` is 2000, classify `max_tokens` is 1500, and classify batches hold at most 30 lines.
+  - Live BYD run 2 (omit_nulls with nothing required): succeeded in 589 s (visits 290 s, classify 87 s, repair 186 s); visit tokens down 42%. But the model also left out values the text gives: km on 11/11 visits, 3 RO numbers (2 visits merged away: 11 instead of 13), line descriptions, and the vehicle's make and registration.
+  - Fix after run 2 (uncommitted, not yet run live): a schema's `required` list stays required under `omit_nulls`. Visits and lines list their Tier 1 fields and amounts; classify lists its types and components. `vehicle` no longer uses `omit_nulls`. `pieces.regroup` takes the split key as a left-out RO number.
+  - P3 done (uncommitted, not yet run live): output_schema `maxItems` now goes to the model, and a longer list is cut, not refused (`workflows/llm.py`). Classify allows at most 4 visits, 20 components and 60 lines per component. `assemble.labels_for` reads a repeated group or key-work phrase once.
+  - Live BYD run 3 (required fields; before P2/P3): succeeded, 13/13 visits, km on 12/13, about 810 s. visits took 578 s with 8.8K tokens: visit 1 (26 lines) ran to the 300 s cut and was tried again. max_tokens 2000 does not protect, because at ~5 tok/s that is 400 s. The next speed fix is smaller pieces (MAX_PIECE_CHARS) and max_tokens ≤ 1500.
+  - P2 done (uncommitted, not yet run live):
+    - Records join only when no identity field (RO, invoice, date, km) disagrees; otherwise they stay apart with a `VALUE_CONFLICT` warning.
+    - `checks.NOT_REPAIRED` keeps RO and invoice numbers out of model repair.
+    - `MISSING_VISITS` warning when the history has fewer visits than the split found (`pieces.missing_visits`).
+    - A replay of run 3's step results through the new assembler gives 13 visits and no MISSING_VISITS.
+  - Fix 6 done (uncommitted, not yet run live):
+    - `rules.SERVICE_WORDS` / `BILLING_WORDS` read the package and the workshop's service-category and billing words: free, campaign/recall/PDI, body & paint, running/general repair and breakdown, paid/preventive maintenance.
+    - New WMIs: `LC0` = BYD; `MEX` is shared by Volkswagen and Skoda, and the model name decides (`columns.vin_make`).
+    - The VIN model year (position 10) is read only for MEX, LC0, WAU, WUA and TMB.
+    - `table.LINEUP_FUEL`: BYD → BEV.
+    - `assemble._derive` fills make, model year and fuel on both paths, recorded in `field_origins`.
+  - Fix 7 done (uncommitted): in a line-per-row sheet, a row whose part numbers or labour codes are a comma list is split with `_list_lines`. Volkswagen.xlsx now gives 171 lines for 20 visits instead of 35. Codes sorted on their own are still left off, as before.
+  - Speed: pieces now hold at most 14 table rows (`split.MAX_PIECE_ROWS`, about 1,150 answer tokens), and visits `max_tokens` is 1500. The split dry run still gives every visit right; BYD gets 6 more parts.
+  - P4 done (uncommitted, not yet run live):
+    - Layout `summary_fields` (BYD, MG) and `visit_fields` (TATA only; Docling breaks Renault, Nissan and Volvo cells) name the columns for service_date, delivery_date, odometer_reading and dealer_name.
+    - `split` reads them in code and checks each value's shape (date, km); a row whose cell count differs from the header's is skipped.
+    - `pieces.regroup` puts these values over the model's. A piece answered with no visit becomes a visit from its summary row.
+    - Dry run: BYD 13/13, MG 13/13 and TATA 3/3 visits get date, km and dealer from code.
+  - Fuel: FUEL_WORDS knows `gasoline`. `assemble._service_fuel` takes the one fuel the visits' service names give (origin `service_text`).
+  - Next: a live run of BYD, then TATA, MG and Volvo; then commit when the user says so.
 - **Uncommitted code from another session or the user, not by this session:**
   - `assemble.py` and `tool.py`: `checks` still builds the output when an earlier step failed or was skipped; null step results are read as empty.
   - the workflow YAML: `batches` is optional in `checks`.

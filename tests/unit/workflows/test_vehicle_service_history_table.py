@@ -148,15 +148,49 @@ def test_line_per_row_export() -> None:
     assert len(second["lines"]) == 1 and first["hints"] == {"service_category": "Paid"}
 
 
+def test_fix7_a_row_listing_several_parts_is_split() -> None:
+    header = ["Repair order no", "RO Date", "Kms", "Labour Description", "Part Number", "Part Description"]
+    rows = [
+        # Two rows for RO-1, so the sheet is read line per row; the first row lists the visit's parts.
+        ["RO-1", "10/01/2024", "12000", "Maintenance Service, WHEEL ALIGNMENT", "P-30, P-10, P-20",
+         "OIL FILTER, ENGINE OIL 5W40, BUTT CONNECTOR, WATERTIGHT"],
+        ["RO-1", "10/01/2024", "12000", "Washing", "", ""],
+        # In the same order: each code goes with its part.
+        ["RO-2", "05/07/2024", "18500", "", "P-30, P-10", "OIL FILTER, AIR FILTER"],
+    ]  # fmt: skip
+    reading = read_sheets([sheet(header, rows)])
+    assert reading.extraction is not None
+    first, second = reading.extraction["service_visits"]
+    parts = [
+        (line["part_number"], line["part_description"])
+        for line in first["lines"]
+        if line["line_type"] == "part"
+    ]
+    # A comma inside a part name makes 4 descriptions for 3 codes: the codes are left off, not mispaired.
+    assert parts == [
+        (None, "OIL FILTER"),
+        (None, "ENGINE OIL 5W40"),
+        (None, "BUTT CONNECTOR"),
+        (None, "WATERTIGHT"),
+    ]
+    labour = [line["operation_description"] for line in first["lines"] if line["line_type"] == "labour"]
+    assert labour == ["Maintenance Service", "WHEEL ALIGNMENT", "Washing"]
+    assert [(line["part_number"], line["part_description"]) for line in second["lines"]] == [
+        ("P-30", "OIL FILTER"),
+        ("P-10", "AIR FILTER"),
+    ]
+    assert any("split into lines" in note for note in reading.notes)
+
+
 def test_sheets_that_are_not_service_tables_are_left_to_the_model() -> None:
     assert not read_sheets([sheet(["Item", "Qty", "Price"], [["Bolt", "2", "10"]])]).tabular
     assert not read_sheets([{"name": "Invoice", "rows": [["TAX INVOICE"], ["Bill No", "INV-1"]]}]).tabular
 
 
 def test_batches_stay_small_and_labels_map_back() -> None:
-    visits = [{"service_date": f"2024-0{i + 1}-01", "lines": [{"line_type": "part"}] * 20} for i in range(5)]
+    visits = [{"service_date": f"2024-0{i + 1}-01", "lines": [{"line_type": "part"}] * 12} for i in range(5)]
     planned = batching.plan([(0, "dms.xlsx", {"service_visits": visits})])
-    # At most 48 lines per batch: two visits of 20 lines each.
+    # At most 30 lines per batch: two visits of 12 lines each.
     assert [b["visit_indexes"] for b in planned] == [[0, 1], [2, 3], [4]]
     assert planned[0]["text"].startswith("Visit 0; date 2024-01-01")
 
@@ -693,3 +727,15 @@ async def test_t10_t11_events() -> None:
         "model_name",
     )
     assert details["vehicle_make_conflict"] is None
+
+
+def test_a_repeated_group_is_read_once() -> None:
+    visits = [{"service_date": "2024-01-01", "lines": [{"line_type": "part"}] * 3}]
+    planned = batching.plan([(0, "a.pdf", {"service_visits": visits})])
+    group = {"component": "Fuel Filter", "action": "Replaced", "lines": [1, 1]}
+    answer = {
+        "service_visits": [{"visit_index": 0, "key_work": ["filter", "filter"], "components": [group] * 102}]
+    }
+    [row] = labels_for(planned, [answer])[0]["service_visits"]
+    assert [(line["line_index"], line["component"]) for line in row["lines"]] == [(1, "Fuel Filter")]
+    assert row["key_work"] == ["filter"]

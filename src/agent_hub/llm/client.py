@@ -112,6 +112,12 @@ class StructuredOutputError(HubError):
     status = 502
 
 
+def _stopped_at_limit(raw: Any) -> bool:
+    """Whether a reply stopped at max_tokens (the SDK raises for this only with a Pydantic schema)."""
+    metadata = getattr(raw, "response_metadata", None) or {}
+    return bool(metadata.get("finish_reason") == "length")
+
+
 class SettingsProvider(Protocol):
     async def get(self, tenant_id: str) -> TenantSettings: ...
 
@@ -475,10 +481,18 @@ class OpenAICompatibleModelClient:
         alias: str,
         messages: list[AnyMessage],
         schema: type[BaseModel],
+        *,
+        strict: bool = True,
         **params: Any,
     ) -> tuple[BaseModel, Usage]:
+        """``schema``'s fields as the model answers them. ``strict=False`` sends the schema as plain JSON
+        Schema so the model may leave out fields that have a default: the OpenAI SDK makes every field of a
+        Pydantic schema required (strict mode), which has a local model write each empty field as null."""
         resolved = await self._resolve(ctx, alias, params)
         method = "function_calling" if resolved.structured == "tool_calling" else "json_schema"
+        target: Any = schema
+        if not strict and method == "json_schema":
+            target = {"name": schema.__name__, "schema": schema.model_json_schema(), "strict": False}
         # Bound through with_structured_output: keyword arguments given to the ainvoke of the sequence it
         # returns never reach the model, which would drop the alias fields and the request correlation.
         request = self._request_kwargs(ctx, resolved) | params
@@ -490,7 +504,7 @@ class OpenAICompatibleModelClient:
             async def call(
                 model: ChatOpenAI, _: list[bool], conversation: list[AnyMessage] = conversation
             ) -> dict[str, Any]:
-                bound = model.with_structured_output(schema, method=method, include_raw=True, **request)  # type: ignore[arg-type]
+                bound = model.with_structured_output(target, method=method, include_raw=True, **request)  # type: ignore[arg-type]
                 try:
                     return dict(await bound.ainvoke(conversation))
                 except openai.LengthFinishReasonError as exc:
@@ -516,6 +530,13 @@ class OpenAICompatibleModelClient:
             usage = usage_from_metadata(dict(usage_metadata or {}), meta.cost_usd)
             total_usage = add_usage(total_usage, usage)
             parsed = result.get("parsed")
+            if isinstance(parsed, dict) and target is not schema:  # plain JSON Schema: parsed as a dict
+                try:
+                    parsed = schema.model_validate(parsed)
+                except pydantic.ValidationError as exc:
+                    parsed, result["parsing_error"] = None, exc
+            if not isinstance(parsed, schema) and target is not schema and _stopped_at_limit(raw):
+                result["truncated"] = True
             if isinstance(parsed, schema):
                 self._record(ctx, alias, "ok", total_usage)
                 return parsed, total_usage

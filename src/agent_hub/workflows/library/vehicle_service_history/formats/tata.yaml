@@ -294,3 +294,10 @@ value_maps:
     Warranty Claim: Warranty
     Insurance Settlement: Insurance Claim
     Internal / FOC: Free
+document:
+  visit_start:
+  - '^\|\s*SH #'
+  visit_fields:
+    service_date: [Service Date]
+    odometer_reading: [Kms]
+    dealer_name: [Servicing Dealer]

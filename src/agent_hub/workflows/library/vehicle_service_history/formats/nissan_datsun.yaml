@@ -482,3 +482,6 @@ fields:
     CSI: null
     SSI: null
     IQS: null
+document:
+  visit_start:
+  - '^\|\s*\d{0,3}\s*\|\s*(SIN\b|RO[A-Z])'

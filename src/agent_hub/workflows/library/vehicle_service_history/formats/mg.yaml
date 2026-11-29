@@ -452,3 +452,13 @@ value_maps:
     Running Repair: Major Repair
     Body & Paint: Accident Repair
     Campaign / Recall: Other
+document:
+  summary_key:
+  - RO Num.
+  summary_with:
+  - Visit num.
+  summary_fields:
+    service_date: [Created on.]
+    delivery_date: [Invoice Date]
+    odometer_reading: [Mileage]
+    dealer_name: [Dealer Name]

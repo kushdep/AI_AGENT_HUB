@@ -78,6 +78,10 @@ MAX_TURNAROUND_DAYS = 180
 # registration format are not: a model could only guess another character.
 REPAIRABLE = {"VALUE_UNREADABLE", "DATE_UNREADABLE", "VALUE_OUT_OF_RANGE", "DATE_OUT_OF_RANGE", "VIN_INVALID"}
 REPAIRABLE |= {"VALUE_NOT_ALLOWED", "MISSING_FIELD"}
+# Step P2: never sent to model repair. They decide which records are one visit, and a model asked for a
+# missing one copies a neighbour's (test findings P1, BYD run 2: three repaired RO numbers merged two visits
+# into others). A missing one stays a review item.
+NOT_REPAIRED = frozenset({"repair_order_number", "invoice_number"})
 
 Problem = tuple[Severity, str, str]  # severity, code, message
 
@@ -434,11 +438,12 @@ def decide(
             finding.code in REPAIRABLE
             and finding.field in tier1(finding.section)
             and finding.field not in CLASSIFIED
+            and finding.field not in NOT_REPAIRED
         ):
             chosen.setdefault(finding.path, finding)
     for (position, section, name), (count, missing) in evaluation.presence.items():
         # Missing on some records of a document that other records of it have: the model may have missed it.
-        if spreadsheet(position) or not missing or len(missing) == count:
+        if spreadsheet(position) or not missing or len(missing) == count or name in NOT_REPAIRED:
             continue
         for path in missing:
             chosen.setdefault(

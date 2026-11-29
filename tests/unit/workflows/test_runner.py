@@ -607,3 +607,55 @@ async def test_hospital_finder_defaults_to_places_and_reports_provider() -> None
     assert result.output["coverage"]["provider_used"] == "osm"
     assert result.output["coverage"]["fallback_used"] is False
     assert tools.calls[1][1]["candidate_sets"] == [[OSM_PLACE], None, None]
+
+
+class FailsOnBad(FakeTools):
+    """An item whose ``q`` is "bad" fails."""
+
+    async def invoke(self, subject: PolicySubject, name: str, request: InvokeRequest, **kw: Any) -> Any:
+        if request.args.get("q") == "bad":
+            return await super().invoke(subject, "fail", request, **kw)
+        return await super().invoke(subject, name, request, **kw)
+
+
+async def test_on_item_error_continue_keeps_the_other_items() -> None:
+    spec = workflow(
+        [
+            {
+                "id": "each",
+                "tool": "echo",
+                "for_each": "${input.names}",
+                "args": {"q": "${item}"},
+                "on_item_error": "continue",
+            },
+            {"id": "after", "tool": "echo", "depends_on": ["each"], "args": {"got": "${steps.each.result}"}},
+        ],
+        output="${steps.after.result}",
+    )
+    names = {"names": ["ok", "bad"]}
+    result = await runner(spec, FailsOnBad()).invoke(principal(), "demo", names, idempotency_key=None)
+    assert result.status == "succeeded", result.view()
+    each = result.steps["each"]
+    assert each.status == "succeeded" and each.result == [{"echo": {"q": "ok"}}, None]
+    assert each.items and [i.status for i in each.items] == ["succeeded", "failed"]
+    assert result.output == {"echo": {"got": [{"echo": {"q": "ok"}}, None]}}
+    # The default still fails the step on one failed item.
+    strict = workflow(
+        [{"id": "each", "tool": "echo", "for_each": "${input.names}", "args": {"q": "${item}"}}]
+    )
+    failed = await runner(strict, FailsOnBad()).invoke(principal(), "demo", names, idempotency_key=None)
+    assert failed.steps["each"].status == "failed"
+
+
+def test_on_item_error_needs_for_each() -> None:
+    with pytest.raises(Exception, match="on_item_error needs for_each"):
+        workflow([{"id": "a", "tool": "echo", "on_item_error": "continue"}])
+
+
+async def test_llm_step_passes_its_answer_limit() -> None:
+    llm = FakeLlm()
+    spec = workflow(
+        [{"id": "s", "llm": {"agent": "a", "prompt": "hi", "max_tokens": 1500, "omit_nulls": True}}]
+    )
+    result = await runner(spec, llm=llm).invoke(principal(), "demo", {}, idempotency_key=None)
+    assert result.status == "succeeded" and llm.requests[0].max_tokens == 1500 and llm.requests[0].omit_nulls

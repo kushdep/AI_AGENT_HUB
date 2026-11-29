@@ -16,7 +16,8 @@ Data Dictionry") and the contract field from ``columns.py``. ``targets`` gives e
 
 The signature (what step T3 matches) is every raw name, marked ``signature_checked: false``. Once it has
 been trimmed against a real export, set ``signature_checked: true``: a rebuild then keeps that signature.
-A rebuild also keeps ``value_maps`` (step T10: workshop words -> contract values), which are written by hand.
+A rebuild also keeps ``value_maps`` (step T10: workshop words -> contract values) and ``document`` (step P0:
+where a visit starts in a PDF's text), which are written by hand.
 Every profile is validated with ``FormatProfile`` (the same check the Hub applies when loading) before it
 is written.
 
@@ -331,11 +332,14 @@ def write(profile: dict[str, Any], out: Path, sheet_title: str) -> Path:
             profile["signature"] = old["signature"]
         if old.get("value_maps"):  # step T10: written by hand (or approved), never derived
             profile["value_maps"] = old["value_maps"]
+        if old.get("document"):  # step P0: visit starts in document text, written by hand
+            profile["document"] = old["document"]
     FormatProfile.model_validate(profile)  # the same check the Hub applies when it loads the registry
     head = (
         f"# Format profile for {profile['brand']}: built by scripts/build_format_profile.py from the\n"
         f'# "{sheet_title.strip()}" sheet of the service-history data dictionary. Rebuild instead of\n'
-        "# editing fields by hand; the signature (signature_checked: true) and value_maps are curated.\n"
+        "# editing fields by hand; the signature (signature_checked: true), value_maps and document are\n"
+        "# curated.\n"
     )
     body = yaml.safe_dump(profile, sort_keys=False, allow_unicode=True, width=110)
     path.write_text(head + body, encoding="utf-8")

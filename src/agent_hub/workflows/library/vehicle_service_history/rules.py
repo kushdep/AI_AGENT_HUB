@@ -125,6 +125,36 @@ BILLED_AMOUNTS = ("total_invoice_amount", "total_parts_amount", "total_labor_amo
 _FREE_PACKAGE = re.compile(r"\bfree\b|\bfoc\b", re.I)
 # "3rd Service", "30,000 km Service", "PMS-10K", "1st Paid Service".
 _NUMBERED_PACKAGE = re.compile(r"\b\d+ ?(?:st|nd|rd|th)\b|\b\d[\d,]* ?k(?:m|ms)?\b", re.I)
+# Fix 6 (test findings D1, D2): the workshop's own words for a visit, in the package it names or its
+# service-category and billing columns. Checked in order: a "3rd Free Service" is free before it is
+# numbered; a campaign or body job is not a regular service.
+SERVICE_WORDS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
+    ("Free Service", "free_package", _FREE_PACKAGE),
+    ("Other", "campaign_words", re.compile(r"\bcampaign\b|\brecall\b|\bpdi\b|\bpre[- ]?delivery\b", re.I)),
+    (
+        "Accident Repair",
+        "body_words",
+        re.compile(r"\baccident\b|\bbody ?(?:&|and)? ?paint\b|\bbody ?shop\b|\binsurance\b", re.I),
+    ),
+    (
+        "Major Repair",
+        "repair_words",
+        re.compile(r"\b(?:running|general|routine|mechanical) repairs?\b|\bbreak ?down\b", re.I),
+    ),
+    (
+        "Regular Service",
+        "maintenance_words",
+        re.compile(
+            r"\bpaid service\b|\b(?:preventive|periodic|scheduled) (?:maintenance|service)\b|\bpms\b", re.I
+        ),
+    ),
+)
+BILLING_WORDS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("Warranty", re.compile(r"\bwarranty\b", re.I)),
+    ("Insurance Claim", re.compile(r"\binsurance\b|\binsurer\b", re.I)),
+    ("Free", _FREE_PACKAGE),
+    ("Customer Paid", re.compile(r"\bpaid\b|\bcustomer\b|\bcash\b", re.I)),
+)
 
 
 def _amount(value: Any) -> float | None:
@@ -138,28 +168,40 @@ def visit_rules(visit: dict[str, Any]) -> dict[str, tuple[str, str, bool]]:
     """C2: ``{field: (value, rule, strong)}`` for the visit classes the record decides by itself.
 
     Only fields the export left empty are decided (a value-map value from T10 stays as it is):
-    - service type: a package naming a free service -> Free Service (``free_package``); a numbered or km
-      service ("3rd Service", "30,000 km") -> Regular Service (``numbered_package``);
-    - settlement type: a warranty amount above 0 -> Warranty (``warranty_amount``); a free service -> Free
-      (``free_service``); else, with no billing word, a known service type other than Accident Repair and an
-      amount billed -> Customer Paid (``billed``, weak: an insurer may still be billed).
+    - service type, from the package or the workshop's service category (``SERVICE_WORDS``): a free service
+      -> Free Service (``free_package``), a campaign or recall -> Other, body and paint -> Accident Repair,
+      a running repair -> Major Repair, a paid or preventive maintenance service -> Regular Service; else a
+      numbered or km service ("3rd Service", "30,000 km") -> Regular Service (``numbered_package``);
+    - settlement type: a warranty amount above 0 -> Warranty (``warranty_amount``); the workshop's billing
+      words (``BILLING_WORDS``: warranty, insurance, free, paid); a free service -> Free (``free_service``);
+      else, with no billing word, a known service type other than Accident Repair and an amount billed ->
+      Customer Paid (``billed``, weak: an insurer may still be billed).
     """
     found: dict[str, tuple[str, str, bool]] = {}
-    service = str(visit.get("service_type") or "").strip() or None
-    package = str(visit.get("service_package") or "").strip()
-    if service is None and package and re.search(r"\bservice\b|\bpms\b", package, re.I):
-        if _FREE_PACKAGE.search(package):
-            service = "Free Service"
-            found["service_type"] = (service, "free_package", True)
-        elif _NUMBERED_PACKAGE.search(package):
-            service = "Regular Service"
-            found["service_type"] = (service, "numbered_package", True)
-    if str(visit.get("settlement_type") or "").strip():
-        return found
     raw_hints = visit.get("hints")
     hints: dict[str, Any] = raw_hints if isinstance(raw_hints, dict) else {}
+    service = str(visit.get("service_type") or "").strip() or None
+    package = str(visit.get("service_package") or "").strip()
+    words = " | ".join(str(w) for w in (package, hints.get("service_category")) if w)
+    if service is None and words:
+        rule = next(((value, name) for value, name, pattern in SERVICE_WORDS if pattern.search(words)), None)
+        if (
+            rule is None
+            and re.search(r"\bservice\b|\bpms\b", package, re.I)
+            and _NUMBERED_PACKAGE.search(package)
+        ):
+            rule = ("Regular Service", "numbered_package")
+        if rule is not None:
+            service = rule[0]
+            found["service_type"] = (rule[0], rule[1], True)
+    if str(visit.get("settlement_type") or "").strip():
+        return found
+    billing = str(hints.get("billing") or "")
+    paid_by = next((value for value, pattern in BILLING_WORDS if billing and pattern.search(billing)), None)
     if any((_amount(hints.get(k)) or 0) > 0 for k in WARRANTY_HINTS):
         found["settlement_type"] = ("Warranty", "warranty_amount", True)
+    elif paid_by is not None:
+        found["settlement_type"] = (paid_by, "billing_words", True)
     elif service == "Free Service":
         found["settlement_type"] = ("Free", "free_service", True)
     elif (

@@ -242,7 +242,10 @@ def test_totals_vin_dates_and_missing_fields_are_flagged() -> None:
     found = codes(history)
     assert ("VIN_CHECK_DIGIT", "vehicle.vin") in found
     assert ("REGISTRATION_FORMAT", "vehicle.registration_number") in found
-    assert ("MISSING_FIELD", "vehicle.make") in found and ("MISSING_FIELD", "vehicle.model") in found
+    assert ("MISSING_FIELD", "vehicle.model") in found
+    # Fix 6: no document gave the make, so the VIN's manufacturer code (MA3) does.
+    assert ("MISSING_FIELD", "vehicle.make") not in found
+    assert (history.vehicle.make, history.vehicle.field_origins["make"]) == ("Maruti Suzuki", "vin_decode")
     assert ("BILL_TOTAL_MISMATCH", "service_visits[0].total_invoice_amount") in found
     # Lines add up to 1000, but parts + labour is 1500: the labour lines are missing.
     assert ("LINE_TOTAL_MISMATCH", "service_visits[0].lines") in found
@@ -315,10 +318,37 @@ def test_workflow_enums_match_the_taxonomy() -> None:
     assert tuple(line["body_panel"]["enum"]) == PANELS
 
 
+def test_classify_limits_fit_its_batches() -> None:
+    from agent_hub.workflows.library.vehicle_service_history.batches import MAX_LINES, MAX_VISITS
+
+    visits = _steps()["classify"]["llm"]["output_schema"]["properties"]["service_visits"]
+    groups = visits["items"]["properties"]["components"]
+    # A batch's every visit and line fit the lists; only a repeating answer reaches the limits.
+    assert visits["maxItems"] == MAX_VISITS
+    assert groups["items"]["properties"]["lines"]["maxItems"] >= 2 * MAX_LINES
+    assert groups["maxItems"] >= 20
+
+
+def test_required_lists_name_real_fields() -> None:
+    def walk(schema: dict[str, Any]) -> list[tuple[str, ...]]:
+        found = []
+        properties = schema.get("properties") or {}
+        if missing := set(schema.get("required") or ()) - set(properties):
+            found.append(tuple(sorted(missing)))
+        for prop in properties.values():
+            found += walk(prop)
+            found += walk(prop.get("items") or {})
+        return found
+
+    for step in _steps().values():
+        if "llm" in step and step["llm"].get("output_schema"):
+            assert walk(step["llm"]["output_schema"]) == [], step["id"]
+
+
 def test_extraction_schema_covers_the_contract() -> None:
-    """Every contract field is either extracted by ``visits`` or set by ``classify`` / the assembler."""
+    """Every contract field is read by ``vehicle`` / ``visits`` or set by ``classify`` / the assembler."""
     schema = _steps()["visits"]["llm"]["output_schema"]["properties"]
-    vehicle = set(schema["vehicle"]["properties"])
+    vehicle = set(_steps()["vehicle"]["llm"]["output_schema"]["properties"]["vehicle"]["properties"])
     visit = schema["service_visits"]["items"]["properties"]
     line = set(visit["lines"]["items"]["properties"])
     classified_visit = {"service_type", "settlement_type", "key_work"}
@@ -424,3 +454,44 @@ def test_original_delivery_date_is_read_and_checked() -> None:
         [doc("a.pdf")], [{"vehicle": {"original_delivery_date": "soon"}, "service_visits": []}], today=TODAY
     )
     assert ("DATE_UNREADABLE", "vehicle.original_delivery_date") in codes(bad)
+
+
+def test_fix6_the_vin_and_model_name_fill_what_no_document_gave() -> None:
+    def vehicle(**fields: Any) -> Any:
+        extraction = {"vehicle": fields, "service_visits": []}
+        return assemble([doc("a.pdf")], [extraction], [], today=TODAY).vehicle
+
+    # LC0 is BYD; "P" at position 10 is 2023; BYD sells only battery-electric cars in India.
+    byd = vehicle(vin="LC0CE4CB0P0000001", model="All New E6")
+    assert (byd.make, byd.model_year, byd.fuel_type) == ("BYD", 2023, "BEV")
+    assert byd.field_origins == {"vin": "service_record", "model": "service_record"} | {
+        "make": "vin_decode",
+        "model_year": "vin_decode",
+        "fuel_type": "make_lineup",
+    }
+    # MEX is shared by Volkswagen and Skoda India: the model name decides, else the VIN names no make.
+    assert vehicle(vin="MEXC16600GT000001", model="Virtus").make == "Volkswagen"
+    assert vehicle(vin="MEXC16600GT000001", model="Slavia", variant="1.5 TSI").fuel_type == "PETROL"
+    assert vehicle(vin="MEXC16600GT000001").make is None
+    # A make no document gave is not overwritten, and a year is read only for makes that print it there.
+    assert vehicle(vin="LC0CE4CB0P0000001", make="Other").make == "Other"
+    assert vehicle(vin="MA3EWDE1S00123456").model_year is None
+
+
+def test_fix6_fuel_from_the_service_names() -> None:
+    def fuel(*descriptions: str, package: str | None = None) -> Any:
+        visits = [
+            {"repair_order_number": f"R{i}", "service_package": package if i == 0 else None,
+             "lines": [{"line_type": "labour", "operation_description": d}]}
+            for i, d in enumerate(descriptions)
+        ]  # fmt: skip
+        history = assemble(
+            [doc("a.pdf")], [{"vehicle": {"model": "XUV300"}, "service_visits": visits}], [], today=TODAY
+        )
+        return history.vehicle.fuel_type, history.vehicle.field_origins.get("fuel_type")
+
+    assert fuel("WASHING", "XUV300 GASOLINE AMT BS6_20000 KM SERVICE") == ("PETROL", "service_text")
+    assert fuel("Wheel alignment", package="5-Paid Service/45000 KM Diesel") == ("DIESEL", "service_text")
+    # Only service names count ("DIESEL FILTER" is a part), and names that disagree give none.
+    assert fuel("Replace DIESEL FILTER") == (None, None)
+    assert fuel("30K SERVICE (PETROL)", "40K SERVICE (DIESEL)") == (None, None)

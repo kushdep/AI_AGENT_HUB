@@ -284,3 +284,6 @@ value_maps:
     Warranty Claim: null
     Accidental Repair: Accident Repair
     Recall Campaign: Other
+document:
+  visit_start:
+  - '^\|?\s*\d{1,2}-[a-z]{3}-\d{2}\b'

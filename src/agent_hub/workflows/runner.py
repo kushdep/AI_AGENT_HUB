@@ -349,10 +349,15 @@ class WorkflowRunner:
                 )
 
         per_item = list(await asyncio.gather(*(one(i, item) for i, item in enumerate(items))))
-        outcome = StepOutcome(status="succeeded", result=[o.result for o in per_item], items=per_item)
+        tolerate = step.on_item_error == "continue"
+        outcome = StepOutcome(
+            status="succeeded",
+            result=[None if tolerate and o.status == "failed" else o.result for o in per_item],
+            items=per_item,
+        )
         if any(o.status == "pending_approval" for o in per_item):
             outcome.status = "pending_approval"
-        elif failed := next((o for o in per_item if o.status == "failed"), None):
+        elif not tolerate and (failed := next((o for o in per_item if o.status == "failed"), None)):
             outcome.status = "failed"
             outcome.error = failed.error
         outcome.duration_ms = _ms(started)
@@ -435,6 +440,8 @@ class WorkflowRunner:
                 prompt=body[: cfg.max_input_chars],
                 images=images,
                 output_schema=cfg.output_schema,
+                max_tokens=cfg.max_tokens,
+                omit_nulls=cfg.omit_nulls,
             ),
         )
         usage = {**answer.usage, "input_truncated": truncated}

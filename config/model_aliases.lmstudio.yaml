@@ -10,9 +10,14 @@
 # reasoning_effort "none" is required for Qwen 3.5: with thinking on, LM Studio returns the whole answer,
 # JSON included, in reasoning_content and leaves content empty (checked on 2026-11-25).
 #
+# 2026-11-29: default and fast run openai/gpt-oss-20b (MoE, about 3.6B parameters active, 12.1 GB). It has
+# no "none" effort (low, medium, high); "low" keeps its reasoning short, and reasoning counts against a
+# step's max_tokens. It reads no images, so vision stays on Qwen 3.5 (LM Studio loads it when a scan needs
+# it; both do not fit in 16 GB at once). Back to Qwen: put "qwen/qwen3.5-9b" and "none" on default and fast.
+#
 # No embedding aliases, as in model_aliases.local.yaml (plan open decision 1). Keep the default
 # cl100k_base tokenizer.
 aliases:
-  default: { model: "qwen/qwen3.5-9b", max_tokens: 8192, temperature: 0, extra_body: { reasoning_effort: "none" } }
-  fast:    { model: "qwen/qwen3.5-9b", max_tokens: 8192, temperature: 0, extra_body: { reasoning_effort: "none" } }
+  default: { model: "openai/gpt-oss-20b", max_tokens: 8192, temperature: 0, extra_body: { reasoning_effort: "low" } }
+  fast:    { model: "openai/gpt-oss-20b", max_tokens: 8192, temperature: 0, extra_body: { reasoning_effort: "low" } }
   vision:  { model: "qwen/qwen3.5-9b", max_tokens: 8192, temperature: 0, extra_body: { reasoning_effort: "none" } }

@@ -57,7 +57,9 @@ class Vehicle(BaseModel):
     financing_status: str | None = None
     loan_type: str | None = None
     # Step A5: who set each field: "service_record" (read from a document), "format_profile" / "vin_decode"
-    # (the make from the export's format or the VIN), "model_name" (fuel from the model name), "model_repair"
+    # (the make from the export's format, the make or model year from the VIN), "model_name" (fuel from the
+    # model name), "make_lineup" (fuel from a make that sells one kind in India, Fix 6), "service_text" (fuel
+    # named in the visits' service names, Fix 6), "model_repair"
     # (step E8, re-checked by E9). The backend adds "vahan" and "manual" (see the DB data dictionary).
     field_origins: dict[str, str] = Field(default_factory=dict)
     source: list[Source] = Field(default_factory=list)

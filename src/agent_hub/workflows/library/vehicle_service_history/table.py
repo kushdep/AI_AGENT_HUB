@@ -34,6 +34,7 @@ from agent_hub.workflows.library.vehicle_service_history.columns import (
     normalise_header,
     role_of,
 )
+from agent_hub.workflows.library.vehicle_service_history.columns import vin_make as make_from_vin
 from agent_hub.workflows.library.vehicle_service_history.formats import (
     MATCH_THRESHOLD,
     FormatProfile,
@@ -94,7 +95,7 @@ FUEL_WORDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "PETROL",
         re.compile(
-            r"\bpetrol\b|\b(?:tsi|tfsi|fsi|i-?vtec|vtec|revotron|mpi|t-?gdi|gdi|vvt|turbojet|ecoboost)\b|"
+            r"\bpetrol\b|\bgasoline\b|\b(?:tsi|tfsi|fsi|i-?vtec|vtec|revotron|mpi|t-?gdi|gdi|vvt|turbojet|ecoboost)\b|"
             r"\b\d{3} ?i\b",
             re.I,
         ),
@@ -386,6 +387,13 @@ def _row_line(values: dict[tuple[str | None, str], str | None]) -> list[dict[str
     return [line for line in lines if any(v is not None for k, v in line.items() if k != "line_type")]
 
 
+def _list_row(values: dict[tuple[str | None, str], str | None]) -> bool:
+    """Fix 7 (test findings E1): a row of a line-per-row sheet whose part numbers or labour codes are a
+    comma-separated list (Volkswagen: one row holds a visit's parts). Codes, not descriptions, decide: a
+    part name may hold a comma ("BUTT CONNECTOR, WATERTIGHT")."""
+    return any(len(split_codes(values.get((LINE, name)))) > 1 for name in ("part_number", "operation_code"))
+
+
 def _list_lines(values: dict[tuple[str | None, str], str | None]) -> tuple[list[dict[str, Any]], bool]:
     """Lines from one visit row whose labour and part cells are comma-separated lists."""
     get = lambda name: values.get((LINE, name))  # noqa: E731
@@ -506,19 +514,38 @@ def _build_visit(
     if hints:
         visit["hints"] = hints
     lines: list[dict[str, Any]] = []
+    unpaired = False
     if per_line:
         for row in group:
-            lines.extend(_row_line(row))
+            if _list_row(row):
+                found, row_unpaired = _list_lines(row)
+                lines.extend(found)
+                unpaired = unpaired or row_unpaired
+                stats["list_rows"] += 1
+                notes[
+                    "A row listed several parts or labour codes in one cell; they were split into lines."
+                ] += 1
+            else:
+                lines.extend(_row_line(row))
     else:
         lines, unpaired = _list_lines(first)
-        if unpaired:
-            stats["codes_unattached"] += 1
-            notes[
-                "Labour/part descriptions and codes are listed in separate sorted orders, so codes were "
-                "not attached to lines."
-            ] += 1
+    if unpaired:
+        stats["codes_unattached"] += 1
+        notes[
+            "Labour/part descriptions and codes are listed in separate sorted orders, so codes were "
+            "not attached to lines."
+        ] += 1
     visit["lines"] = lines
     return visit
+
+
+# Fix 6 (test findings D3): makes whose cars in India have one fuel type, for a vehicle no word names it for
+# (BYD sells only battery-electric cars). TO RECONSIDER when a make adds another kind.
+LINEUP_FUEL = {"BYD": "BEV"}
+
+
+def lineup_fuel(make: str | None) -> str | None:
+    return next((fuel for name, fuel in LINEUP_FUEL.items() if make and same_brand(name, make)), None)
 
 
 def fuel_of(text: str | None) -> str | None:
@@ -545,7 +572,7 @@ def _vehicle(
         if len({re.sub(r"\W", "", v).upper() for v in counts}) > 1:
             notes[f"The sheet has more than one {name}; the most frequent value was used."] += 1
     vin = re.sub(r"\W", "", vehicle.get("vin") or "").upper()
-    vin_make = WMI_MAKES.get(vin[:3])
+    vin_make = make_from_vin(vin, brand, vehicle.get("model"), vehicle.get("variant"))
     read: dict[str, Any] = {"make_source": None, "fuel_source": None, "make_conflict": None}
     if vehicle.get("make"):
         read["make_source"] = "column"
@@ -569,6 +596,9 @@ def _vehicle(
     elif fuel := fuel_of(vehicle.get("variant")) or fuel_of(vehicle.get("model")):
         vehicle["fuel_type"], read["fuel_source"] = fuel, "model_name"
         notes[f"fuel type {fuel} was read from the model name."] += 1
+    elif fuel := lineup_fuel(vehicle.get("make")):
+        vehicle["fuel_type"], read["fuel_source"] = fuel, "make"
+        notes[f"fuel type {fuel}: {vehicle['make']} sells no other kind in India."] += 1
     return vehicle, read
 
 

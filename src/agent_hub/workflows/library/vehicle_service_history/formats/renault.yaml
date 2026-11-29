@@ -267,3 +267,6 @@ fields:
   maps_to: null
   targets:
     CSI / SSI: null
+document:
+  visit_start:
+  - '^\|\s*\d{0,3}\s*\|\s*(SIN\b|RO[A-Z])'

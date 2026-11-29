@@ -134,38 +134,49 @@ spec:
           Then transcribe the page.
         images: ["${item.image_file_id}"]
 
-    - id: visits
+    # Step P1: cut every parsed document into one piece per visit, with no model (split.py). Its format is
+    # found from the profile's signature labels; the profile's document layout says where a visit starts. A
+    # document of unknown format is cut into overlapping windows. One short call per piece (below) replaces
+    # one call per whole document, which stopped after the first visit, was cut at max_input_chars, or ran
+    # past the per-call time limit (test findings A1-A4).
+    - id: split
+      tool: vehicle.split_visits
       depends_on: [parse, vision]
-      for_each: "${steps.parse.result}"
+      args:
+        documents: "${steps.parse.result}"
+        transcripts: "${steps.vision.result?}"
+        brand: "${input.brand?}"
+
+    # The vehicle details, once per document: its header and first visit (some formats print the vehicle
+    # block inside the first visit's text).
+    - id: vehicle
+      depends_on: [split]
+      for_each: "${steps.split.result.headers}"
+      on_item_error: continue  # a failed call leaves the vehicle empty and a review item
       llm:
         agent: platform:document-extractor
         model: fast
-        # A 16k-token local model must also fit the JSON answer; longer documents are cut (usage shows it).
-        max_input_chars: 30000
+        max_input_chars: 12000
+        # No omit_nulls: the answer is short anyway, and with it the model left out the make, registration
+        # and customer the text gives (test findings P1, BYD run 2).
+        max_tokens: 1500
         system: >
-          You extract vehicle service records from one document. Use only what the document says and return
-          null for anything it does not contain; never guess. Registration-record fields (body type, seating,
-          registration date and state, RTO, RC status, ownership, financer) are usually absent from service
-          documents: leave them null unless the document prints them. One service visit is one workshop
-          visit (one repair order or one invoice). List every labour operation and every part of a visit as
-          its own line, keeping the document's own wording, codes, part numbers and amounts. Dates as
-          YYYY-MM-DD (documents usually write DD/MM/YYYY). Amounts are plain numbers without currency symbols
-          or thousands separators. "page" is the page number from the "--- page N ---" markers or the vision
-          headers.
+          You read the vehicle details from the start of a vehicle service-history document. Use only what the
+          text says and return null for anything it does not contain; never guess. Registration-record fields
+          (body type, seating, registration date and state, RTO, RC status, ownership, financer) are usually
+          absent from service documents: leave them null unless the text prints them. Service visits are read
+          separately: do not list them. Dates as YYYY-MM-DD (documents usually write DD/MM/YYYY). "page" is
+          the page number from the "--- page N ---" markers.
         prompt: |
           ${input.hints}
           Document: ${item.document}
 
-          Pages re-read by a vision model (use only those headed "${item.document}"; they replace the text
-          of that page below):
-          ${steps.vision.result}
-
-          Document text (Markdown; "--- page N ---" marks where each page starts):
-        documents: ["${item.markdown_file_id?}"]
+          Text (Markdown; "--- page N ---" marks where each page starts):
+        documents: ["${item.text_file_id}"]
         output_schema:
           type: object
           properties:
-            document_type: {type: string, description: "invoice, job card, estimate, gate pass, other"}
+            document_type: {type: string, description: "invoice, job card, estimate, gate pass, service history, other"}
             vehicle:
               type: object
               properties:
@@ -182,36 +193,95 @@ spec:
                 engine_capacity_cc: {type: integer}
                 seating_capacity: {type: integer}
                 color: {type: string}
-                vehicle_category: {type: string, description: "e.g. Private Vehicle, Commercial Vehicle"}
+                vehicle_category: {type: string, description: 'e.g. Private Vehicle, Commercial Vehicle'}
                 registration_date: {type: string, description: YYYY-MM-DD}
-                original_delivery_date: {type: string, description: "New car's sale or first delivery, YYYY-MM-DD"}
+                original_delivery_date: {type: string, description: 'New car''s sale or first delivery, YYYY-MM-DD'}
                 registration_state: {type: string}
                 rto: {type: string}
                 rc_status: {type: string}
                 customer_name: {type: string, description: Owner or customer name}
-                ownership_sequence: {type: integer, description: "Owner number: 1 for first owner"}
-                ownership_type: {type: string, description: "e.g. Individual, Company"}
+                ownership_sequence: {type: integer, description: 'Owner number: 1 for first owner'}
+                ownership_type: {type: string, description: 'e.g. Individual, Company'}
                 financer_name: {type: string, description: Hypothecation or financer}
                 financing_status: {type: string}
                 loan_type: {type: string}
                 page: {type: integer}
+            extras:
+              type: array
+              description: Other labelled vehicle or service parameters the document gives (OEM-specific)
+              items:
+                type: object
+                properties:
+                  name: {type: string, description: The label as printed}
+                  value: {type: string}
+                  page: {type: integer}
+
+    # One call per visit piece (4 at a time). A failed call leaves that visit out with a VISIT_NOT_READ
+    # review item instead of failing the run; the pieces are joined back per document by the tools below.
+    - id: visits
+      depends_on: [split]
+      for_each: "${steps.split.result.pieces}"
+      on_item_error: continue
+      llm:
+        agent: platform:document-extractor
+        model: fast
+        max_input_chars: 12000
+        # One visit answers in 300-1,500 tokens with every empty field written as null, about half that
+        # without; the limit ends a repeating answer before the per-call time limit (test findings C1, P1:
+        # 4 calls at once write about 5 tokens a second each, so 300 s is about 1,600 tokens).
+        # omit_nulls lets the model leave out the fields listed in no "required"; with nothing required it
+        # also left out kilometres, RO numbers and line descriptions the text gives (BYD run 2).
+        # Pieces hold at most 14 table rows (split.MAX_PIECE_ROWS: about 1,150 tokens to answer), so 1,500
+        # ends only a repeating answer, at about 300 s; 2,000 let one run past the per-call limit (BYD run 3).
+        max_tokens: 1500
+        omit_nulls: true
+        system: >
+          You extract one service visit from a piece of a vehicle service document. The note before the text
+          says which visit the piece is. Use only what the text says; never guess. Always give the RO number,
+          invoice number, dates, kilometres and amounts the text prints (null when it does not); other fields
+          you may leave out when the text does not give them. One service visit is one workshop visit (one repair order or one invoice).
+          List every labour operation and every part of the visit as its own line, keeping the document's own
+          wording, codes, part numbers and amounts. Never fill a visit field with a value printed for
+          something else: a customer ID, a selling-dealer code, warranty or sale dates, or the report's print
+          date are not the visit's RO number, date or delivery date. A billing code at the end of a line
+          (such as FREESERVICE-... or PAID-...) is the line's billing type, not an invoice number. Dates as
+          YYYY-MM-DD (documents usually write DD/MM/YYYY). Amounts are plain numbers without currency symbols
+          or thousands separators. "page" is the page number from the "--- page N ---" markers.
+        prompt: |
+          ${input.hints}
+          ${item.note}
+
+          Text (Markdown):
+        documents: ["${item.text_file_id}"]
+        output_schema:
+          type: object
+          properties:
             service_visits:
               type: array
               items:
                 type: object
+                required:
+                  - repair_order_number
+                  - invoice_number
+                  - service_date
+                  - odometer_reading
+                  - total_parts_amount
+                  - total_labor_amount
+                  - total_invoice_amount
+                  - lines
                 properties:
                   repair_order_number: {type: string, description: Repair order or job card number}
                   invoice_number: {type: string}
-                  service_date: {type: string, description: Visit or repair-order date, YYYY-MM-DD}
-                  delivery_date: {type: string, description: Vehicle delivery or invoice date, YYYY-MM-DD}
+                  service_date: {type: string, description: Visit or repair-order date, YYYY-MM-DD: null}
+                  delivery_date: {type: string, description: Vehicle delivery or invoice date, YYYY-MM-DD: null}
                   odometer_reading: {type: integer, description: Kilometres at the visit}
                   dealer_name: {type: string, description: Dealer or workshop name}
                   dealer_code: {type: string}
                   dealer_city: {type: string}
                   service_advisor: {type: string}
                   customer_complaint: {type: string, description: Customer's complaint or request as written}
-                  service_package: {type: string, description: "Scheduled service as printed, e.g. 3rd Service"}
-                  service_number: {type: integer, description: "Number of that scheduled service: 3 for 3rd Service"}
+                  service_package: {type: string, description: 'Scheduled service as printed, e.g. 3rd Service'}
+                  service_number: {type: integer, description: 'Number of that scheduled service: 3 for 3rd Service'}
                   total_parts_amount: {type: number}
                   total_labor_amount: {type: number}
                   discount_amount: {type: number}
@@ -223,8 +293,10 @@ spec:
                     type: array
                     items:
                       type: object
+                      required: [line_type, operation_description, part_number, part_description, part_quantity, amount]
                       properties:
-                        line_type: {enum: [labour, part, other]}
+                        line_type:
+                          enum: [labour, part, other]
                         operation_code: {type: string, description: Labour operation code}
                         operation_description: {type: string, description: Labour operation as written}
                         labor_hours: {type: number}
@@ -234,33 +306,31 @@ spec:
                         part_unit_price: {type: number}
                         amount: {type: number, description: Line amount}
                         page: {type: integer}
-            extras:
-              type: array
-              description: Other labelled vehicle or service parameters the document gives (OEM-specific)
-              items:
-                type: object
-                properties:
-                  name: {type: string, description: The label as printed}
-                  value: {type: string}
-                  page: {type: integer}
 
     - id: batches
       tool: vehicle.plan_classification
-      depends_on: [tables, maps, visits]
+      depends_on: [tables, maps, split, vehicle, visits]
       args:
         tables: "${steps.maps.result.tables ?? steps.tables.result}"
         extractions: "${steps.visits.result}"
+        split: "${steps.split.result}"
+        vehicles: "${steps.vehicle.result}"
 
     # A few visits per call, so each call fits an 8k-token local model and answers in well under a minute.
     - id: classify
       depends_on: [batches]
       for_each: "${steps.batches.result.batches}"
+      on_item_error: continue  # an unanswered batch leaves its visits unclassified (labels_for)
       llm:
         agent: platform:document-extractor
         model: fast
+        # A batch answers in 100-1,000 tokens; the limit ends a repeating answer before the per-call time
+        # limit (test findings P1: one classify call ran to the 300 s cut and was tried again).
+        max_tokens: 1500
+        omit_nulls: true
         system: >
           You classify vehicle service visits into fixed categories. Use only the values the schema allows;
-          null when none fits or the record does not say. service_type: Free Service for a free scheduled
+          leave a field out when none fits or the record does not say. service_type: Free Service for a free scheduled
           service, Regular Service for a paid periodic service or maintenance (oil change, inspection),
           Accident Repair for collision or insurance body work, Major Repair for other mechanical or
           electrical repairs, Other for anything else (pre-delivery inspection, recall, a check with no
@@ -284,10 +354,15 @@ spec:
         output_schema:
           type: object
           properties:
+            # maxItems: a constrained decoder closes the list there and a longer answer is cut (test findings
+            # C1: one answer repeated "Fuel Filter" 102 times until the call timed out). A batch holds at most
+            # 4 visits of at most about 30 lines (batches.MAX_VISITS, MAX_LINES; a bigger visit goes alone).
             service_visits:
               type: array
+              maxItems: 4
               items:
                 type: object
+                required: [visit_index, service_type, settlement_type, key_work, components]
                 properties:
                   visit_index: {type: integer}
                   service_type: {enum: [Regular Service, Free Service, Major Repair, Accident Repair, Other]}
@@ -296,10 +371,12 @@ spec:
                   key_work: {type: array, maxItems: 3, items: {type: string}}
                   components:
                     type: array
+                    maxItems: 20
                     items:
                       type: object
+                      required: [lines, component, action]
                       properties:
-                        lines: {type: array, items: {type: integer}}
+                        lines: {type: array, maxItems: 60, items: {type: integer}}
                         component:
                           enum:
                             - Engine Oil
@@ -368,11 +445,13 @@ spec:
     # them. Each request is one document's few records, written to a text file.
     - id: repairs
       tool: vehicle.plan_repairs
-      depends_on: [tables, maps, parse, vision, visits, batches, classify]
+      depends_on: [tables, maps, parse, vision, split, vehicle, visits, batches, classify]
       args:
         tables: "${steps.maps.result.tables ?? steps.tables.result}"
         documents: "${steps.parse.result}"
         extractions: "${steps.visits.result}"
+        split: "${steps.split.result}"
+        vehicles: "${steps.vehicle.result}"
         batches: "${steps.batches.result.batches}"
         classifications: "${steps.classify.result}"
         skipped: "${input.skipped_uploads?}"
@@ -385,6 +464,7 @@ spec:
       depends_on: [repairs]
       if: "${steps.repairs.result.requests?}"
       for_each: "${steps.repairs.result.requests?}"
+      on_item_error: continue  # an unanswered request keeps its review items (REPAIR_UNANSWERED)
       llm:
         agent: platform:document-extractor
         model: fast
@@ -411,12 +491,14 @@ spec:
     # when: always, so a failed repair call still gives the history (those fields keep their review items).
     - id: checks
       tool: vehicle.assemble_history
-      depends_on: [tables, maps, parse, visits, batches, classify, repairs, repair]
+      depends_on: [tables, maps, parse, split, vehicle, visits, batches, classify, repairs, repair]
       when: always
       args:
         tables: "${steps.maps.result.tables ?? steps.tables.result}"
         documents: "${steps.parse.result}"
-        extractions: "${steps.visits.result}"
+        extractions: "${steps.visits.result?}"
+        split: "${steps.split.result?}"
+        vehicles: "${steps.vehicle.result?}"
         # Optional: when an earlier step failed, batches is skipped and checks must still build the output.
         batches: "${steps.batches.result.batches?}"
         classifications: "${steps.classify.result}"
@@ -430,4 +512,5 @@ spec:
   # 900 s is the cap; long uploads may need an async job (plan, open decision 2).
   timeout_s: 900
   max_parallel: 4
-  max_items: 60
+  # Step P1: every visit piece is an item of the visits step (Volvo's 22 pages give 27).
+  max_items: 120

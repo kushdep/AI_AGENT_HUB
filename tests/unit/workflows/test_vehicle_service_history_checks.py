@@ -96,7 +96,8 @@ def test_e3_to_e6_in_assemble() -> None:
             _visit(repair_order_number="RO-102", service_date="2025-06-01", odometer_reading=30000),
         ],
     }  # fmt: skip
-    # The job card names the second visit's invoice with another date: one visit, two dates.
+    # The job card names the second visit's RO with another date: step P2 keeps them two visits, with a
+    # warning, rather than join records that disagree.
     card = {
         "service_visits": [
             _visit(repair_order_number="RO-102", service_date="2025-06-02", odometer_reading=30000)
@@ -110,6 +111,7 @@ def test_e3_to_e6_in_assemble() -> None:
     assert ("DATE_ORDER", "service_visits[0].next_service_due_date") in found
     assert ("LINE_AMOUNT_MISMATCH", "service_visits[0].lines[0].amount") in found
     assert ("VALUE_CONFLICT", "documents[1].service_visits[0].service_date") in found
+    assert len(history.service_visits) == 3
     assert evaluation.e3["visit.odometer_reading VALUE_OUT_OF_RANGE"] == 1
     assert evaluation.e4 == {"vehicle.make MAKE_UNKNOWN": 1}
     assert evaluation.e5 == {"DATE_ORDER": 2, "LINE_AMOUNT_MISMATCH": 1}
@@ -118,6 +120,27 @@ def test_e3_to_e6_in_assemble() -> None:
     severities = [r.severity for r in history.review]
     assert severities == sorted(severities, key=["error", "warning", "info"].index)
     assert history.vehicle.field_origins["vin"] == "service_record"
+
+
+def test_p2_records_join_only_when_no_identity_field_disagrees() -> None:
+    invoice = {"service_visits": [_visit(invoice_number="INV-9", odometer_reading=None, service_date=None)]}
+    card = {
+        "service_visits": [
+            _visit(),  # the invoice's visit: RO-101, and the invoice left date and kilometres out
+            _visit(odometer_reading=41000),  # the same RO printed for another visit (a reused or misread RO)
+            _visit(repair_order_number=None, service_date="2025-08-01", odometer_reading=None),
+        ]
+    }
+    history = assemble([doc("a.pdf"), doc("b.pdf")], [invoice, card], today=TODAY)
+    by_km = {v.odometer_reading: v for v in history.service_visits}
+    assert set(by_km) == {20500, 41000, None}
+    joined = by_km[20500]
+    assert joined.invoice_number == "INV-9" and {s.document for s in joined.source} == {"a.pdf", "b.pdf"}
+    assert by_km[41000].invoice_number is None  # kept apart: it takes nothing from the other record
+    assert by_km[None].repair_order_number is None
+    conflicts = [r for r in history.review if r.code == "VALUE_CONFLICT"]
+    assert [r.path for r in conflicts] == ["documents[1].service_visits[1].odometer_reading"]
+    assert "kept as two visits" in conflicts[0].message
 
 
 def test_e7_decides_what_a_model_may_repair() -> None:
@@ -145,6 +168,23 @@ def test_e7_decides_what_a_model_may_repair() -> None:
     # A spreadsheet's empty cell is not sent (nothing to re-read); a field no record has is not either
     # (next_service_due_date); classified fields are the classifier's.
     assert decision.records_to_repair == 2 and decision.records_passed > 0
+
+
+def test_p2_ro_and_invoice_numbers_are_never_sent_to_repair() -> None:
+    evaluation = Evaluation()
+    document = {
+        "service_visits": [
+            _visit(invoice_number="INV-1", odometer_reading="2O5OO"),
+            # Other visits have an RO number: before P2 this one's went to repair as MISSING_FIELD.
+            _visit(repair_order_number=None, service_date="2025-05-01", odometer_reading=25000),
+        ]
+    }
+    history = assemble([doc("bill.pdf")], [document], today=TODAY, evaluation=evaluation)
+    decision = decide(evaluation, lambda i: False, lambda record: 1)
+    paths = {f.path for findings in decision.repair.values() for f in findings}
+    assert "documents[0].service_visits[0].odometer_reading" in paths
+    assert not any(p.endswith(("repair_order_number", "invoice_number")) for p in paths)
+    assert len(history.service_visits) == 2  # the visit without an RO number is not lost
 
 
 def test_e8_requests() -> None:

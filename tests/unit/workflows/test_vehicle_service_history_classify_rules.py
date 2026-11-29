@@ -44,7 +44,36 @@ def test_c2_visit_rules() -> None:
         "numbered_package",
         True,
     )
-    assert visit_rules(_visit(service_package="Running Repair")) == {}  # no service named
+    assert visit_rules(_visit(service_package="Kept for observation")) == {}  # no service named
+    # Fix 6 (test findings D1, D2): the workshop's words, in the package or its service category column.
+    rules = {
+        "3rd Free Service": "Free Service",
+        "504-Preventive Maintenance-Paid Service": "Regular Service",
+        "PAID SERVICE 30000 KM": "Regular Service",
+        "Campaign": "Other",
+        "Body & Paint": "Accident Repair",
+        "Running Repair": "Major Repair",
+        "Breakdown": "Major Repair",
+    }
+    for words, service in rules.items():
+        assert visit_rules(_visit(service_package=words))["service_type"][0] == service, words
+        assert visit_rules(_visit(hints={"service_category": words}))["service_type"][0] == service, words
+    assert visit_rules(_visit(hints={"service_category": "3rd Free Service"}))["settlement_type"] == (
+        "Free",
+        "free_service",
+        True,
+    )
+    billing = {
+        "Warranty Claim": "Warranty",
+        "Insurance Settlement": "Insurance Claim",
+        "Customer Paid": "Customer Paid",
+    }
+    for words, paid_by in billing.items():
+        assert visit_rules(_visit(hints={"billing": words}))["settlement_type"] == (
+            paid_by,
+            "billing_words",
+            True,
+        )
     # Weak: a known type and a billed amount -> Customer Paid ...
     assert visit_rules(_visit(service_type="Major Repair", **billed)) == {
         "settlement_type": ("Customer Paid", "billed", False)

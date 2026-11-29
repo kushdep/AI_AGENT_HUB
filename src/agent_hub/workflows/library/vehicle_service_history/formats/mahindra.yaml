@@ -519,3 +519,6 @@ value_maps:
     Warranty Claim: Warranty
     Insurance Settlement: Insurance Claim
     Internal / Goodwill: null
+document:
+  visit_start:
+  - '^\|?\s*(Repair Order No\s*:\s*)?Visit\b(\s*\d+)?\s*(\||$)'

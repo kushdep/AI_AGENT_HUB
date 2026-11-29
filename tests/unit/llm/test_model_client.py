@@ -10,7 +10,7 @@ from langchain_core.messages import HumanMessage
 
 from agent_hub.common.specs import TenantSettings
 from agent_hub.llm.aliases import AliasResolver
-from agent_hub.llm.client import LiteLLMModelClient, ModelCallCtx
+from agent_hub.llm.client import LiteLLMModelClient, ModelCallCtx, StructuredOutputError
 from agent_hub.llm.errors import (
     BudgetExceeded,
     LlmKeyInvalid,
@@ -228,3 +228,46 @@ class TestStructured:
         assert body["metadata"]["tenant_id"] == TENANT and "spoofed" not in body["metadata"]
         assert body["max_completion_tokens"] == 512 and body["response_format"]["type"] == "json_schema"
         await client.aclose()
+
+    @respx.mock
+    async def test_not_strict_lets_the_model_leave_out_fields(self, client: LiteLLMModelClient) -> None:
+        route = respx.post(URL).mock(return_value=completion_response('{"items": [{"a": "x"}]}'))
+        schema = schema_model(
+            {
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {"a": {"type": "string"}, "b": {"type": "integer"}},
+                        },
+                    },
+                    "note": {"type": "string"},
+                },
+            },
+            optional=True,
+        )
+        parsed, _ = await client.structured(ctx(), "default", MESSAGES, schema, strict=False)
+        # Left-out fields read as null, so the answer has the same shape as a strict one.
+        assert parsed.model_dump() == {"items": [{"a": "x", "b": None}], "note": None}
+        sent = json.loads(route.calls[0].request.content)["response_format"]["json_schema"]
+        assert sent["strict"] is False and sent["schema"]["required"] == ["items"]  # only the array
+        assert "strict" not in json.loads(route.calls[0].request.content)
+
+    @respx.mock
+    async def test_not_strict_retries_invalid_json_and_stops_at_max_tokens(
+        self, client: LiteLLMModelClient
+    ) -> None:
+        schema = schema_model({"type": "object", "properties": {"n": {"type": "integer"}}}, optional=True)
+        route = respx.post(URL).mock(
+            side_effect=[completion_response('{"n": "many"}'), completion_response('{"n": 3}')]
+        )
+        parsed, _ = await client.structured(ctx(), "default", MESSAGES, schema, strict=False)
+        assert parsed.model_dump() == {"n": 3} and route.call_count == 2
+
+        route.reset()
+        route.mock(side_effect=None, return_value=completion_response('{"n": ', finish_reason="length"))
+        with pytest.raises(StructuredOutputError, match="max_tokens"):
+            await client.structured(ctx(), "default", MESSAGES, schema, strict=False)
+        assert route.call_count == 1  # a second attempt would stop at the same limit

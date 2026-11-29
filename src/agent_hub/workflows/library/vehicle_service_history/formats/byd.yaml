@@ -491,3 +491,12 @@ value_maps:
     OEM Warranty: Warranty
     Extended Warranty: Warranty
     Insurance: Insurance Claim
+document:
+  summary_key:
+  - RO Number
+  summary_with:
+  - Date of Complaint
+  summary_fields:
+    service_date: [Date of Job Card]
+    odometer_reading: [KM Reading]
+    dealer_name: [Servicing Dealer]

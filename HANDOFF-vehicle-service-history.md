@@ -1,6 +1,35 @@
 # Handoff: vehicle-service-history workflow (Agent Hub)
 
-Context for continuing this work in another Claude session. Last updated 2026-11-29, 00:50 IST.
+Context for continuing this work in another Claude session. Last updated 2026-11-30.
+
+## 0a. Update 2026-11-29 evening: read this before §0
+
+- **Committed.** Fixes 1–7 and P0–P4 from §0 are committed as `da70431 Phase II done`. Still untracked: `config/model_aliases.vllm-gptoss.yaml`, `deploy/vllm-gptoss/`, the two report PDFs in the repo root, and `scripts/make_vsh_report.py`.
+- **Model is now gpt-oss-20b, not qwen.**
+  - It is served by vLLM on an AWS g6.xlarge (one L4 GPU), set up in `deploy/vllm-gptoss/`. The user set `MAX_MODEL_LEN=65536`; the compose default is 32768.
+  - In `config/model_aliases.vllm-gptoss.yaml`, `default` and `fast` use `max_tokens: 16384`, and `vision` uses 8192. Reasoning effort is `low`, and reasoning tokens count against max_tokens.
+- **docling-serve must be running.** If it is not, `parse` fails within about 1 s with `ConnectError`.
+- **Batch run 2026-11-29 on all 17 files:** results are in `vsh-results/` and the table is in findings doc §5. Totals:
+  - 6 files are good: Audi, Kia_rep, Volkswagen, BYD, MG, Mahindra.
+  - 3 files gave 0 visits (KIA, Maruti, maruti 2). These are stacked-block xlsx files.
+  - Volvo, Renault and Nissan gave bad data.
+  - Ford and ISUZU were run with BYD.pdf by mistake and must be re-run. Ford is `Ford.xlsx`, not a PDF.
+  - Skoda failed with `IDEMPOTENCY_KEY_REQUIRED`, and Toyota with 413.
+- **PDF report:** `scripts/make_vsh_report.py` turns a result JSON into a report in the Vahan template style (reportlab, A4). It follows the rules in `SHMS_Rulebook/report-queries.js`. Run it with:
+
+  ```bash
+  uv run --no-project --with reportlab python scripts/make_vsh_report.py vsh-results/X.json X_Service_History_Report.pdf
+  ```
+
+  It shows "Make not recorded" when the make is missing, and "Not recorded" for cost when a document has no amounts.
+- **Audi accuracy (shown to the manager):**
+  - Field extraction: 251 of 252 fields correct (99.6%).
+  - Classification: about 90% correct. Wrong examples: speed sensor → Wheel Alignment, fuel flap → Fuel Filter, PASTE → Paint Work, PDI → Body Panel.
+- **Next, in order:**
+  1. Re-run Ford.xlsx and ISUZU.pdf with the right files, and Skoda with an `Idempotency-Key` header.
+  2. Build a stacked-block reader in `table.py` for KIA, Maruti and maruti 2 (layouts today: only visit_per_row and line_per_row).
+  3. Look at why `vehicle` hits max_tokens on Volvo and Renault, and why Renault and Nissan RO numbers come out broken.
+  4. Fix classify errors.
 
 ## 0. Latest state (2026-11-29): read this first
 

@@ -1,0 +1,13 @@
+# Hub model aliases -> openai/gpt-oss-20b served by vLLM as "hub-gptoss" (deploy/vllm-gptoss). Select with:
+#   HUB_LLM_BACKEND=direct
+#   HUB_LLM_BASE_URL=http://vllm-gptoss:8000/v1   (or http://<private IP>:8000/v1 from another machine)
+#   HUB_LLM_API_KEY=<VLLM_API_KEY from deploy/vllm-gptoss/.env>
+#   HUB_MODEL_ALIASES_PATH=config/model_aliases.vllm-gptoss.yaml
+#
+# gpt-oss has no "none" reasoning effort (low, medium, high); "low" keeps reasoning short, and reasoning counts
+# against a step's max_tokens. It reads no images: the vision step (scanned pages) needs another model, so the
+# vision alias here only works for text and will fail on page images.
+aliases:
+  default: { model: "hub-gptoss", max_tokens: 16384, temperature: 0, extra_body: { reasoning_effort: "low" } }
+  fast:    { model: "hub-gptoss", max_tokens: 16384, temperature: 0, extra_body: { reasoning_effort: "low" } }
+  vision:  { model: "hub-gptoss", max_tokens: 8192, temperature: 0, extra_body: { reasoning_effort: "low" } }

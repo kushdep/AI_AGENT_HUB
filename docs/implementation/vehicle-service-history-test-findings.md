@@ -117,3 +117,35 @@ name), visit count, date and odometer range, service type and billing counts, li
 review counts and documents.
 
 `vsh-results/` holds customer data: do not commit it.
+
+## 5. Batch run 2 (2026-11-29 evening, after Phase II)
+
+Setup:
+- Commit `da70431`.
+- gpt-oss-20b on vLLM, on a g6.xlarge with one L4 GPU, context 65536 and `max_tokens` 16384.
+- docling-serve running.
+- Files ran one at a time; the whole batch took about 18 minutes.
+
+| File | Path | Visits | Time | Outcome |
+|---|---|---|---|---|
+| Audi.xlsx | T | 21 | 35 s | ✅ 251/252 fields right; classify about 90% |
+| Kia_rep.xlsx | T | 12 | 7 s | ✅ |
+| Volkswagen.xlsx | T | 20 | 25 s | ✅ 171 lines |
+| BYD.pdf | D | 13/13 | 150 s | ✅ dates, RO and km match; no amounts in the PDF; 1 PMS visit typed as Free Service |
+| MG.pdf | D | 13 | 240 s | ⚠️ 1 of 16 visit pieces hit max_tokens; parse took 70 s |
+| Mahindra.pdf | D | 7 | 152 s | ✅ no amounts; repair took 62 s |
+| TATA.pdf | D | 3 | 33 s | ⚠️ not yet checked against the PDF |
+| VOLVO.pdf | D | 22 (24 expected) | 271 s | ❌ `vehicle` hit max_tokens, so VIN, reg and make are empty; 2 visit pieces failed |
+| RENAULT.pdf | D | 14 | 131 s | ❌ `vehicle` failed; RO numbers broken ("ROPUM A220040 76"); km wrong (11, 8, 0) |
+| NISSAN AND DATSUN.PDF | D | 2 | 40 s | ❌ both visits have km 2630; amounts 0 and 10.6 |
+| KIA.xlsx | – | 0 | 37 s | ❌ stacked key/value block layout; both windows hit max_tokens |
+| Maruti.xlsx | – | 0 | 42 s | ❌ same as KIA (3 windows) |
+| maruti 2.xlsx | – | 0 | ~35 s | ❌ same as KIA (1 window) |
+| Ford, ISUZU | – | – | – | ⚠️ ran with BYD.pdf by mistake (the output source is BYD.pdf); re-run. Ford is `Ford.xlsx` |
+| Skoda.xlsx | T | – | 14 s | ❌ `maps` failed with `IDEMPOTENCY_KEY_REQUIRED`: an unknown format saves a draft profile (a write tool), and the run had no `Idempotency-Key` header. Re-run with `-H "Idempotency-Key: <unique>"` |
+| TOYOTA.pdf | – | – | – | ❌ 413 (58.6 MB, limit 25 MB) |
+
+Findings:
+- **Status hides empty results.** The run reports "succeeded" even with 0 visits (KIA, Maruti). The `VISIT_NOT_READ` review items are the only sign.
+- **Where the time goes.** On the L4, `visits` makes one call per piece and takes about 95–160 s per PDF. `classify` takes 20–45 s, and `parse` (docling, CPU) takes 2–70 s. Header-row spreadsheets need no visits call and finish in seconds. Running files in parallel would let vLLM batch the calls.
+- **Stacked-block xlsx needs a code reader.** KIA, Maruti and maruti 2 store each visit as a block of key/value rows, and `table.py` supports only `visit_per_row` and `line_per_row`. The model cannot finish these windows, even with 16K max_tokens.

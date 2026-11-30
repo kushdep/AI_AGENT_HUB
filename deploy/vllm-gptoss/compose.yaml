@@ -1,0 +1,48 @@
+# gpt-oss-20b on vLLM for the Hub's direct LLM backend, on one 24 GB GPU (AWS g6.xlarge / NVIDIA L4).
+#
+#   cd deploy/vllm-gptoss
+#   echo "VLLM_API_KEY=$(openssl rand -hex 24)" > .env && chmod 600 .env
+#   sudo docker compose up -d --build && sudo docker compose logs -f vllm-gptoss
+#
+# The port is published on VLLM_BIND only (default 127.0.0.1). Never set it to 0.0.0.0 or a public IP:
+# Docker-published ports bypass ufw. For a Hub on another machine use this server's private IP and allow
+# TCP 8000 from the Hub's IP only in the security group.
+name: hub-vllm-gptoss
+
+services:
+  vllm-gptoss:
+    build:
+      context: .
+      args:
+        VLLM_IMAGE: ${VLLM_IMAGE:-vllm/vllm-openai:latest}
+    image: hub-gptoss
+    container_name: vllm-gptoss
+    restart: unless-stopped
+    ipc: host
+    environment:
+      VLLM_API_KEY: ${VLLM_API_KEY:?put VLLM_API_KEY in deploy/vllm-gptoss/.env}
+      HF_TOKEN: ${HF_TOKEN:-}
+      MAX_MODEL_LEN: ${MAX_MODEL_LEN:-32768} # lower to 16384 if vLLM runs out of GPU memory at start
+      MAX_NUM_SEQS: ${MAX_NUM_SEQS:-4}
+      GPU_MEM_UTIL: ${GPU_MEM_UTIL:-0.90}
+      EXTRA_ARGS: ${EXTRA_ARGS:-}
+    ports:
+      - "${VLLM_BIND:-127.0.0.1}:8000:8000"
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    networks: [litellm_default]
+
+volumes:
+  hf-cache: {}
+
+networks:
+  # Shared with the Hub's compose project so it can reach http://vllm-gptoss:8000/v1 on the same machine.
+  # Create it once: docker network create litellm_default
+  litellm_default: { external: true }

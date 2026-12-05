@@ -43,7 +43,10 @@ def document_text(markdown: str, vision: Mapping[int, str]) -> str:
 
 def vehicle_text(split: Split) -> str:
     header = next((p.text for p in split.pieces if p.kind == "header"), "")
-    first = next((p.text for p in split.pieces if p.kind != "header"), "")
+    # The first visit, else the first window (split_sections may put another section's windows first).
+    first = next((p.text for p in split.pieces if p.kind == "visit"), "") or next(
+        (p.text for p in split.pieces if p.kind == "window"), ""
+    )
     text = "\n\n".join(t for t in (header, first) if t)
     return text[:VEHICLE_TEXT_CHARS]
 

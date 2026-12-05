@@ -212,6 +212,7 @@ class ParseArgs(BaseModel):
     force_ocr: bool = Field(default=False, description="OCR every page, even with a text layer")
     ocr_lang: list[str] = Field(default_factory=list, max_length=8, description="OCR languages, e.g. ['en']")
     max_chars: int = Field(default=400_000, ge=1000, le=2_000_000, description="Cap on the stored Markdown")
+    trace: bool | None = Field(default=False, description="Debug run: return why each page got its form")
 
 
 class ParsedPage(BaseModel):
@@ -265,6 +266,9 @@ class ParseResult(BaseModel):
     warnings: list[str]
     truncated: bool
     processing_time_s: float | None
+    trace: dict[str, Any] | None = Field(
+        default=None, description="Debug run only: per page why it got its form and its quality, the sections"
+    )
 
 
 def _page_count(data: bytes, kind: str) -> int:
@@ -393,6 +397,7 @@ async def parse_document(args: ParseArgs, ctx: ToolExecContext) -> ParseResult:
 
     paged = kind in PAGED_KINDS
     pages = []
+    page_trace: list[dict[str, Any]] = []
     for p in conversion.pages:
         # DOCX / XLSX text is the file's own; a PDF page's comes from pdfium; an image has none.
         text_layer = own_text.get(p.n, 0) if kind == "pdf" else (None if kind == "image" else p.chars)
@@ -416,6 +421,9 @@ async def parse_document(args: ParseArgs, ctx: ToolExecContext) -> ParseResult:
                 picture_area=p.picture_area,
                 label=p.label,
             )
+        )
+        page_trace.append(
+            {"n": p.n, "form": form.form, "reasons": form.reasons, "screen": p.screen, "tables": p.tables}
         )
     sections = layout.sections(
         [layout.PageForm(p.n, p.form, p.label) for p in pages]  # type: ignore[arg-type]
@@ -501,4 +509,17 @@ async def parse_document(args: ParseArgs, ctx: ToolExecContext) -> ParseResult:
         warnings=conversion.errors,
         truncated=truncated,
         processing_time_s=conversion.processing_time_s,
+        trace=(
+            {
+                "page_count": page_count,
+                "min_page_chars": args.min_page_chars,
+                "pages": page_trace,
+                "low_quality": low_numbers,
+                "sections": [vars(x) for x in sections],
+                "markdown_chars": len(conversion.markdown),
+                "truncated_at": args.max_chars if truncated else None,
+            }
+            if args.trace
+            else None
+        ),
     )

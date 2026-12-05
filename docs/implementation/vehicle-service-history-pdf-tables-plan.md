@@ -205,3 +205,36 @@ Not done / to reconsider:
   (`pdftotext -bbox-layout`) inside each cell's `bbox`.
 - E7 still offers a table-read document's empty fields to the model repair (it reads the page text).
 - Label/value layouts (BYD detail, ISUZU, Mahindra) and scanned PDFs stay on the model.
+
+### 6.1 Since 2026-11-30 (uncommitted, 2026-12-05)
+
+Live-run findings:
+- **Ford.xlsx**: a second table on one sheet is cut off as its own table.
+- **BMW KEY FILE.pdf**: 17 scanned pages. Windows 2-4 failed with `STRUCTURED_OUTPUT_INVALID` (`max_tokens`),
+  so only 2 visits came back, both without an RO. Vision never ran, because no page was `low_quality`.
+- **curl**: `-F 'md_page_break_placeholder=<!-- ...'` makes curl read a file (exit 26). Send it with
+  `--form-string`.
+
+Built since:
+
+| What | Where | Notes |
+|---|---|---|
+| Per-alias `base_url` | `llm/aliases.py` (`AliasConfig.base_url`), `llm/client.py` (cache key includes the URL) | Text stays on gpt-oss (vLLM). `vision` goes to a small model in LM Studio on the Mac: `config/model_aliases.gptoss-mac-vision.yaml` (`qwen/qwen3-vl-4b` at `host.docker.internal:1234`) |
+| Page form + sections | `documents/layout.py`; `docling.page_stats` (picture cover, "Page N", screen marks); `doc.parse` (`pages[].form/text_layer/picture_area/label`, `sections[]`, pdfium text layer) | Forms: screenshot, image, scan, digital, empty. A section breaks when the form changes, or when "Page N" numbering starts, stops or restarts. Honda (80 pages): 1-13 screenshot, 14-71 digital report, 72-80 digital sheet |
+| `repeats` split mode | `split._repeat_starts` | Used when there is no profile or the profile's layout finds no start. It finds the repeated visit-start line from the text alone: a counter first, then an ID that differs every time. Order: summary → patterns → repeats → windows. Honda 14-71: 53/53 visits with no profile |
+| Split per section | `split.split_sections`; `tool.split_documents`; `SplitDocument.sections`; monitor `section_modes` | Each section gets its own format and mode. Visits are numbered across the file. The header comes from the section with the most visits; other sections' headers go in as windows. `vehicle_text` reads the first visit, not the first window |
+| One vehicle per file | `split.vehicle_ids`; `split_documents` raises `MULTIPLE_VEHICLES` | A file fails if it has two or more distinct VINs (VIN-shaped; OCR variants up to 2 characters apart are joined) or two or more labelled registrations with a state code. Offline: honda / hyundai / JLR / Mahindra-4 fail, the other 14 text PDFs pass |
+
+Not done:
+- The changes above have not been run live with Docling (the offline check used the pdfium text).
+- Not checked:
+  - the multi-vehicle check on scanned PDFs (OCR) and on spreadsheets;
+  - maruti 3 formats, which passes the check but may hold several vehicles.
+- `repeats` misses a counter that restarts at 1 in the middle of a section (Mahindra 4 formats). A profile still
+  wins where one exists.
+- Next (plan order):
+  - E11 coverage: expected visits vs found; the Honda report prints "Total Visits".
+  - Section category and worth gate.
+  - Screenshot / damage-image reader on the vision alias, and E10 grounding.
+  - Saving a found pattern as a draft profile (Mongo, like the sheet drafts).
+

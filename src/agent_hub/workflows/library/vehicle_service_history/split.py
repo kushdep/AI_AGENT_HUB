@@ -11,8 +11,17 @@ says where each visit starts (``split_visits``):
   rows are also the visits the document is expected to hold (``Split.expected``).
 - **patterns**: a line that matches one of the layout's ``visit_start`` expressions starts a visit (TATA
   "SH #" tables, ISUZU rows starting with a date, Mahindra "Repair Order No").
-- **windows**: no format or no start found; the text is cut into overlapping windows at line boundaries,
-  so nothing is lost and a later merge removes the visits read twice.
+- **repeats**: no profile, or its layout found no start: the line that starts every visit is found in the
+  text itself (``_repeat_starts``), so a new format needs no profile. Each line gets a shape (numbers, dates
+  and IDs masked: "OEM Visit #12 | Service Order: SO-4412" -> "oem visit #9 | service order: x9"); a shape
+  seen at least three times, a few lines apart, with a label word and a part that changes, is a candidate.
+  A visit counter (1, 2, 3...) wins; otherwise an ID that differs every time. The page number and the rows of
+  one table are not visit starts.
+- **windows**: no start found; the text is cut into overlapping windows at line boundaries, so nothing is
+  lost and a later merge removes the visits read twice.
+
+``split_sections`` cuts each section ``doc.parse`` found (a run of alike pages: "honda 3 formats.pdf" holds
+screenshots, a numbered report and a printed sheet) on its own, with its own format, and joins the pieces.
 
 The text before the first visit is the header piece (vehicle details, summary). A visit that starts inside a
 table gets that table's header row repeated, and a piece longer than ``max_chars`` is cut again (``part``).
@@ -23,9 +32,11 @@ first (``squeeze``).
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
-from typing import Literal
+from dataclasses import dataclass, field, replace
+from itertools import pairwise
+from typing import Any, Literal
 
 from agent_hub.workflows.library.vehicle_service_history.columns import normalise_header
 from agent_hub.workflows.library.vehicle_service_history.formats import (
@@ -51,13 +62,22 @@ WINDOW_OVERLAP = 400
 MAX_BACKUP_LINES = 8  # label lines a visit's start may take with it from above (BYD "Service Type 9")
 
 PieceKind = Literal["header", "visit", "window"]
-Mode = Literal["summary", "patterns", "windows"]
+Mode = Literal["summary", "patterns", "repeats", "windows"]
+# TO RECONSIDER after more formats: what makes a repeated line a visit start (``_repeat_starts``).
+REPEAT_MIN = 3  # occurrences
+REPEAT_GAP = 4  # median lines between occurrences: less is the rows of one table
+REPEAT_HEAD = 0.5  # at most this share of the text before the first visit
+SHAPE_CHARS = 40
 
 _SEPARATOR = re.compile(r"^\|[\s:|-]+\|$")
 _PAGE = re.compile(r"^--- page (\d+)")
 _SPACES = re.compile(r"[ \t]{2,}")
 _DASHES = re.compile(r"-{3,}")
 _KEY_CHARS = re.compile(r"[^A-Z0-9]")
+_ANY_DATE = re.compile(r"\b\d{1,4}[-/.](?:\d{1,2}|[A-Za-z]{3,9})[-/.]\d{2,4}\b")
+_TOKEN = re.compile(r"\b(?=[\w/-]*\d)\w+(?:[-/.,]\w+)*\b")  # a token with a digit: a number or an ID
+_LABEL_WORD = re.compile(r"[a-z]{3,}")
+_PAGE_LABEL = re.compile(r"(?i)^\W*page\s*\d|\bpage\s*\d+\s*(?:of|/)\s*\d")  # page numbering
 
 
 @dataclass
@@ -80,6 +100,9 @@ class Split:
     expected: list[str] = field(default_factory=list)  # summary keys, in the summary's order
     missing: list[str] = field(default_factory=list)  # summary keys never found after the summary
     chars: int = 0  # squeezed length
+    # Why it was cut this way (each start found, kept or dropped): returned only on a debug run.
+    trace: dict[str, Any] = field(default_factory=dict)
+    sections: list[dict[str, Any]] = field(default_factory=list)  # split_sections: how each section was cut
 
     @property
     def visits(self) -> int:
@@ -300,6 +323,85 @@ def _pattern_starts(lines: Sequence[str], patterns: Sequence[str]) -> list[tuple
     return starts
 
 
+def _shape(line: str) -> tuple[str, list[str]]:
+    """The line with what changes masked (dates "9/9/9", numbers "9", IDs "x9"), cut at ``SHAPE_CHARS``,
+    and the numbers and IDs it masked."""
+    values: list[str] = []
+
+    def mask(m: re.Match[str]) -> str:
+        values.append(m[0])
+        return "9" if re.fullmatch(r"[\d,.]+", m[0]) else "x9"
+
+    shape = _TOKEN.sub(mask, _ANY_DATE.sub("9/9/9", line.strip()))
+    return _SPACES.sub(" ", shape.lower())[:SHAPE_CHARS], values
+
+
+def _counter(values: Sequence[Sequence[str]]) -> bool:
+    """A value position that counts up by one (Visit 1, 2, 3...). Page numbering lines never get here."""
+    for j in range(min(map(len, values))):
+        column = [v[j] for v in values]
+        if not all(c.isdigit() for c in column):
+            continue
+        numbers = [int(c) for c in column]
+        steps = sum(b == a + 1 for a, b in pairwise(numbers))
+        if steps >= 0.8 * (len(numbers) - 1):
+            return True
+    return False
+
+
+def _distinct(values: Sequence[Sequence[str]]) -> bool:
+    """A value position holding an ID (letters and digits, or five digits or more) that differs every time."""
+    for j in range(min(map(len, values))):
+        column = [_key(v[j]) for v in values]
+        ids = all(_looks_like_key(c) or (c.isdigit() and len(c) >= 5) for c in column)
+        if ids and len(set(column)) >= 0.9 * len(column):
+            return True
+    return False
+
+
+def _repeat_starts(
+    lines: Sequence[str], owner: Sequence[int | None]
+) -> tuple[list[tuple[int, str | None]], dict[str, Any]]:
+    """Visit starts found from the text alone: the lines of one repeated shape (module docstring), and why."""
+    seen: dict[str, list[int]] = {}
+    values: dict[int, list[str]] = {}
+    for i, line in enumerate(lines):
+        if not line.strip() or _SEPARATOR.match(line) or _PAGE.match(line) or _PAGE_LABEL.match(line):
+            continue
+        shape, found = _shape(line)
+        if found and _LABEL_WORD.search(re.sub(r"x9", "", shape)):
+            seen.setdefault(shape, []).append(i)
+            values[i] = found
+    total = sum(len(line) + 1 for line in lines) or 1
+    best: tuple[tuple[int, int, int], str, list[int]] | None = None
+    candidates = 0
+    for shape, at in seen.items():
+        if len(at) < REPEAT_MIN:
+            continue
+        gaps = sorted(b - a for a, b in pairwise(at))
+        one_table = owner[at[0]] is not None and all(owner[i] == owner[at[0]] for i in at)
+        head = sum(len(line) + 1 for line in lines[: at[0]])
+        if gaps[len(gaps) // 2] < REPEAT_GAP or one_table or head > REPEAT_HEAD * total:
+            continue
+        masked = [values[i] for i in at]
+        rank = 2 if _counter(masked) else 1 if _distinct(masked) else 0
+        if not rank:
+            continue
+        candidates += 1
+        # A counter first; then the shape seen first (a visit's first line comes before its other labels).
+        score = (rank, -at[0], len(at))
+        if best is None or score > best[0]:
+            best = (score, shape, at)
+    if best is None:
+        return [], {"candidates": candidates}
+    return [(i, None) for i in best[2]], {
+        "candidates": candidates,
+        "shape": best[1],
+        "found": len(best[2]),
+        "by": "counter" if best[0][0] == 2 else "distinct id",
+    }
+
+
 def _back_up(
     lines: Sequence[str],
     at: int,
@@ -449,6 +551,13 @@ def split_visits(markdown: str, profile: FormatProfile | None, *, max_chars: int
     missing: list[str] = []
     facts: dict[str, dict[str, str]] = {}
     mode: Mode = "windows"
+    trace: dict[str, Any] = {
+        "lines": len(lines),
+        "layout": {
+            "summary_key": list(layout.summary_key) if layout else [],
+            "visit_start": list(layout.visit_start) if layout else [],
+        },
+    }
     if (
         layout is not None
         and layout.summary_key
@@ -458,20 +567,39 @@ def split_visits(markdown: str, profile: FormatProfile | None, *, max_chars: int
         keyed, missing = _summary_starts(lines, expected, after)
         starts = [(i, k) for i, k in keyed]
         mode = "summary"
+        trace["summary"] = {"expected": len(expected), "found": len(starts), "missing": missing}
+    elif layout is not None and layout.summary_key:
+        trace["summary"] = "no summary table with those columns"
     if not starts and layout is not None and layout.visit_start:
         starts = _pattern_starts(lines, layout.visit_start)
         mode = "patterns"
+        trace["patterns"] = {"matched_lines": len(starts)}
     if not starts:
-        return Split(profile_id, "windows", _windows(lines, page_at), chars=len(text))
+        starts, trace["repeats"] = _repeat_starts(lines, owner)
+        mode = "repeats"
+    if not starts:
+        windows = _windows(lines, page_at)
+        trace["mode"] = "windows"
+        trace["why"] = "no repeated visit start" + (
+            ", no profile" if layout is None else ", nor one from the profile's layout"
+        )
+        trace["pieces"] = [_piece_view(w) for w in windows]
+        return Split(profile_id, "windows", windows, chars=len(text), trace=trace)
 
     cuts: list[tuple[int, str | None, int]] = []  # (cut line, key, the line that matched)
     floor = 0
+    seen: list[dict[str, Any]] = []
     for at, key in starts:
         cut = max(_back_up(lines, at, floor, blocks, owner, mode == "summary"), floor)
+        view = {"line": at + 1, "page": page_at[at], "text": lines[at][:120], "key": key, "cut_at": cut + 1}
+        seen.append(view)
         if cuts and cut <= cuts[-1][0]:
+            view["dropped"] = "inside the previous visit's lines"
             continue  # two starts in one visit's lines (a pattern matching twice): keep the first
         cuts.append((cut, key, at))
         floor = at + 1
+    trace["mode"] = mode
+    trace["starts"] = seen
 
     pieces: list[Piece] = []
     first = cuts[0][0]
@@ -496,4 +624,145 @@ def split_visits(markdown: str, profile: FormatProfile | None, *, max_chars: int
             pieces.append(
                 Piece("visit", n, chunk, pages, key, part, cut + 1, dict(known or {}) if part == 1 else {})
             )
-    return Split(profile_id, mode, pieces, expected, missing, len(text))
+    trace["pieces"] = [_piece_view(p) for p in pieces]
+    return Split(profile_id, mode, pieces, expected, missing, len(text), trace)
+
+
+def _piece_view(piece: Piece) -> dict[str, Any]:
+    return {
+        "kind": piece.kind,
+        "n": piece.n,
+        "part": piece.part,
+        "pages": piece.pages,
+        "first_line": piece.first_line,
+        "chars": len(piece.text),
+        "starts_with": piece.text.lstrip().split("\n", 1)[0][:120],
+        "facts": sorted(piece.facts),
+    }
+
+
+def split_sections(
+    text: str,
+    sections: Sequence[Mapping[str, Any]],
+    profiles: Sequence[FormatProfile],
+    hint: str | None = None,
+    *,
+    max_chars: int = MAX_PIECE_CHARS,
+) -> tuple[Split, FormatMatch]:
+    """Cut each of ``doc.parse``'s sections (``first``/``last`` page) with its own format, and join them: one
+    header, the main section's (the one with the most visits), visits and windows numbered across the
+    document; another section's header goes in as a window, so nothing is lost. The format and mode are the
+    main section's. With fewer than two sections (or no page markers), the whole text is cut as one.
+
+    TO RECONSIDER: one upload can hold several vehicles ("honda 3 formats.pdf": a different VIN and
+    registration per section); the vehicle step still reads one header."""
+    by_id = {p.id: p for p in profiles}
+    lines = text.split("\n")
+    parts: list[tuple[Mapping[str, Any], FormatMatch, Split, int]] = []
+    if len(sections) >= 2 and any(_PAGE.match(line) for line in lines):
+        page_at: list[int] = []
+        page = 0
+        for line in lines:
+            if m := _PAGE.match(line):
+                page = int(m.group(1))
+            page_at.append(page)
+        for k, section in enumerate(sections):
+            first, last = int(section.get("first") or 0), int(section.get("last") or 0)
+            inside = [i for i, p in enumerate(page_at) if first <= p <= last or (k == 0 and p == 0)]
+            if not inside or not "\n".join(lines[i] for i in inside).strip():
+                continue
+            part_text = "\n".join(lines[i] for i in inside)
+            match = detect_document(part_text, profiles, hint)
+            split = split_visits(part_text, by_id.get(match.profile or ""), max_chars=max_chars)
+            parts.append((section, match, split, inside[0]))
+    if not parts:
+        match = detect_document(text, profiles, hint)
+        split = split_visits(text, by_id.get(match.profile or ""), max_chars=max_chars)
+        split.sections = [_section_view(s, match, split) for s in sections[:1]]
+        return split, match
+
+    pieces: list[Piece] = []
+    visits = windows = 0
+    main_k = max(range(len(parts)), key=lambda k: parts[k][2].visits)  # max keeps the first of a tie
+    for k, (_section, _match, split, offset) in enumerate(parts):
+        for piece in split.pieces:
+            at = piece.first_line + offset if piece.first_line else 0
+            if piece.kind == "visit":
+                pieces.append(replace(piece, n=visits + piece.n, first_line=at))
+            elif piece.kind == "window" or k != main_k:
+                windows += 1
+                pieces.append(replace(piece, kind="window", n=windows, first_line=at))
+            else:
+                pieces.append(replace(piece, first_line=at))
+        visits += max((p.n for p in split.pieces if p.kind == "visit"), default=0)
+    _section, match, main, _offset = parts[main_k]
+    return (
+        Split(
+            main.profile,
+            main.mode,
+            pieces,
+            [k for _s, _m, s, _o in parts for k in s.expected],
+            [k for _s, _m, s, _o in parts for k in s.missing],
+            sum(s.chars for _s, _m, s, _o in parts),
+            {"sections": [{**_section_view(sec, m, s), **s.trace} for sec, m, s, _o in parts]},
+            [_section_view(sec, m, s) for sec, m, s, _o in parts],
+        ),
+        match,
+    )
+
+
+def _section_view(section: Mapping[str, Any], match: FormatMatch, split: Split) -> dict[str, Any]:
+    return {
+        "first": section.get("first"),
+        "last": section.get("last"),
+        "form": section.get("form"),
+        "profile": match.profile,
+        "score": match.score,
+        "mode": split.mode,
+        "visits": split.visits,
+    }
+
+
+# --- one vehicle per file -----------------------------------------------------------------------------------
+
+_VIN = re.compile(r"\b[A-HJ-NPR-Z0-9]{17}\b")
+_VIN_YEAR = set("ABCDEFGHJKLMNPRSTVWXY123456789")  # the model-year character (10th): never 0, I, O, Q, U, Z
+_STATES = frozenset(
+    re.findall(r"\w\w", "ANAPARASBRCHCGDDDLDNGAGJHRHPJKJHKAKLLALDMPMHMNMLMZNLODORPYPBRJSKTNTSTRUPUKUAWB")
+)
+_REGISTRATION = re.compile(
+    r"(?i)\b(?:reg(?:istration|n)?|vehicle|veh)\.?\s*(?:no|number|num|#)?\.?\s*[:\-]?\s*"
+    r"([A-Z]{2}[ -]?\d{1,2}[ -]?[A-Z]{0,3}[ -]?\d{4})\b"
+)
+
+
+def _near(a: str, b: str, most: int) -> bool:
+    return len(a) == len(b) and sum(x != y for x, y in zip(a, b, strict=True)) <= most
+
+
+def _distinct_ids(found: Sequence[str], most: int) -> list[str]:
+    """``found`` without OCR variants of one value (at most ``most`` characters differ), most seen first."""
+    out: list[str] = []
+    for value, _n in Counter(found).most_common():
+        if not any(_near(value, kept, most) for kept in out):
+            out.append(value)
+    return out
+
+
+def vehicle_ids(text: str) -> tuple[list[str], list[str]]:
+    """The VINs and registration numbers a document prints, one per vehicle.
+
+    A VIN must look like one: two letters in its maker code, a model-year character, a numeric serial (the
+    last five), so part numbers of 17 characters are not VINs. A registration counts only after its label
+    ("Registration No", "Vehicle No") and with an Indian state code. Values one or two characters apart are
+    one value read twice (OCR: "SALVA2AD5..." / "SALVAZAD5...").
+    """
+    vins = [
+        v
+        for v in _VIN.findall(text)
+        if v[0] != "0" and sum(c.isalpha() for c in v[:3]) >= 2 and v[9] in _VIN_YEAR and v[-5:].isdigit()
+    ]
+    registrations = [
+        r for r in (re.sub(r"[ -]", "", m).upper() for m in _REGISTRATION.findall(text)) if r[:2] in _STATES
+    ]
+    return _distinct_ids(vins, 2), _distinct_ids(registrations, 1)

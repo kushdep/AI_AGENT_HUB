@@ -134,6 +134,18 @@ async def test_pdf_is_converted_and_weak_pages_get_an_image() -> None:
         "# Document: invoice.pdf\n\n--- page 1 ---\n| Item"
     )
     assert result.processing_time_s == 3.46
+    assert result.trace is None  # only a debug run says why
+
+
+async def test_a_debug_run_says_why_each_page_got_its_form() -> None:
+    files = FakeFiles()
+    file_id = files.add("t1", "invoice.pdf", text_pdf(["Invoice No INV-42"], []))
+    fake = FakeDocling(httpx.Response(200, json=docling_body(f"| Item | Amount |{PAGE_BREAK}")))
+    result = await parse_document(ParseArgs(file_id=file_id, trace=True), context(files, service(fake)))
+    assert result.trace is not None
+    assert [(p["n"], p["form"]) for p in result.trace["pages"]] == [(1, "digital"), (2, "empty")]
+    assert result.trace["pages"][0]["reasons"] == ["text layer 15 characters"]
+    assert result.trace["low_quality"] == [2] and result.trace["sections"][0]["reason"] == "first page"
 
 
 async def test_server_without_page_break_option_is_retried_without_it() -> None:

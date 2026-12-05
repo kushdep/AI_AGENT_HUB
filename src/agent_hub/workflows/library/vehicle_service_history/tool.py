@@ -62,7 +62,7 @@ from agent_hub.workflows.library.vehicle_service_history.rules import (
     rule_label,
     visit_rules,
 )
-from agent_hub.workflows.library.vehicle_service_history.split import detect_document, split_visits
+from agent_hub.workflows.library.vehicle_service_history.split import split_sections, vehicle_ids
 from agent_hub.workflows.library.vehicle_service_history.table import TableReading, read_sheets
 
 MAX_DOCUMENTS = 50
@@ -711,6 +711,7 @@ class SplitArgs(BaseModel):
         default=None, max_length=MAX_DOCUMENTS * 50, description="vision step results (re-read pages)"
     )
     brand: str | None = Field(default=None, max_length=100, description="Optional brand hint (e.g. BYD)")
+    trace: bool | None = Field(default=False, description="Debug run: return why each document was cut so")
 
 
 class SplitPiece(BaseModel):
@@ -750,6 +751,9 @@ class SplitDocument(BaseModel):
     expected: list[str] = Field(default_factory=list, description="Summary keys: the visits it lists")
     missing: list[str] = Field(default_factory=list, description="Summary keys not found after the summary")
     chars: int = 0
+    sections: list[dict[str, Any]] = Field(
+        default_factory=list, description="Per doc.parse section: pages, format, mode and visits"
+    )
     # Step D5a: the document's tables read by code (pdf_tables).
     read_by: Literal["table", "cells", "model"] = "model"
     table_visits: int = 0
@@ -759,6 +763,9 @@ class SplitDocument(BaseModel):
         default_factory=list, description="read_by cells: per visit, the table's RO, dates, km and totals"
     )
     extraction_file_id: str | None = Field(default=None, description="read_by table: the visits and lines")
+    trace: dict[str, Any] | None = Field(
+        default=None, description="Debug run only: format scores, each visit start found, each piece"
+    )
 
 
 class SplitResult(BaseModel):
@@ -775,12 +782,14 @@ async def split_documents(
     profiles: Sequence[FormatProfile],
     read: Callable[[str], Awaitable[bytes | None]],
     save: Callable[[str, str], Awaitable[str]],
+    trace: bool = False,
 ) -> SplitResult:
     """``vehicle.split_visits`` without the tool context: ``read`` gives a stored file's bytes (None: gone),
-    ``save(name, text)`` stores a text file and gives its ID."""
-    by_id = {p.id: p for p in profiles}
+    ``save(name, text)`` stores a text file and gives its ID. ``trace``: a debug run, each document's result
+    says why it was cut so."""
     vision = vision_texts(list(transcripts))
     result = SplitResult()
+    several: list[str] = []  # documents that hold more than one vehicle's history
     for i, parsed in enumerate(documents):
         name = str((parsed or {}).get("document") or f"document {i + 1}")
         pages = {n: text for (document, n), text in vision.items() if document == name}
@@ -792,8 +801,14 @@ async def split_documents(
             result.documents.append(SplitDocument(document_index=i, document=name, status="failed"))
             continue
         text = pieces_of.document_text(markdown, pages)
-        match = detect_document(text, profiles, brand)
-        split = split_visits(text, by_id.get(match.profile) if match.profile else None)
+        vins, registrations = vehicle_ids(text)
+        if len(vins) > 1 or len(registrations) > 1:
+            several.append(
+                f"{name} (VIN {', '.join(vins) or '-'}; registration {', '.join(registrations) or '-'})"
+            )
+            continue
+        sections = parsed.get("sections")
+        split, match = split_sections(text, sections if isinstance(sections, list) else [], profiles, brand)
         tables_id = parsed.get("tables_file_id")
         raw = await read(tables_id) if isinstance(tables_id, str) else None
         try:
@@ -847,13 +862,37 @@ async def split_documents(
                 expected=split.expected,
                 missing=split.missing,
                 chars=split.chars,
+                sections=split.sections,
                 read_by=cast(Literal["table", "cells", "model"], tread.path),
                 table_visits=tread.visits,
                 table_lines=tread.lines,
                 table_reason=tread.reason,
                 facts=tread.facts,
                 extraction_file_id=extraction_file_id,
+                trace=(
+                    {
+                        "format": {
+                            "chosen": match.profile,
+                            "score": match.score,
+                            "candidates": match.candidates,
+                            "hint": match.hint,
+                            "hint_matched": match.hint_matched,
+                        },
+                        "tables": {"path": tread.path, "reason": tread.reason, "visits": tread.visits},
+                        **split.trace,
+                    }
+                    if trace
+                    else None
+                ),
             )
+        )
+    if several:
+        raise ToolFailure(
+            "MULTIPLE_VEHICLES",
+            "A file holds the service history of more than one vehicle: "
+            + "; ".join(several)
+            + ". Upload one vehicle's history per file.",
+            details={"documents": several},
         )
     return result
 
@@ -883,7 +922,7 @@ async def split_document_visits(args: SplitArgs, ctx: ToolExecContext) -> SplitR
         return await _save(ctx, name, "text/plain; charset=utf-8", text.encode())
 
     result = await split_documents(
-        args.documents, args.transcripts or [], args.brand, await _profiles(ctx), read, save
+        args.documents, args.transcripts or [], args.brand, await _profiles(ctx), read, save, bool(args.trace)
     )
     ctx.report(
         documents=len(result.documents),
@@ -891,6 +930,7 @@ async def split_document_visits(args: SplitArgs, ctx: ToolExecContext) -> SplitR
         pieces_dropped=result.pieces_dropped,
         visits=sum(d.visits for d in result.documents),
         modes=dict(Counter(d.mode or d.status for d in result.documents)),
+        section_modes=dict(Counter(s["mode"] for d in result.documents for s in d.sections)),
         profiles=[d.profile for d in result.documents],
         # Step D5a event: how each document is read, and what its tables gave.
         read_by={d.document: d.read_by for d in result.documents},

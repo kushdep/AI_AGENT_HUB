@@ -5,16 +5,21 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
+from agent_hub.tools.errors import ToolFailure
 from agent_hub.workflows.library.vehicle_service_history.formats import (
     DocumentLayout,
     FormatProfile,
     load_profiles,
 )
+from agent_hub.workflows.library.vehicle_service_history.pieces import vehicle_text
 from agent_hub.workflows.library.vehicle_service_history.split import (
     detect_document,
+    split_sections,
     split_visits,
     squeeze,
+    vehicle_ids,
 )
+from agent_hub.workflows.library.vehicle_service_history.tool import split_documents
 
 SUMMARY = FormatProfile(
     id="sumco_pdf_v1",
@@ -165,6 +170,17 @@ def test_patterns_start_visits() -> None:
     assert "Chassis" in split.pieces[0].text
 
 
+def test_the_trace_says_where_each_visit_starts_and_why() -> None:
+    split = split_visits(ROWS_TEXT, ROWS)
+    assert split.trace["mode"] == "patterns" and split.trace["layout"]["visit_start"] == [r"^\|\s*SH #"]
+    starts = split.trace["starts"]
+    assert len(starts) == split.trace["patterns"]["matched_lines"] == 2
+    assert all(s["text"].startswith("| SH #") and "dropped" not in s for s in starts)
+    assert [p["kind"] for p in split.trace["pieces"]] == ["header", "visit", "visit"]
+    windows = split_visits("x\n" * 10, None).trace
+    assert (windows["mode"], windows["why"]) == ("windows", "no repeated visit start, no profile")
+
+
 def test_a_key_printed_again_is_the_same_visit() -> None:
     text = (
         "| Sl. No. | RO Number | RO Date |\n|---|---|---|\n| 1 | K000001 | 01/01/2024 |\nwash\n"
@@ -252,3 +268,123 @@ def test_p4_summary_rows_give_visit_facts() -> None:
     ]
     with pytest.raises(ValidationError, match="summary_fields can name"):
         DocumentLayout(summary_fields={"customer_name": ("Name",)})
+
+
+# --- repeats: the visit start found from the text alone (no profile) ---------------------------------------
+
+
+def report(visits: int = 5, page: int = 1) -> str:
+    """A made-up numbered report from ``page`` on: a vehicle block, then one page per visit with labels and a
+    parts table."""
+    out = [
+        f"--- page {page} ---",
+        "SERVICE HISTORY REPORT",
+        "Model: Sedan X",
+        "Chassis: MA1TEST0000000001",
+        "",
+    ]
+    for n in range(1, visits + 1):
+        out += [
+            *([f"--- page {page + n - 1} ---"] if n > 1 else []),
+            f"OEM Visit #{n} | Service Order: SO-{44100 + n}",
+            "Service Type: Periodic Maintenance",
+            f"Date: 0{n}/02/2023",
+            f"Mileage: {n * 10000}",
+            "| Part No | Description | Qty |",
+            "|---|---|---|",
+            f"| P-{n}01 | Oil filter | 1 |",
+            f"| P-{n}02 | Engine oil | 4 |",
+            f"Page {n} of {visits}",
+        ]
+    return "\n".join(out)
+
+
+def test_a_visit_counter_starts_each_visit_without_a_profile() -> None:
+    split = split_visits(report(), None)
+    assert split.mode == "repeats" and split.visits == 5
+    assert split.trace["repeats"]["by"] == "counter"
+    assert split.trace["repeats"]["shape"].startswith("oem visit #9 | service order: x9")
+    assert "Chassis" in split.pieces[0].text and split.pieces[0].kind == "header"
+    assert all(p.text.startswith(f"OEM Visit #{p.n} ") for p in visits(split))
+    assert all(p.key is None for p in visits(split))  # a repeated line names no RO number
+
+
+def test_an_id_that_differs_every_time_starts_each_visit() -> None:
+    text = "\n".join(
+        line
+        for n in (7, 3, 9, 4)
+        for line in (f"Repair Order No: RO-77{n}1", "Customer complaint: noise", f"Odometer {n}5000 km", "")
+    )
+    split = split_visits(text, None)
+    assert (split.mode, split.visits, split.trace["repeats"]["by"]) == ("repeats", 4, "distinct id")
+
+
+def test_page_numbers_and_table_rows_are_not_visit_starts() -> None:
+    rows = "\n".join(f"| {i} | Brake pad set | {i * 2} |" for i in range(1, 30))
+    pages = "\n".join(f"--- page {n} ---\nJob card details\n{rows}\nPage {n} of 4" for n in range(1, 5))
+    split = split_visits(f"| No | Item | Qty |\n|---|---|---|\n{pages}", None)
+    assert split.mode == "windows" and split.visits == 0
+
+
+def test_each_section_is_cut_on_its_own_and_numbered_across_the_document() -> None:
+    shots = "\n".join(f"--- page {n} ---\nhttps://dealer.example.test/history\nscreen {n}" for n in (1, 2))
+    body = report(3, page=3)
+    sheet = "--- page 6 ---\nPrinted sheet\nrow a\n--- page 7 ---\nrow b"
+    sections = [
+        {"first": 1, "last": 2, "form": "screenshot"},
+        {"first": 3, "last": 5, "form": "digital"},
+        {"first": 6, "last": 7, "form": "digital"},
+    ]
+    split, match = split_sections(f"{shots}\n{body}\n{sheet}", sections, [])
+    assert [(s["first"], s["mode"], s["visits"]) for s in split.sections] == [
+        (1, "windows", 0),
+        (3, "repeats", 3),
+        (6, "windows", 0),
+    ]
+    assert (split.mode, split.visits, match.profile) == ("repeats", 3, None)
+    kinds = [(p.kind, p.n) for p in split.pieces]
+    # The report's vehicle block is the header (for the vehicle step), not the screenshots before it.
+    assert kinds == [("window", 1), ("header", 0), ("visit", 1), ("visit", 2), ("visit", 3), ("window", 2)]
+    assert "Chassis" in split.pieces[1].text
+    assert split.pieces[2].pages == [3, 4]  # a visit ends with the next page's mark
+    vehicle = vehicle_text(split)
+    assert "Chassis" in vehicle and "OEM Visit #1 " in vehicle and "dealer.example.test" not in vehicle
+    one, _ = split_sections(report(3), sections[:1], [])
+    assert (one.mode, one.visits, len(one.sections)) == ("repeats", 3, 1)  # one section: the whole text
+
+
+# --- one vehicle per file (made-up VINs and registrations) -----------------------------------------------
+
+
+def test_vehicle_ids_ignore_part_numbers_and_join_ocr_variants() -> None:
+    text = (
+        "VIN: MA1TA2BC5DH612345\nChassis MA1TAZBC5DH612345\n"  # one VIN, read twice (2 -> Z)
+        "Part 01463S2A000410240 | 33500T00K017141AS\n"  # 17 characters, not VINs
+        "Registration No: KA 01 AB 1234\n"
+        "Dealer GSTIN 29ABCDE1234F1Z5 Ph KA011234\n"  # no registration label: not counted
+    )
+    assert vehicle_ids(text) == (["MA1TA2BC5DH612345"], ["KA01AB1234"])
+
+
+def test_two_vehicles_are_found() -> None:
+    text = "Vehicle No: KA01AB1234 VIN MA1TA2BC5DH612345\n...\nVehicle No: TN09CD5678 VIN MALBM51BLHM378489"
+    vins, registrations = vehicle_ids(text)
+    assert len(vins) == 2 and registrations == ["KA01AB1234", "TN09CD5678"]
+
+
+async def test_a_file_with_two_vehicles_fails_the_split() -> None:
+    files = {
+        "fil_md": b"Registration No: KA01AB1234\nOEM Visit #1\n--- page 2 ---\nRegistration No: TN09CD5678"
+    }
+
+    async def read(file_id: str) -> bytes | None:
+        return files.get(file_id)
+
+    async def save(name: str, text: str) -> str:
+        return "fil_saved"
+
+    parsed = {"document": "mixed.pdf", "status": "success", "markdown_file_id": "fil_md"}
+    with pytest.raises(ToolFailure) as failure:
+        await split_documents([parsed], [], None, [], read, save)
+    assert failure.value.code == "MULTIPLE_VEHICLES"
+    assert "mixed.pdf" in str(failure.value) and "KA01AB1234, TN09CD5678" in str(failure.value)

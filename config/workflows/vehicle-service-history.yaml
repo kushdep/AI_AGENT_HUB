@@ -44,6 +44,9 @@ spec:
       # Step T3 brand hint (e.g. "Audi", "Tata", "VW"): that brand's export formats match at a lower score.
       # Without it, each sheet's VIN gives the hint when its manufacturer code is known.
       brand: {type: string, default: "", maxLength: 100, description: Optional vehicle brand (make) of the uploads}
+      # Debug run: parse and split also return why (each page's form, each visit start found); see the trace
+      # field of their results, e.g. in scripts/vsh_run_viewer.html. Off by default.
+      debug: {type: boolean, default: false, description: Return the parse and split decisions with the result}
   steps:
     # Spreadsheet exports are read by column here; every other document gets parse: [{file_id}].
     - id: tables
@@ -116,6 +119,7 @@ spec:
       args:
         file_id: "${item.file_id}"
         min_page_chars: 40
+        trace: "${input.debug?}"
 
     - id: vision
       depends_on: [parse]
@@ -146,6 +150,7 @@ spec:
         documents: "${steps.parse.result}"
         transcripts: "${steps.vision.result?}"
         brand: "${input.brand?}"
+        trace: "${input.debug?}"
 
     # The vehicle details, once per document: its header and first visit (some formats print the vehicle
     # block inside the first visit's text).

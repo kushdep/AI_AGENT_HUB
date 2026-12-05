@@ -2,6 +2,21 @@
 
 Context for continuing this work in another Claude session. Last updated 2026-11-30.
 
+## 0c. Update 2026-12-05: sections, repeats split, one vehicle per file, vision on the Mac (uncommitted)
+
+- **Vision on the Mac.** Text stays on gpt-oss (vLLM). The `vision` alias has its own `base_url`, pointing to LM Studio
+  on the Mac (`config/model_aliases.gptoss-mac-vision.yaml`, set through `HUB_MODEL_ALIASES_PATH`).
+- **Page forms and sections.** `doc.parse` now gives each page a form (screenshot / image / scan / digital / empty) and
+  cuts the file into sections (`documents/layout.py`).
+- **Split per section.** `split` cuts each section on its own. A new `repeats` mode finds the visit start with no
+  profile: Honda's report gives 53/53 visits.
+- **One vehicle per file.** A file with more than one vehicle (two VINs or two labelled registrations) fails with
+  `MULTIPLE_VEHICLES` before any model call.
+- **Details:** `docs/implementation/vehicle-service-history-pdf-tables-plan.md` §6.1 has the as-built table, the
+  live-run findings (BMW `max_tokens`, curl `--form-string`) and the open points.
+- **Not run live yet.** Docling was down. Deploy with `make up`, then re-run with Docling up.
+- **Unit tests:** 1113 pass.
+
 ## 0b. Update 2026-11-30: PDF tables read by code (step D5a), uncommitted
 
 - Batch run 2 showed the PDF path guessing (Nissan/Renault years 2020 for 2025, broken RO numbers, repair writing 0).

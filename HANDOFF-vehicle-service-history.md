@@ -2,6 +2,17 @@
 
 Context for continuing this work in another Claude session. Last updated 2026-11-30.
 
+## 0b. Update 2026-11-30: PDF tables read by code (step D5a), uncommitted
+
+- Batch run 2 showed the PDF path guessing (Nissan/Renault years 2020 for 2025, broken RO numbers, repair writing 0).
+- Built: `doc.parse` keeps Docling's table cells (`tables_file_id`); `pdf_tables.py` reads them with the spreadsheet
+  code in the `split` step; MG is now read by code only, Renault / Nissan / TATA / Volvo get RO, dates, km from the
+  table cells; RO / date clean-up in `normalise`; repair refuses 0 for empty amounts and values copied from another
+  visit; "Visit N" / Customer ID never become an RO. Plan, spike results and as-built table:
+  `docs/implementation/vehicle-service-history-pdf-tables-plan.md`. Spike script: `scripts/docling_tables.py`.
+- Not run live yet. Deploy with `make up` (migrate syncs `doc.parse` and `vehicle.split_visits` specs), then re-run
+  the 8 PDFs. docling-serve was running locally on :5001 for the spike.
+
 ## 0a. Update 2026-11-29 evening: read this before §0
 
 - **Committed.** Fixes 1–7 and P0–P4 from §0 are committed as `da70431 Phase II done`. Still untracked: `config/model_aliases.vllm-gptoss.yaml`, `deploy/vllm-gptoss/`, the two report PDFs in the repo root, and `scripts/make_vsh_report.py`.

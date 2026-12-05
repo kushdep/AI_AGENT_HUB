@@ -15,6 +15,8 @@ import base64
 from dataclasses import dataclass, field
 from typing import Any
 
+from agent_hub.documents.layout import SCREEN_MARKS, page_label
+
 PAGE_BREAK = "<!-- hub:page-break -->"
 FAILED_STATUSES = frozenset({"failure", "skipped"})
 
@@ -30,6 +32,9 @@ class PageStats:
     n: int
     chars: int = 0
     tables: int = 0
+    picture_area: float = 0.0  # share of the page pictures cover (summed, at most 1)
+    label: int | None = None  # the page's own "Page N"
+    screen: bool = False  # its text shows a browser or desktop
 
 
 @dataclass
@@ -40,6 +45,7 @@ class Conversion:
     tables: int = 0
     errors: list[str] = field(default_factory=list)
     processing_time_s: float | None = None
+    table_rows: list[dict[str, Any]] = field(default_factory=list)  # ``tables_as_rows`` of the JSON
 
 
 def request_body(
@@ -86,10 +92,21 @@ def page_stats(document: dict[str, Any] | None, page_count: int = 0) -> list[Pag
         if str(key).isdigit():
             numbers.add(int(key))
     stats = {n: PageStats(n) for n in numbers}
+    texts: dict[int, list[str]] = {}
     for item in document.get("texts") or []:
         text = item.get("text") or ""
         for n in _page_numbers(item):
             stats.setdefault(n, PageStats(n)).chars += len(text.strip())
+            texts.setdefault(n, []).append(text)
+    for n, lines in texts.items():
+        stats[n].label = page_label(lines)
+        stats[n].screen = any(SCREEN_MARKS.search(t) for t in lines)
+    for picture in document.get("pictures") or []:
+        for p in picture.get("prov") or []:
+            page_no, area = p.get("page_no") if isinstance(p, dict) else None, _area(document, p)
+            if isinstance(page_no, int) and area:
+                page = stats.setdefault(page_no, PageStats(page_no))
+                page.picture_area = round(min(1.0, page.picture_area + area), 2)
     for table in document.get("tables") or []:
         cells = ((table.get("data") or {}).get("table_cells")) or []
         chars = sum(len((c.get("text") or "").strip()) for c in cells if isinstance(c, dict))
@@ -98,6 +115,60 @@ def page_stats(document: dict[str, Any] | None, page_count: int = 0) -> list[Pag
             page.tables += 1
             page.chars += chars
     return [stats[n] for n in sorted(stats)]
+
+
+def _area(document: dict[str, Any], prov: Any) -> float:
+    """Share of its page a ``prov`` box covers (0 when the box or the page size is missing)."""
+    if not isinstance(prov, dict):
+        return 0.0
+    box = prov.get("bbox") or {}
+    size = ((document.get("pages") or {}).get(str(prov.get("page_no"))) or {}).get("size") or {}
+    try:
+        width = abs(float(box["r"]) - float(box["l"]))
+        height = abs(float(box["t"]) - float(box["b"]))
+        return width * height / (float(size["width"]) * float(size["height"]))
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        return 0.0
+
+
+def tables_as_rows(document: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Every table of the DoclingDocument JSON as ``{"name", "page", "rows", "columns"}``.
+
+    ``rows`` are the cell texts (a cell's wrapped lines joined by spaces, as Docling gives them);
+    ``columns`` each column's ``[left, right]`` on the page (``bbox``), so a table that continues on the next
+    page with other column breaks can be lined up with the first one by position.
+    """
+    out: list[dict[str, Any]] = []
+    for n, table in enumerate((document or {}).get("tables") or [], 1):
+        data = table.get("data") or {}
+        cells = [c for c in data.get("table_cells") or [] if isinstance(c, dict)]
+        width = int(data.get("num_cols") or max((c.get("end_col_offset_idx") or 0 for c in cells), default=0))
+        height = int(
+            data.get("num_rows") or max((c.get("end_row_offset_idx") or 0 for c in cells), default=0)
+        )
+        rows = [[""] * width for _ in range(height)]
+        spans: list[list[float] | None] = [None] * width
+        for c in cells:
+            row, col = c.get("start_row_offset_idx"), c.get("start_col_offset_idx")
+            if not (isinstance(row, int) and isinstance(col, int) and 0 <= row < height and 0 <= col < width):
+                continue
+            rows[row][col] = " ".join(str(c.get("text") or "").split())
+            box = c.get("bbox") or {}
+            if isinstance(box.get("l"), int | float) and isinstance(box.get("r"), int | float):
+                span = spans[col]
+                spans[col] = (
+                    [min(span[0], box["l"]), max(span[1], box["r"])] if span else [box["l"], box["r"]]
+                )
+        pages = sorted(_page_numbers(table))
+        out.append(
+            {
+                "name": f"table {n}",
+                "page": pages[0] if pages else None,
+                "rows": [r for r in rows if any(r)],
+                "columns": [s or [] for s in spans],
+            }
+        )
+    return out
 
 
 def _with_page_markers(markdown: str) -> str:
@@ -127,4 +198,5 @@ def parse_response(body: Any, *, page_count: int = 0) -> Conversion:
         tables=len((json_content or {}).get("tables") or []) if isinstance(json_content, dict) else 0,
         errors=errors[:10],
         processing_time_s=round(float(raw_time), 2) if isinstance(raw_time, int | float) else None,
+        table_rows=tables_as_rows(json_content) if isinstance(json_content, dict) else [],
     )

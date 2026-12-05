@@ -257,6 +257,20 @@ def find_header(rows: list[list[str]]) -> HeaderFind:
     return best
 
 
+_DATE_LIKE = re.compile(r"\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}")
+
+
+def _visit_row(header: list[str], row: list[str]) -> bool:
+    """A row of the visits table: an RO / invoice cell with 3+ digits, and a date-like service date cell
+    when the header has one (a part number under the RO column is not a visit)."""
+    fields = [(role_of(h) or (None, None))[1] if h else None for h in header]
+    cell = lambda i: str(row[i] or "") if i < len(row) else ""  # noqa: E731
+    keys = [i for i, f in enumerate(fields) if f in VISIT_KEYS and f != "service_date"]
+    dates = [i for i, f in enumerate(fields) if f == "service_date"]
+    has_key = any(sum(c.isdigit() for c in cell(i)) >= 3 for i in keys)
+    return has_key and (not dates or any(_DATE_LIKE.search(cell(i)) for i in dates))
+
+
 def _is_header_again(row: list[str], header: list[str]) -> bool:
     """A copy of the header further down (exports that repeat it on every printed page)."""
 
@@ -357,7 +371,10 @@ def _row_line(values: dict[tuple[str | None, str], str | None]) -> list[dict[str
     kind = _line_type(get("line_type"))
     description = get("description")
     lines: list[dict[str, Any]] = []
-    has_part = any(get(f) for f in ("part_number", "part_description", "part_quantity", "part_unit_price"))
+    # A quantity alone on a labour row is the labour's (one "Qty" column for both), not a part.
+    has_part = any(get(f) for f in ("part_number", "part_description", "part_unit_price")) or bool(
+        get("part_quantity") and kind != "labour"
+    )
     has_labour = any(get(f) for f in ("operation_code", "operation_description", "labor_hours"))
     if kind is None and description:
         kind = "part" if has_part else "labour"
@@ -720,6 +737,24 @@ def read_sheets(
         profile = by_id.get(match.profile) if match.profile else None
         columns = _columns(header, profile)
         below = rows[found.row + 1 :]
+        # Another table further down the sheet (Ford: a parts list with its own header and no RO column)
+        # is not this table's visits: the rows from its header on are left out. Only when no visit row
+        # follows it: a lines sub-header under each visit must not cut off the visits after it.
+        end = next(
+            (
+                i
+                for i, r in enumerate(below)
+                if not _is_header_again(r, header)
+                and len(names := _known_fields(r)) >= MIN_MAPPED
+                and not names & VISIT_KEYS
+                and not any(_visit_row(header, later) for later in below[i + 1 :])
+            ),
+            len(below),
+        )
+        if end < len(below):
+            first = found.row + end + 2  # 1-based sheet row of the other table's header
+            notes[f"Sheet {name}: rows {first}-{len(rows)} are another table (no RO column), not read."] += 1
+        below = below[:end]
         data_rows = [r for r in below if not _is_header_again(r, header)]
         body = [_row_values(r, columns) for r in data_rows]
         body = [

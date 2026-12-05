@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 from typing import Any, Literal
 
 import httpx
@@ -19,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agent_hub.common.egress import EgressBlocked
 from agent_hub.common.tool_specs import SideEffect
-from agent_hub.documents import docling
+from agent_hub.documents import docling, layout
 from agent_hub.documents import ocr as ocr_engine
 from agent_hub.documents.extract import DocumentError, extract
 from agent_hub.documents.filetypes import Kind, detect
@@ -218,6 +219,21 @@ class ParsedPage(BaseModel):
     chars: int
     tables: int
     quality: Literal["ok", "low"]
+    form: str = Field(
+        default="digital", description="screenshot | image | scan | digital | empty (documents/layout.py)"
+    )
+    text_layer: int | None = Field(default=None, description="characters the PDF itself carries on the page")
+    picture_area: float = Field(default=0.0, description="share of the page pictures cover")
+    label: int | None = Field(default=None, description='the page\'s own "Page N"')
+
+
+class ParsedSection(BaseModel):
+    n: int
+    form: str
+    first: int
+    last: int
+    pages: int
+    reason: str = Field(description="why a new section starts at this page")
 
 
 class LowQualityParsedPage(BaseModel):
@@ -237,6 +253,13 @@ class ParseResult(BaseModel):
     tables: int
     chars: int
     markdown_file_id: str | None
+    tables_file_id: str | None = Field(
+        default=None,
+        description='JSON list of the tables, cell by cell: [{"name", "page", "rows", "columns"}]',
+    )
+    sections: list[ParsedSection] = Field(
+        default_factory=list, description="runs of alike pages: one upload may hold several documents"
+    )
     preview: str
     low_quality: list[LowQualityParsedPage]
     warnings: list[str]
@@ -257,6 +280,26 @@ def _page_count(data: bytes, kind: str) -> int:
         raise DocumentError("DOCUMENT_INVALID", f"Could not open the PDF: {exc}") from exc
     try:
         return len(pdf)
+    finally:
+        pdf.close()
+
+
+def _text_layer(data: bytes, kind: str) -> dict[int, int]:
+    """Characters of each PDF page's own text (0 on a scanned page); empty for other kinds."""
+    if kind != "pdf":
+        return {}
+    import pypdfium2 as pdfium
+
+    try:
+        pdf = pdfium.PdfDocument(data)
+    except Exception:
+        return {}
+    try:
+        out = {}
+        for i in range(len(pdf)):
+            text = pdf[i].get_textpage().get_text_range()
+            out[i + 1] = len("".join(text.split()))
+        return out
     finally:
         pdf.close()
 
@@ -346,17 +389,37 @@ async def parse_document(args: ParseArgs, ctx: ToolExecContext) -> ParseResult:
     except DocumentError as exc:
         raise ToolFailure(exc.code, str(exc)) from exc
     conversion = await _convert(ctx, service, data, stored.name, args, page_count)
+    own_text = await asyncio.to_thread(_text_layer, data, kind)
 
     paged = kind in PAGED_KINDS
-    pages = [
-        ParsedPage(
+    pages = []
+    for p in conversion.pages:
+        # DOCX / XLSX text is the file's own; a PDF page's comes from pdfium; an image has none.
+        text_layer = own_text.get(p.n, 0) if kind == "pdf" else (None if kind == "image" else p.chars)
+        form = layout.page_form(
             n=p.n,
             chars=p.chars,
-            tables=p.tables,
-            quality="low" if paged and p.chars < args.min_page_chars else "ok",
+            text_layer=text_layer,
+            picture_area=p.picture_area,
+            screen=p.screen,
+            label=p.label,
+            min_chars=args.min_page_chars,
         )
-        for p in conversion.pages
-    ]
+        pages.append(
+            ParsedPage(
+                n=p.n,
+                chars=p.chars,
+                tables=p.tables,
+                quality="low" if paged and p.chars < args.min_page_chars else "ok",
+                form=form.form,
+                text_layer=text_layer,
+                picture_area=p.picture_area,
+                label=p.label,
+            )
+        )
+    sections = layout.sections(
+        [layout.PageForm(p.n, p.form, p.label) for p in pages]  # type: ignore[arg-type]
+    )
     low_numbers = [p.n for p in pages if p.quality == "low"]
     if paged and not pages and len(conversion.markdown) < args.min_page_chars:
         low_numbers = list(range(1, max(page_count, 1) + 1))
@@ -401,8 +464,26 @@ async def parse_document(args: ParseArgs, ctx: ToolExecContext) -> ParseResult:
             ttl_s=TEXT_TTL_S,
         )
         markdown_file_id = str(saved.id)
+    tables_file_id = None
+    if conversion.table_rows and ctx.files is not None:
+        saved = await ctx.files.put(
+            ctx.tenant_id,
+            f"{stored.name}.tables.json",
+            "application/json",
+            json.dumps(conversion.table_rows, ensure_ascii=False).encode(),
+            ttl_s=TEXT_TTL_S,
+        )
+        tables_file_id = str(saved.id)
     ctx.report(
-        kind=kind, pages=len(pages), chars=len(markdown), low_quality=len(low), status=conversion.status
+        kind=kind,
+        pages=len(pages),
+        chars=len(markdown),
+        low_quality=len(low),
+        status=conversion.status,
+        tables=conversion.tables,
+        table_rows=sum(len(t["rows"]) for t in conversion.table_rows),
+        forms={f: sum(1 for p in pages if p.form == f) for f in sorted({p.form for p in pages})},
+        sections=len(sections),
     )
     return ParseResult(
         document=stored.name,
@@ -413,6 +494,8 @@ async def parse_document(args: ParseArgs, ctx: ToolExecContext) -> ParseResult:
         tables=conversion.tables,
         chars=len(markdown),
         markdown_file_id=markdown_file_id,
+        tables_file_id=tables_file_id,
+        sections=[ParsedSection(**vars(x)) for x in sections],
         preview=markdown[:PREVIEW_CHARS],
         low_quality=low,
         warnings=conversion.errors,

@@ -122,6 +122,8 @@ async def test_pdf_is_converted_and_weak_pages_get_an_image() -> None:
         "success",
     )
     assert [(p.n, p.quality) for p in result.pages] == [(1, "ok"), (2, "low")]
+    assert [(p.form, p.text_layer) for p in result.pages] == [("digital", 15), ("empty", 0)]
+    assert [(s.first, s.last, s.form) for s in result.sections] == [(1, 2, "digital")]
     [low] = result.low_quality
     assert (low.document, low.file_id, low.n) == ("invoice.pdf", file_id, 2)
     image = await files.read("t1", low.image_file_id)

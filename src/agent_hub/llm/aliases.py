@@ -25,6 +25,9 @@ class AliasConfig:
     # Extra request-body fields sent on every call to this alias, such as Ollama's
     # ``reasoning_effort: none`` to turn model thinking off.
     extra_body: Mapping[str, Any] = field(default_factory=dict, hash=False)
+    # Direct backend only: this alias's own OpenAI-compatible endpoint (e.g. vision on a second server);
+    # unset, the backend's HUB_LLM_BASE_URL.
+    base_url: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.extra_body, Mapping):
@@ -39,6 +42,7 @@ class ResolvedModel:
     temperature: float | None
     structured: str
     extra_body: Mapping[str, Any] = field(default_factory=dict, hash=False)
+    base_url: str | None = None
 
 
 class AliasResolver:
@@ -104,4 +108,5 @@ class AliasResolver:
             temperature=resolved_temperature,
             structured=config.structured,
             extra_body=config.extra_body,
+            base_url=config.base_url,
         )

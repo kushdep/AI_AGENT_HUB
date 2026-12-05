@@ -9,9 +9,12 @@ transcript of a re-read page), cut to ``MAX_PAGE_CHARS``; a spreadsheet record h
 model answers ``{fixes: [{path, value}]}`` and leaves out what it cannot find.
 
 **E9** (``recheck``): an answer is kept only when its path was asked about, answered once, not empty, reads
-as the field's kind (step E1) and passes the field's E3 / E4 rules. Kept values replace the document's value
-before the records are built (``assemble(fixes=...)``), so every check runs on them and the review names each
-one (``MODEL_REPAIRED``); a rejected or missing answer leaves the field as it was, with its review item.
+as the field's kind (step E1) and passes the field's E3 / E4 rules. Two guesses are refused: 0 for an
+amount that was empty (Volvo, Renault: the model wrote 0 when it found nothing), and a visit's date, km, RO
+or invoice number equal to another visit's of the same document (Nissan: the other visit's km copied).
+Kept values replace the document's value before the records are built (``assemble(fixes=...)``), so every
+check runs on them and the review names each one (``MODEL_REPAIRED``); a rejected or missing answer leaves
+the field as it was, with its review item.
 
 TO RECONSIDER: the limits; a spreadsheet's unreadable cell is sent with its row only (no document to read);
 E5 cross-field checks are not part of E9 (a repaired value that breaks a total shows up as a warning).
@@ -35,6 +38,7 @@ from agent_hub.workflows.library.vehicle_service_history.checks import (
     locate,
     split_path,
 )
+from agent_hub.workflows.library.vehicle_service_history.models import ServiceVisit
 from agent_hub.workflows.library.vehicle_service_history.normalise import kind_of, normalise_value
 
 MAX_RECORDS = 6
@@ -160,8 +164,37 @@ class Recheck:
         return Counter(self.rejected.values())
 
 
-def recheck(requests: Sequence[dict[str, Any]], answers: Sequence[Any] | None, today: date) -> Recheck:
-    """Step E9: keep a proposed value only when it was asked for, reads as its kind and passes E3 / E4."""
+# A repaired visit value equal to another visit's in the same document is a copy, not a reading.
+NOT_COPIED = ("service_date", "odometer_reading", "repair_order_number", "invoice_number")
+
+
+def _copied(path: str, value: Any, extractions: Sequence[Any]) -> bool:
+    found = split_path(path)
+    if found is None or not found[1].startswith("service_visits[") or found[2] not in NOT_COPIED:
+        return False
+    position, record, name = found
+    extraction = extractions[position] if position < len(extractions) else None
+    if not isinstance(extraction, dict):
+        return False
+    kind = kind_of(ServiceVisit, name)
+    for k, other in enumerate(extraction.get("service_visits") or []):
+        if (
+            f"service_visits[{k}]" != record
+            and isinstance(other, dict)
+            and normalise_value(name, kind, other.get(name))[0] == value
+        ):
+            return True
+    return False
+
+
+def recheck(
+    requests: Sequence[dict[str, Any]],
+    answers: Sequence[Any] | None,
+    today: date,
+    extractions: Sequence[Any] = (),
+) -> Recheck:
+    """Step E9: keep a proposed value only when it was asked for, reads as its kind and passes E3 / E4.
+    ``extractions``: the documents as read (per position), to refuse values copied from another visit."""
     out = Recheck()
     asked = {str(f.get("path")): f for r in requests for f in r.get("fields") or [] if isinstance(f, dict)}
     out.asked = len(asked)
@@ -193,6 +226,20 @@ def recheck(requests: Sequence[dict[str, Any]], answers: Sequence[Any] | None, t
                 continue
             if status == "invalid":
                 out.rejected[path] = "unreadable"
+                continue
+            if (
+                found == 0
+                and asked[path].get("code") == "MISSING_FIELD"
+                and kind_of(model, name).kind
+                in (
+                    "number",
+                    "integer",
+                )
+            ):
+                out.rejected[path] = "zero for an empty value"
+                continue
+            if section == "visit" and _copied(path, found, extractions):
+                out.rejected[path] = "same as another visit"
                 continue
             problems = [
                 code for severity, code, _ in check_value(model, name, found, today) if severity != "info"

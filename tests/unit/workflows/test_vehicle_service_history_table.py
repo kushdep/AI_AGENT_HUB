@@ -739,3 +739,34 @@ def test_a_repeated_group_is_read_once() -> None:
     [row] = labels_for(planned, [answer])[0]["service_visits"]
     assert [(line["line_index"], line["component"]) for line in row["lines"]] == [(1, "Fuel Filter")]
     assert row["key_work"] == ["filter"]
+
+
+def test_a_second_table_under_the_visits_is_not_read_as_visits() -> None:
+    """Ford: a parts list with its own header (no RO column) printed under the RO list. Made-up values."""
+    rows = [
+        ["Dealer Name", "Repair Order", "Repair Order Date", "Odometer Reading", "Invoice Amount"],
+        ["Dealer A", "RO1000001", "2024-05-28", "8631", "0"],
+        ["Dealer A", "RO1000002", "2024-01-30", "8029", "0"],
+        ["", "", "", "", ""],
+        ["Part Number", "Part Name", "UOM", "Contract Type", "Qty", "Rate", "Amount"],
+        ["P-100", "BOLT", "Numbers", "Mechanical", "4", "0", "0"],
+    ]
+    reading = read_sheets([{"name": "Sheet1", "rows": rows}])
+    visits = (reading.extraction or {})["service_visits"]
+    assert [v["repair_order_number"] for v in visits] == ["RO1000001", "RO1000002"]
+
+
+def test_a_lines_sub_header_under_each_visit_does_not_cut_off_the_visits_after_it() -> None:
+    """Each visit followed by its own lines header (no RO column): every visit is still read. Made up."""
+    rows = [
+        ["Repair Order", "Repair Order Date", "Odometer Reading", "Invoice Amount"],
+        ["RO1000001", "2024-01-30", "8029", "100"],
+        ["Part Number", "Part Name", "Qty", "Amount"],
+        ["P-100", "BOLT", "4", "40"],
+        ["RO1000002", "2024-05-28", "8631", "200"],
+        ["Part Number", "Part Name", "Qty", "Amount"],
+        ["P-200", "FILTER", "1", "200"],
+    ]
+    visits = (read_sheets([{"name": "Sheet1", "rows": rows}]).extraction or {})["service_visits"]
+    # Not cut off at the first sub-header. (This layout's lines are not read as lines yet.)
+    assert {"RO1000001", "RO1000002"} <= {v.get("repair_order_number") for v in visits}

@@ -5,14 +5,22 @@ piece to the file store. The ``vehicle`` model step reads each document's header
 the ``visits`` step reads one piece per call (``note`` tells the model what the piece is). ``regroup`` then
 joins the answers into one extraction per document, the shape the ``visits`` step used to answer for a whole
 document, so batching, repair and assembly read documents as before.
+
+Step D5a (``pdf_tables``): a document whose tables were read by code (``status: table``) comes in whole
+(``tables``), with no pieces; for one read in part (``read_by: cells``) the table's RO, dates, km and totals
+(``facts``) replace the model's for the same visit (``overlay``). Last, an RO number that is the split's
+label ("Visit 5") or a value of the document's header (a Customer ID) is dropped (``_drop_false_ros``).
 """
 
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from agent_hub.workflows.library.vehicle_service_history.models import ServiceVisit
+from agent_hub.workflows.library.vehicle_service_history.normalise import kind_of, normalise_value
 from agent_hub.workflows.library.vehicle_service_history.repair import page_texts
 from agent_hub.workflows.library.vehicle_service_history.split import MAX_PIECE_CHARS, Piece, Split
 
@@ -73,21 +81,35 @@ def _fill(into: dict[str, Any], other: Mapping[str, Any]) -> None:
             into[key] = value
 
 
+def _start(document: Mapping[str, Any], table: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    if document.get("status") == "table" and isinstance(table, Mapping):
+        return {
+            "document_type": table.get("document_type"),
+            "vehicle": dict(table.get("vehicle") or {}),
+            "service_visits": [dict(v) for v in table.get("service_visits") or [] if isinstance(v, dict)],
+            "extras": list(table.get("extras") or []),
+        }
+    if document.get("status") in ("split", "table"):  # a table whose file is gone: an empty document
+        return {"document_type": None, "vehicle": {}, "service_visits": [], "extras": []}
+    return None
+
+
 def regroup(
-    split: Mapping[str, Any], vehicles: Sequence[Any], visits: Sequence[Any]
+    split: Mapping[str, Any],
+    vehicles: Sequence[Any],
+    visits: Sequence[Any],
+    tables: Mapping[int, Mapping[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any] | None], list[dict[str, Any]]]:
     """One extraction per parsed document, and the pieces whose call gave no answer.
 
     ``split`` is ``vehicle.split_visits``'s result, ``vehicles`` the ``vehicle`` step's answers (one per
-    header) and ``visits`` the ``visits`` step's (one per piece; null: the call failed). A document that could
+    header) and ``visits`` the ``visits`` step's (one per piece; null: the call failed). ``tables``: per
+    document position, the extraction its tables gave (step D5a, ``status: table``). A document that could
     not be split stays null, as a failed ``visits`` call was before.
     """
     documents = [d for d in split.get("documents") or [] if isinstance(d, dict)]
     out: list[dict[str, Any] | None] = [
-        {"document_type": None, "vehicle": {}, "service_visits": [], "extras": []}
-        if d.get("status") == "split"
-        else None
-        for d in documents
+        _start(d, (tables or {}).get(int(d.get("document_index", i)))) for i, d in enumerate(documents)
     ]
     failed: list[dict[str, Any]] = []
     for k, header in enumerate(split.get("headers") or []):
@@ -99,9 +121,13 @@ def regroup(
         if not isinstance(answer, dict):
             failed.append({**header, "kind": "header"})
             continue
-        found["vehicle"] = answer.get("vehicle") or {}
-        found["extras"] = [e for e in answer.get("extras") or [] if isinstance(e, dict)]
-        found["document_type"] = answer.get("document_type")
+        # A table's own vehicle values (read by code) win over the model's.
+        found["vehicle"] = {
+            **(answer.get("vehicle") or {}),
+            **{k: v for k, v in found["vehicle"].items() if v},
+        }
+        found["extras"] = [*found["extras"], *(e for e in answer.get("extras") or [] if isinstance(e, dict))]
+        found["document_type"] = found["document_type"] or answer.get("document_type")
     firsts: dict[tuple[int, int], dict[str, Any]] = {}
     pieces = split.get("pieces") or []
     for k, piece in enumerate(pieces):
@@ -139,7 +165,118 @@ def regroup(
         if piece.get("kind") == "visit" and read:
             firsts[(i, n)] = read[0]
         found["service_visits"].extend(read)
+    for d in documents:
+        i = d.get("document_index")
+        found = out[i] if isinstance(i, int) and 0 <= i < len(out) else None
+        if found is None:
+            continue
+        if d.get("read_by") == "cells" and d.get("facts"):
+            overlay(found, [f for f in d["facts"] if isinstance(f, dict)])
+        _drop_false_ros(found)
     return out, failed
+
+
+def _same(a: Any, b: Any, name: str) -> bool:
+    kind = kind_of(ServiceVisit, name)
+    x, y = normalise_value(name, kind, a)[0], normalise_value(name, kind, b)[0]
+    if x is None or y is None:
+        return False
+    return _ro(x) == _ro(y) if kind.kind == "identifier" else x == y
+
+
+def _keys(visit: Mapping[str, Any]) -> set[str]:
+    """The visit's RO and invoice numbers, cleaned: the model sometimes puts the RO in the invoice field."""
+    names = ("repair_order_number", "invoice_number")
+    return {_ro(normalise_value(n, kind_of(ServiceVisit, n), visit.get(n))[0]) for n in names} - {""}
+
+
+_ALONE = ("service_date", "odometer_reading", "total_invoice_amount")
+
+
+def _match(
+    fact: Mapping[str, Any], visits: Sequence[dict[str, Any]], taken: set[int], strong: bool, alone: set[str]
+) -> int | None:
+    """The model's visit for one table row. ``strong``: an RO or invoice number in common (either field).
+    Else the same date and km; else the same date, km or invoice total (in that order), when only this row
+    (``alone``) and one visit have it: the model misread the year (Renault "14/05/20 25" as 2020), or its
+    call failed and the visit holds only the split's RO and total (Volvo)."""
+    free = [k for k in range(len(visits)) if k not in taken]
+    if strong:
+        keys = _keys(fact)
+        return next((k for k in free if keys & _keys(visits[k])), None)
+    same = {n: [k for k in free if _value(n, fact) and _same(fact[n], visits[k].get(n), n)] for n in _ALONE}
+    both = [k for k in same["service_date"] if k in same["odometer_reading"]]
+    if both:
+        return both[0]
+    return next((same[n][0] for n in _ALONE if n in alone and len(same[n]) == 1), None)
+
+
+def _value(name: str, visit: Mapping[str, Any]) -> Any:
+    return normalise_value(name, kind_of(ServiceVisit, name), visit.get(name))[0]
+
+
+def overlay(extraction: dict[str, Any], facts: Sequence[Mapping[str, Any]]) -> None:
+    """Step D5a, path ``cells``: each table row's values that read as their kind replace the model's for the
+    same visit (Renault's RO "ROPUM A220040 76" and year 2020 become ROPUMA22004076 and 2025). Rows are
+    matched by RO / invoice number first, then by date. Rows the model missed, on a date it has no visit for
+    (Volvo's last pages, cut off by the split), are added as visits without lines."""
+    visits = extraction["service_visits"]
+    goods = [
+        {
+            n: v
+            for n, v in fact.items()
+            if n in ServiceVisit.model_fields and normalise_value(n, kind_of(ServiceVisit, n), v)[1] == "ok"
+        }
+        for fact in facts
+    ]
+    counts = {n: Counter(_value(n, g) for g in goods) for n in _ALONE}
+    taken: set[int] = set()
+    done: set[int] = set()
+    for strong in (True, False):
+        for i, good in enumerate(goods):
+            if i in done:
+                continue
+            alone = {n for n in _ALONE if counts[n][_value(n, good)] == 1}
+            k = _match(good, visits, taken, strong, alone)
+            if k is not None:
+                taken.add(k)
+                done.add(i)
+                visits[k].update(good)
+    seen = {_value("service_date", v) for v in visits}
+    visits.extend(
+        {**m, "lines": []}
+        for i, m in enumerate(goods)
+        if i not in done
+        and m.get("service_date")
+        and _value("service_date", m) not in seen
+        and (m.get("repair_order_number") or m.get("invoice_number"))
+    )
+
+
+_SPLIT_LABEL = re.compile(r"^(visit|window|piece)\s*\d+$", re.I)
+
+
+def _drop_false_ros(extraction: dict[str, Any]) -> None:
+    """An RO or invoice number that is the split's label ("Visit 5"), a value of the document's header
+    (Mahindra's Customer ID, test findings A5) or the visit's km (Renault) is not the visit's: left empty."""
+    header = {
+        _ro(v)
+        for v in [
+            *(extraction.get("vehicle") or {}).values(),
+            *(e.get("value") for e in extraction.get("extras") or []),
+        ]
+        if isinstance(v, str) and len(_ro(v)) >= 5
+    }
+    for visit in extraction.get("service_visits") or []:
+        for name in ("repair_order_number", "invoice_number"):
+            value = visit.get(name)
+            km = _ro(visit.get("odometer_reading"))
+            if isinstance(value, str) and km and len(_ro(value)) > len(km) + 4 and _ro(value).startswith(km):
+                value = visit[name] = _ro(value)[len(km) :]  # km run into the number: "53473 F00643D2023…"
+            if isinstance(value, str) and (
+                _SPLIT_LABEL.fullmatch(value.strip()) or _ro(value) in header or (km and _ro(value) == km)
+            ):
+                visit[name] = None
 
 
 def _ro(value: Any) -> str:

@@ -1,0 +1,149 @@
+<!doctype html>
+<!-- Local viewer for a saved vehicle-service-history run (vsh-results/*.json): every step, every item, every
+     value, opened level by level. Open this file in a browser and pick a JSON; nothing leaves the machine. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VSH run viewer</title>
+<style>
+  body { font: 14px/1.45 -apple-system, system-ui, sans-serif; margin: 24px; color: #1d1d1f; background: #fafafa; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .bar { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
+  input[type=search] { padding: 6px 10px; width: 280px; border: 1px solid #ccc; border-radius: 6px; }
+  details { margin-left: 16px; }
+  details.step { margin: 8px 0; background: #fff; border: 1px solid #e3e3e3; border-radius: 8px; padding: 8px 12px; }
+  details.step > summary { font-weight: 600; font-size: 15px; }
+  summary { cursor: pointer; padding: 2px 0; }
+  .k { color: #7a3e9d; } .n { color: #0b6bcb; } .s { color: #1a7f37; white-space: pre-wrap; } .null { color: #999; }
+  .meta { color: #666; font-weight: 400; font-size: 13px; margin-left: 8px; }
+  .ok { color: #1a7f37; } .bad { color: #c62828; } .skip { color: #999; }
+  .leaf { margin-left: 16px; padding: 1px 0; }
+  .more { color: #0b6bcb; cursor: pointer; margin-left: 6px; font-size: 12px; }
+  mark { background: #ffe58f; }
+  pre { margin: 4px 0 4px 16px; white-space: pre-wrap; background: #f4f4f4; padding: 8px; border-radius: 6px; max-height: 480px; overflow: auto; }
+</style>
+</head>
+<body>
+<h1>VSH run viewer</h1>
+<div class="bar">
+  <input type="file" id="file" accept=".json">
+  <input type="search" id="q" placeholder="Find a key or value (opens the matches)">
+  <button id="open">Open all</button><button id="close">Close all</button>
+</div>
+<div id="out">Pick a run JSON from vsh-results/.</div>
+<script>
+const ORDER = ["tables","columns","maps","parse","vision","split","vehicle","visits","batches","classify","repairs","repair","checks"];
+const LONG = 300;
+const out = document.getElementById("out");
+
+function esc(s) { return String(s).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
+
+function size(v) {
+  if (Array.isArray(v)) return `[${v.length}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).length}}`;
+  return "";
+}
+
+function leaf(key, v) {
+  const div = document.createElement("div");
+  div.className = "leaf";
+  const k = key === null ? "" : `<span class="k">${esc(key)}</span>: `;
+  if (v === null || v === undefined) { div.innerHTML = k + `<span class="null">null</span>`; return div; }
+  if (typeof v !== "string") { div.innerHTML = k + `<span class="n">${esc(v)}</span>`; return div; }
+  if (v.length <= LONG && !v.includes("\n")) { div.innerHTML = k + `<span class="s">"${esc(v)}"</span>`; return div; }
+  // Long text (Markdown, a prompt, a piece): its own block, opened on click.
+  const d = document.createElement("details");
+  d.innerHTML = `<summary>${k}<span class="meta">text, ${v.length} chars: ${esc(v.slice(0, 80).replace(/\n/g, " "))}…</span></summary>`;
+  d.addEventListener("toggle", () => { if (d.open && !d.querySelector("pre")) d.insertAdjacentHTML("beforeend", `<pre>${esc(v)}</pre>`); }, { once: false });
+  return d;
+}
+
+// Children are built only when a node is opened, so a 2 MB run stays fast.
+function node(key, v) {
+  if (v === null || typeof v !== "object") return leaf(key, v);
+  const d = document.createElement("details");
+  const label = key === null ? "" : `<span class="k">${esc(key)}</span> `;
+  d.innerHTML = `<summary>${label}<span class="meta">${size(v)}</span></summary>`;
+  d._value = v;
+  d.addEventListener("toggle", () => fill(d));
+  return d;
+}
+
+function fill(d) {
+  if (!d.open || d._filled) return;
+  d._filled = true;
+  const v = d._value;
+  const entries = Array.isArray(v) ? v.map((x, i) => [i, x]) : Object.entries(v);
+  for (const [k, x] of entries) d.appendChild(node(k, x));
+}
+
+function stepCard(name, s) {
+  const d = document.createElement("details");
+  d.className = "step";
+  const st = s.status || "?";
+  const cls = st === "succeeded" ? "ok" : st === "skipped" ? "skip" : "bad";
+  const bits = [`<span class="${cls}">${esc(st)}</span>`];
+  if (s.duration_ms !== undefined) bits.push(`${(s.duration_ms / 1000).toFixed(1)} s`);
+  if (Array.isArray(s.items)) {
+    const failed = s.items.filter(i => i.status && i.status !== "succeeded").length;
+    bits.push(`${s.items.length} items${failed ? `, <span class="bad">${failed} failed</span>` : ""}`);
+    const tok = s.items.reduce((a, i) => a + ((i.usage || {}).total_tokens || 0), 0);
+    if (tok) bits.push(`${tok} tokens`);
+  }
+  if (s.skip_reason) bits.push(`skip: ${esc(s.skip_reason)}`);
+  d.innerHTML = `<summary>${ORDER.indexOf(name) + 1 || "·"}. ${esc(name)}<span class="meta">${bits.join(" · ")}</span></summary>`;
+  d._value = s;
+  d.addEventListener("toggle", () => fill(d));
+  return d;
+}
+
+function render(run) {
+  out.innerHTML = "";
+  const head = document.createElement("div");
+  head.innerHTML = `<b>${esc(run.workflow || "")}</b> <span class="meta">${esc(run.status || "")}</span>`;
+  out.appendChild(head);
+  const steps = run.steps || {};
+  const names = [...ORDER.filter(n => n in steps), ...Object.keys(steps).filter(n => !ORDER.includes(n))];
+  for (const n of names) out.appendChild(stepCard(n, steps[n]));
+  const rest = Object.fromEntries(Object.entries(run).filter(([k]) => k !== "steps"));
+  const final = node("final output and the rest of the run", rest);
+  final.className = "step";
+  out.appendChild(final);
+}
+
+// Search: walk the data, open every node on the path to a match.
+function search(q) {
+  document.querySelectorAll("mark").forEach(m => m.replaceWith(m.textContent));
+  if (!q) return;
+  q = q.toLowerCase();
+  const walk = (d) => {
+    const v = d._value;
+    let hit = false;
+    const entries = Array.isArray(v) ? v.map((x, i) => [i, x]) : Object.entries(v);
+    for (const [k, x] of entries) {
+      const own = String(k).toLowerCase().includes(q) || (x !== null && typeof x !== "object" && String(x).toLowerCase().includes(q));
+      const deep = x && typeof x === "object" && JSON.stringify(x).toLowerCase().includes(q);
+      if (own || deep) hit = true;
+    }
+    if (!hit) return;
+    d.open = true; fill(d);
+    for (const c of d.children) if (c.tagName === "DETAILS" && c._value) walk(c);
+  };
+  document.querySelectorAll("#out > details").forEach(walk);
+}
+
+document.getElementById("file").addEventListener("change", async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try { render(JSON.parse(await f.text())); } catch (err) { out.textContent = "Not a run JSON: " + err.message; }
+});
+let t;
+document.getElementById("q").addEventListener("input", e => { clearTimeout(t); t = setTimeout(() => search(e.target.value.trim()), 300); });
+document.getElementById("open").onclick = () => {
+  // Two levels down, not the whole tree: a full open of a big run would freeze the page.
+  document.querySelectorAll("#out > details").forEach(d => { d.open = true; fill(d); [...d.children].forEach(c => { if (c.tagName === "DETAILS") { c.open = true; fill(c); } }); });
+};
+document.getElementById("close").onclick = () => document.querySelectorAll("#out details").forEach(d => d.open = false);
+</script>
+</body>
+</html>

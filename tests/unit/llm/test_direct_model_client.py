@@ -130,6 +130,25 @@ class TestStream:
         await client.aclose()
 
     @respx.mock
+    async def test_an_alias_with_its_own_base_url_goes_there(self) -> None:
+        # Text on the GPU server, images on a vision model elsewhere (LM Studio on the Mac).
+        server = respx.post(CHAT).mock(return_value=stream_response(["text"]))
+        mac = respx.post("http://mac:1234/v1/chat/completions").mock(return_value=stream_response(["image"]))
+        aliases = AliasResolver.from_dict(
+            {"aliases": {"default": QWEN, "vision": {"model": "vl", "base_url": "http://mac:1234/v1/"}}}
+        )
+        client = DirectModelClient(
+            base_url=BASE,
+            aliases=aliases,
+            settings=FakeSettings(allowed_model_aliases=["default", "vision"]),
+            http=httpx.AsyncClient(),
+        )
+        assert (await client.stream(ctx(), "vision", MESSAGES)).message.content == "image"
+        assert (await client.stream(ctx(), "default", MESSAGES)).message.content == "text"
+        assert body_of(mac)["model"] == "vl" and body_of(server)["model"] == "hub-qwen"
+        await client.aclose()
+
+    @respx.mock
     async def test_rejected_key_is_not_retried(self, client: DirectModelClient) -> None:
         route = respx.post(CHAT).mock(return_value=error_response(401))
         with pytest.raises(LlmKeyInvalid, match="rejected the API key"):

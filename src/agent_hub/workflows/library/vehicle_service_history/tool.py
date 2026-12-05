@@ -33,6 +33,7 @@ from agent_hub.tools.context import ToolExecContext
 from agent_hub.tools.errors import ToolFailure
 from agent_hub.tools.native.decorator import hub_tool
 from agent_hub.workflows.library.vehicle_service_history import batches as batching
+from agent_hub.workflows.library.vehicle_service_history import pdf_tables
 from agent_hub.workflows.library.vehicle_service_history import pieces as pieces_of
 from agent_hub.workflows.library.vehicle_service_history.assemble import assemble, combine, document_inputs
 from agent_hub.workflows.library.vehicle_service_history.checks import Evaluation, decide, locate, split_path
@@ -738,7 +739,9 @@ class SplitHeader(BaseModel):
 class SplitDocument(BaseModel):
     document_index: int
     document: str
-    status: Literal["split", "failed"]
+    status: Literal["split", "table", "failed"] = Field(
+        description="table: read from its tables by code (step D5a), no pieces"
+    )
     profile: str | None = None
     score: float = 0.0
     mode: str | None = None
@@ -747,6 +750,15 @@ class SplitDocument(BaseModel):
     expected: list[str] = Field(default_factory=list, description="Summary keys: the visits it lists")
     missing: list[str] = Field(default_factory=list, description="Summary keys not found after the summary")
     chars: int = 0
+    # Step D5a: the document's tables read by code (pdf_tables).
+    read_by: Literal["table", "cells", "model"] = "model"
+    table_visits: int = 0
+    table_lines: int = 0
+    table_reason: str = ""
+    facts: list[dict[str, Any]] = Field(
+        default_factory=list, description="read_by cells: per visit, the table's RO, dates, km and totals"
+    )
+    extraction_file_id: str | None = Field(default=None, description="read_by table: the visits and lines")
 
 
 class SplitResult(BaseModel):
@@ -782,6 +794,16 @@ async def split_documents(
         text = pieces_of.document_text(markdown, pages)
         match = detect_document(text, profiles, brand)
         split = split_visits(text, by_id.get(match.profile) if match.profile else None)
+        tables_id = parsed.get("tables_file_id")
+        raw = await read(tables_id) if isinstance(tables_id, str) else None
+        try:
+            tables = json.loads(raw) if raw is not None else []
+        except ValueError:
+            tables = []
+        tread = pdf_tables.read(tables if isinstance(tables, list) else [], profiles, brand, split.expected)
+        extraction_file_id = None
+        if tread.path == "table" and tread.extraction is not None:
+            extraction_file_id = await save(f"{name}.tables-read.json", json.dumps(tread.extraction))
         result.headers.append(
             SplitHeader(
                 document_index=i,
@@ -789,7 +811,8 @@ async def split_documents(
                 text_file_id=await save(f"{name}.vehicle.txt", pieces_of.vehicle_text(split)),
             )
         )
-        body = [p for p in split.pieces if p.kind != "header"]
+        # Read by code (step D5a): no visit pieces; the header still goes to the vehicle step.
+        body = [] if extraction_file_id else [p for p in split.pieces if p.kind != "header"]
         parts = Counter(p.n for p in body if p.kind == "visit")
         for piece in body:
             if len(result.pieces) >= MAX_PIECES:
@@ -815,7 +838,7 @@ async def split_documents(
             SplitDocument(
                 document_index=i,
                 document=name,
-                status="split",
+                status="table" if extraction_file_id else "split",
                 profile=match.profile,
                 score=match.score,
                 mode=split.mode,
@@ -824,6 +847,12 @@ async def split_documents(
                 expected=split.expected,
                 missing=split.missing,
                 chars=split.chars,
+                read_by=cast(Literal["table", "cells", "model"], tread.path),
+                table_visits=tread.visits,
+                table_lines=tread.lines,
+                table_reason=tread.reason,
+                facts=tread.facts,
+                extraction_file_id=extraction_file_id,
             )
         )
     return result
@@ -863,17 +892,36 @@ async def split_document_visits(args: SplitArgs, ctx: ToolExecContext) -> SplitR
         visits=sum(d.visits for d in result.documents),
         modes=dict(Counter(d.mode or d.status for d in result.documents)),
         profiles=[d.profile for d in result.documents],
+        # Step D5a event: how each document is read, and what its tables gave.
+        read_by={d.document: d.read_by for d in result.documents},
+        table_visits={d.document: d.table_visits for d in result.documents},
+        table_lines={d.document: d.table_lines for d in result.documents},
+        table_reasons={d.document: d.table_reason for d in result.documents if d.table_reason},
     )
     return result
 
 
+async def _table_reads(ctx: ToolExecContext, split: dict[str, Any] | None) -> dict[int, dict[str, Any]]:
+    """Step D5a: per parsed document read from its tables by code, the extraction the split stored."""
+    tables: dict[int, dict[str, Any]] = {}
+    for d in (split or {}).get("documents") or []:
+        file_id = d.get("extraction_file_id") if isinstance(d, dict) else None
+        if isinstance(file_id, str) and (value := await _read_json(ctx, file_id)) is not None:
+            tables[int(d.get("document_index") or 0)] = value
+    return tables
+
+
 def _document_extractions(
-    extractions: list[dict[str, Any] | None], split: dict[str, Any] | None, vehicles: list[Any] | None
+    extractions: list[dict[str, Any] | None],
+    split: dict[str, Any] | None,
+    vehicles: list[Any] | None,
+    tables: dict[int, dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any] | None], list[dict[str, Any]]]:
-    """Per parsed document: the visits step's answers as given, or (with split) joined from its pieces."""
+    """Per parsed document: the visits step's answers as given, or (with split) joined from its pieces and
+    the extractions its tables gave (``tables``, step D5a)."""
     if split is None:
         return extractions, []
-    return pieces_of.regroup(split, vehicles or [], extractions)
+    return pieces_of.regroup(split, vehicles or [], extractions, tables)
 
 
 # --- vehicle.plan_classification ----------------------------------------------------------------------
@@ -961,7 +1009,9 @@ def _code_decisions(documents: list[tuple[int, str, dict[str, Any]]]) -> CodeDec
 )
 async def plan_classification(args: PlanArgs, ctx: ToolExecContext) -> PlanResult:
     from_tables = await _table_extractions(ctx, args.tables)
-    per_document, _ = _document_extractions(args.extractions, args.split, args.vehicles)
+    per_document, _ = _document_extractions(
+        args.extractions, args.split, args.vehicles, await _table_reads(ctx, args.split)
+    )
     documents: list[tuple[int, str, dict[str, Any]]] = []
     pending = 0
     for i, table in enumerate(args.tables):
@@ -1134,8 +1184,16 @@ def _missing_visits(
 async def assemble_history(args: AssembleArgs, ctx: ToolExecContext) -> ServiceHistory:
     e1, e2, evaluation = E1Stats(), E2Stats(), Evaluation()
     repairs = args.repairs or []
-    rechecked = recheck(repairs, args.repair_answers, date.today())  # step E9
-    extractions, unread = _document_extractions(args.extractions, args.split, args.vehicles)
+    extractions, unread = _document_extractions(
+        args.extractions, args.split, args.vehicles, await _table_reads(ctx, args.split)
+    )
+    # Repair paths name document positions (combine's order); without tables, the parsed documents' own.
+    as_read = (
+        [x for (*_, x) in document_inputs(args.tables, args.documents, extractions)]
+        if args.tables
+        else extractions
+    )
+    rechecked = recheck(repairs, args.repair_answers, date.today(), as_read)  # step E9
     if args.tables:
         history = combine(
             args.tables,
@@ -1271,7 +1329,9 @@ async def plan_repairs(args: RepairArgs, ctx: ToolExecContext) -> RepairPlan:
     if not args.tables:
         raise ToolFailure("TOOL_ARGS_INVALID", "Give tables (the workflow's read_table results).")
     from_tables = await _table_extractions(ctx, args.tables)
-    per_document, _ = _document_extractions(args.extractions, args.split, args.vehicles)
+    per_document, _ = _document_extractions(
+        args.extractions, args.split, args.vehicles, await _table_reads(ctx, args.split)
+    )
     evaluation = Evaluation()
     combine(
         args.tables,

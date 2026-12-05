@@ -251,7 +251,8 @@ class OpenAICompatibleModelClient:
             hooks = dict(self._http.event_hooks)
             hooks["response"] = [*hooks.get("response", []), capture_response_headers]
             self._http.event_hooks = hooks
-        self._models: TTLCache[tuple[str, str, float | None, int | None], ChatOpenAI] = TTLCache(1024, 300)
+        # (key id, base url, model, temperature, max tokens) -> chat model
+        self._models: TTLCache[tuple[Any, ...], ChatOpenAI] = TTLCache(1024, 300)
         self._sleep = sleep
 
     # --- backend hooks ---------------------------------------------------------------------
@@ -291,7 +292,8 @@ class OpenAICompatibleModelClient:
         )
 
     def _build(self, key_id: str, secret: str, resolved: ResolvedModel) -> ChatOpenAI:
-        cache_key = (key_id, resolved.model, resolved.temperature, resolved.max_tokens)
+        base_url = (resolved.base_url or self._base_url).rstrip("/")
+        cache_key = (key_id, base_url, resolved.model, resolved.temperature, resolved.max_tokens)
         model = self._models.get(cache_key)
         if model is None:
             kwargs: dict[str, Any] = {}
@@ -300,7 +302,7 @@ class OpenAICompatibleModelClient:
             if resolved.max_tokens is not None:
                 kwargs["max_tokens"] = resolved.max_tokens
             model = self.chat_class(
-                base_url=self._base_url,
+                base_url=base_url,
                 api_key=secret,  # type: ignore[arg-type]
                 model=resolved.model,
                 stream_usage=True,
@@ -391,7 +393,7 @@ class OpenAICompatibleModelClient:
                 if unavailable_retries >= len(UNAVAILABLE_BACKOFF_S):
                     raise ModelUnavailable(
                         f"{self.unavailable_message} Last error: {_unavailable_reason(exc)}.",
-                        details={"base_url": self._base_url},
+                        details={"base_url": resolved.base_url or self._base_url},
                     ) from exc
                 await self._sleep(UNAVAILABLE_BACKOFF_S[unavailable_retries])
                 unavailable_retries += 1

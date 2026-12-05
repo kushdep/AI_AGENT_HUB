@@ -192,7 +192,7 @@ def check_value(model: type[BaseModel], name: str, value: Any, today: date) -> l
         problems.append(("warning", "DATE_OUT_OF_RANGE", f"{name} {value} is before {rule.low_date}."))
     too_long = bool(rule.max_length) and len(str(value)) > (rule.max_length or 0)
     too_short = bool(rule.min_length) and len(str(value)) < (rule.min_length or 0)
-    if kind.kind == "text" and isinstance(value, str) and (too_long or too_short):
+    if kind.kind in ("text", "identifier") and isinstance(value, str) and (too_long or too_short):
         span = f"{rule.min_length}-{rule.max_length}" if rule.min_length else f"at most {rule.max_length}"
         problems.append(("warning", "VALUE_LENGTH", f"{name} {value!r} should be {span} characters long."))
     if kind.kind == "enum" and kind.allowed and value not in kind.allowed:

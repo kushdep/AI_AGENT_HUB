@@ -1,0 +1,13 @@
+# Hub model aliases -> text on gpt-oss-20b (vLLM on the GPU server), images on a small vision model in LM
+# Studio on this Mac. Select with:
+#   HUB_LLM_BACKEND=direct
+#   HUB_LLM_BASE_URL=http://<server>:8000/v1   (the gpt-oss server, as for model_aliases.vllm-gptoss.yaml)
+#   HUB_MODEL_ALIASES_PATH=config/model_aliases.gptoss-mac-vision.yaml
+#
+# vision has its own base_url, so only image calls go to the Mac. host.docker.internal is the Mac as seen from
+# the Hub's containers. model: is the id from `curl http://localhost:1234/v1/models`; load it in LM Studio
+# with a context of at least 8192 (one page image is a few thousand tokens).
+aliases:
+  default: { model: "hub-gptoss", max_tokens: 16384, temperature: 0, extra_body: { reasoning_effort: "low" } }
+  fast:    { model: "hub-gptoss", max_tokens: 16384, temperature: 0, extra_body: { reasoning_effort: "low" } }
+  vision:  { model: "qwen/qwen3-vl-4b", base_url: "http://host.docker.internal:1234/v1", max_tokens: 8192, temperature: 0 }

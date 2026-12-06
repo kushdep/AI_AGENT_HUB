@@ -13,6 +13,7 @@ from pymongo.errors import OperationFailure
 from agent_hub.common.time import utcnow
 from agent_hub.store.db import MongoDatabase
 from agent_hub.store.schema import SPECS, CollectionSpec, all_indexes, validator
+from agent_hub.store.service_history import ensure_schema, schemas
 
 SCHEMA_VERSION = "m002_key_indexes"
 MIGRATIONS = "_migrations"
@@ -129,7 +130,32 @@ async def ensure_ttl(db: MongoDatabase, days: int | None, *, target_suffix: str 
     return changes
 
 
-async def ensure_roles(db: MongoDatabase, users: dict[str, str] | None = None) -> list[str]:
+VSH_ROLE = "vsh_app"
+
+
+async def ensure_service_history(db: MongoDatabase, name: str) -> list[str]:
+    """The service-history database: collections, validators, indexes and the ``vsh_app`` role that
+    ``ensure_roles`` grants to the hub users (a role on another database can only live in that database)."""
+    database = db.platform_client.get_database(name)
+    changes = await ensure_schema(database)
+    privileges = [{"resource": {"db": name, "collection": c}, "actions": READ_WRITE} for c in schemas()]
+    try:
+        info = await database.command("rolesInfo", VSH_ROLE)
+        if info.get("roles"):
+            await database.command("updateRole", VSH_ROLE, privileges=privileges, roles=[])
+        else:
+            await database.command("createRole", VSH_ROLE, privileges=privileges, roles=[])
+            changes.append(f"role {name}.{VSH_ROLE}")
+    except OperationFailure as exc:
+        if exc.code not in (13, 18):
+            raise
+        changes.append(f"{name} role skipped (code {exc.code})")
+    return changes
+
+
+async def ensure_roles(
+    db: MongoDatabase, users: dict[str, str] | None = None, *, service_history: str | None = None
+) -> list[str]:
     """Create/refresh ``hub_app`` and ``hub_platform`` roles; create users when passwords are given.
 
     Needs a user with ``userAdmin`` on the database (the migrate URL). Skipped when not permitted.
@@ -137,6 +163,7 @@ async def ensure_roles(db: MongoDatabase, users: dict[str, str] | None = None) -
     changes: list[str] = []
     database = db.platform_db
     privileges = role_privileges(db.name)
+    extra = [{"role": VSH_ROLE, "db": service_history}] if service_history else []
     try:
         for role in ("hub_app", "hub_platform"):
             info = await database.command("rolesInfo", role)
@@ -149,9 +176,9 @@ async def ensure_roles(db: MongoDatabase, users: dict[str, str] | None = None) -
             role = "hub_platform" if user == "hub_platform" else "hub_app"
             info = await database.command("usersInfo", user)
             if info.get("users"):
-                await database.command("updateUser", user, pwd=password, roles=[role])
+                await database.command("updateUser", user, pwd=password, roles=[role, *extra])
             else:
-                await database.command("createUser", user, pwd=password, roles=[role])
+                await database.command("createUser", user, pwd=password, roles=[role, *extra])
                 changes.append(f"user {user}")
     except OperationFailure as exc:
         if exc.code in (13, 18):  # Unauthorized / AuthenticationFailed: not an admin connection
@@ -161,12 +188,18 @@ async def ensure_roles(db: MongoDatabase, users: dict[str, str] | None = None) -
 
 
 async def migrate(
-    db: MongoDatabase, *, event_ttl_days: int | None = None, users: dict[str, str] | None = None
+    db: MongoDatabase,
+    *,
+    event_ttl_days: int | None = None,
+    users: dict[str, str] | None = None,
+    service_history: str | None = None,
 ) -> list[str]:
     changes = await drop_retired_indexes(db)
     changes += await ensure_collections(db)
     changes += await ensure_ttl(db, event_ttl_days)
-    changes += await ensure_roles(db, users)
+    if service_history:
+        changes += await ensure_service_history(db, service_history)
+    changes += await ensure_roles(db, users, service_history=service_history)
     await db.platform_db[MIGRATIONS].update_one(
         {"_id": SCHEMA_VERSION}, {"$setOnInsert": {"applied_at": utcnow()}}, upsert=True
     )

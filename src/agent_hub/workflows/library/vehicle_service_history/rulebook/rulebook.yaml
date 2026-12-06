@@ -1,0 +1,82 @@
+# SHMS Rulebook v1.1 (13 Nov 2026), sheet "Configuration Master": CFG-001…042.
+#
+# null = TBD in the rulebook (not given by the report PDF or the OEM data). A rule whose parameter is null does
+# not run: its metric or score dimension comes out unavailable / not_scorable and says which CFG it waits for.
+# Values marked "plan default" are this service's choice for an open decision (DEC-xx) until it is approved;
+# see docs/implementation/vehicle-service-history-backend-journey-plan.md §7.4. Approving a decision changes
+# this file, not the code. Bump config_version on every change: it is stored with each report (DP-28).
+rule_version: SHMS-1.1
+config_version: "1.1.0"
+
+score:
+  maintenance_weight: 0.40            # CFG-001 (PDF p7-8)
+  odometer_weight: 0.25               # CFG-002 (PDF p7-8)
+  repair_weight: 0.35                 # CFG-003 (PDF p7-8)
+  score_precision: 1                  # CFG-004
+  missing_dimension_policy: SUPPRESS  # CFG-005 (DEC-06): SUPPRESS | REWEIGHT
+  score_bands: null                   # CFG-006 (DEC-07): [{min: 80, label: "..."}, ...], highest min first
+
+maintenance:
+  # CFG-007…009 (DEC-02): [{make, model (null = any), fuel_type (null = any), interval_km, interval_months}]
+  schedule_version: null
+  schedules: []
+  km_grace: null                      # CFG-010
+  day_grace: null                     # CFG-011
+  km_delay_penalty_slope: null        # CFG-012: points per interval of km overrun
+  days_delay_penalty_slope: null      # CFG-013: points per interval of time overrun
+  interval_penalty_cap: null          # CFG-014: per interval
+  min_valid_intervals: null           # CFG-015
+
+odometer:
+  min_observations: null              # CFG-017
+  negative_delta_threshold_km: 0      # CFG-018, plan default: any decrease is flagged (DEC-04 open)
+  plausible_km_per_day_limit: null    # CFG-019: jumps are only flagged once this is set
+  rollback_penalty: null              # CFG-020
+  jump_penalty: null                  # CFG-021
+  conflict_penalty: null              # CFG-022
+  penalty_cap: null                   # CFG-023
+
+repair:
+  severity_map_version: null          # CFG-024
+  base_severity_penalty_by_class: null  # CFG-025 (DEC-05): {"Accident Repair": 15, "Major Repair": 10}
+  repeat_window_km: null              # CFG-026 (DEC-13)
+  repeat_window_days: null            # CFG-027 (DEC-13)
+  repeat_intervention_penalty: null   # CFG-028
+  # CFG-029 normal-wear components, never a repeat failure (plan default, DEC-05 open)
+  routine_wear_exclusions: [Engine Oil, Oil Filter, Air Filter, "Cabin / AC Filter", Fuel Filter, Spark Plugs,
+                            Brake Pads, Brake Shoes, Brake Fluid, Coolant, Tyres, "Wheel Alignment & Balancing",
+                            Wiper Blades, Washing & Cleaning]
+  min_intervention_coverage: null     # CFG-030: share of visits with line detail, 0-1
+  penalty_cap: null                   # CFG-031
+
+money:
+  currency_code: INR                  # CFG-032
+  amount_coverage_policy: SHOW_PARTIAL  # CFG-033, plan default (DEC-17): known spend, labelled partial
+  financial_reconciliation_tolerance: null  # CFG-034
+
+event:
+  service_type_display_mapping_version: workflow-taxonomy  # CFG-035: the classify step's five values
+  same_day_interval_policy: EXCLUDE_ZERO_DAY  # CFG-036, plan default (DEC-16)
+
+parts:
+  discrete_part_units: null           # CFG-037: no unit is extracted yet
+  # Plan default (DEC-18): fluids are measured by volume, never counted as parts (QA-018).
+  fluid_components: [Engine Oil, Coolant, Brake Fluid, "Transmission / Gear Oil"]
+
+audit:
+  metric_calculation_version: "1"     # CFG-038
+  snapshot_report_cutoff: null        # CFG-039: null = the day the report is built
+
+identity:
+  # CFG-040 (DEC-01), plan default: a visit before the registration date (or before 1 Jan of the model year
+  # when there is no registration date) is kept but raises a critical warning and makes the score not scorable.
+  registration_manufacture_date_precedence: REGISTRATION_THEN_MODEL_YEAR
+
+repairs:
+  repair_classification_scope: [Major Repair, Accident Repair]  # CFG-041 (DEC-14, as in the PDF)
+  component_cost_allocation_policy: DIRECT_LINES  # CFG-042 (DEC-11): direct line amounts, rest unallocated
+  # DEC on DM-022: whether Inspected counts as an intervention. Plan default: it does not.
+  intervention_actions: [Replaced, Repaired, Paint Work]
+  # DM-025/026 scope (DEC open): count events with part / labour records among repair events only (PDF: 3).
+  parts_labour_event_scope: REPAIRS
+  latest_work_lines: 3                # DM-010 top N

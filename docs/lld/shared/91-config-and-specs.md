@@ -274,6 +274,17 @@ aliases:
   embedding: { model: "text-embedding-3-small", kind: embedding }
 ```
 
+Other alias files are picked with `HUB_MODEL_ALIASES_PATH`. In direct mode (`HUB_LLM_BACKEND=direct`) an alias may
+also carry `extra_body` (merged into every request, e.g. `reasoning_effort`) and `base_url` (its calls go to that
+endpoint instead of `HUB_LLM_BASE_URL`). `config/model_aliases.gptoss-mac-vision.yaml` keeps `default` and `fast` on
+gpt-oss (vLLM) and sends `vision` to LM Studio on the developer Mac ([LLD 06](../r0/06-model-client.md)):
+
+```yaml
+aliases:
+  default: { model: "hub-gptoss", max_tokens: 16384, temperature: 0, extra_body: { reasoning_effort: "low" } }
+  vision:  { model: "qwen/qwen3-vl-4b", base_url: "http://host.docker.internal:1234/v1", max_tokens: 8192 }
+```
+
 ### 6.2 `config/role_mapping.yaml`
 
 Maps AMS roles (from `X-Roles`) to Hub roles and Hub roles to scopes ([LLD 01](../r0/01-identity-and-tenancy.md)):

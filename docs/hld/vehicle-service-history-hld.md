@@ -42,7 +42,8 @@ flowchart LR
   User["User / app"] -->|upload files| Backend
   Backend -->|"POST /v1/workflows/vehicle-service-history/invoke<br/>multipart: documents[]"| Hub["AI Agent Hub<br/>vehicle-service-history workflow"]
   Hub --> Docling["docling-serve<br/>PDF / image to text"]
-  Hub --> LLM["Local model (LM Studio, qwen3.5-9b)<br/>via model aliases fast, vision"]
+  Hub --> LLM["Text model: gpt-oss-20b (vLLM)<br/>aliases default, fast"]
+  Hub --> VLM["Vision model: Qwen3-VL-4B<br/>(LM Studio on the Mac), alias vision"]
   Hub -->|"JSON: vehicle, service_visits, extras, review, documents"| Backend
   Backend --> Mongo[("MongoDB<br/>vehicles, service_visits,<br/>source_documents, vehicle_reports")]
   Backend --> Vahan["Vahan / RTO lookup"]
@@ -50,46 +51,60 @@ flowchart LR
 ```
 
 The backend calls the Hub's workflow API with the gateway service token and tenant headers, like any other
-Hub client. The Hub needs tool grants for `vehicle.read_table`, `vehicle.plan_classification` and
-`vehicle.assemble_history` for the tenant.
+Hub client. The Hub needs tool grants for the workflow's tools (`vehicle.read_table`,
+`vehicle.apply_column_maps`, `doc.parse`, `vehicle.split_visits`, `vehicle.plan_classification`,
+`vehicle.plan_repairs`, `vehicle.assemble_history`) and the `fast` and `vision` aliases for the tenant.
 
 ## 4. Workflow (current)
 
 Defined in [vehicle-service-history.yaml](../../config/workflows/vehicle-service-history.yaml). Steps form a DAG
-and `for_each` steps run once per item. `max_parallel: 4`, because LM Studio serves 4 requests at once (TO RECONSIDER).
+and `for_each` steps run once per item. `max_parallel: 4` (first set for LM Studio's 4 parallel slots; TO RECONSIDER for vLLM).
 `timeout_s: 900`, `max_items: 60`.
 
 ```mermaid
 flowchart TD
-  In["documents[]"] --> T["1 tables<br/>vehicle.read_table<br/>(per document)"]
+  In["documents[] + input (brand, debug)"] --> T["1 tables<br/>vehicle.read_table<br/>(per document)"]
+  T -->|"spreadsheet, unknown columns"| COL["2 columns · LLM maps columns<br/>3 maps · vehicle.apply_column_maps"]
   T -->|spreadsheet| X1["visits read from columns<br/>(no model)"]
-  T -->|"anything else"| P["2 parse<br/>doc.parse (Docling)"]
-  P -->|"low-quality pages"| V["3 vision<br/>LLM transcribes the page image"]
-  P --> E["4 visits<br/>LLM extracts visits + lines"]
-  V --> E
-  X1 --> B["5 batches<br/>vehicle.plan_classification<br/>+ wording rules"]
+  COL --> X1
+  T -->|"anything else"| P["4 parse<br/>doc.parse (Docling)<br/>page forms + sections"]
+  P -->|"low-quality pages"| V["5 vision<br/>LLM (vision alias) transcribes the page image"]
+  P --> SP["6 split<br/>vehicle.split_visits<br/>per section: summary / patterns / repeats / windows<br/>tables read by code (D5a)"]
+  V --> SP
+  SP -->|"more than one vehicle"| ERR["error MULTIPLE_VEHICLES<br/>(no model call)"]
+  SP --> VE["7 vehicle<br/>LLM per document header"]
+  SP -->|"pieces"| E["8 visits<br/>LLM extracts one visit per piece"]
+  X1 --> B["9 batches<br/>vehicle.plan_classification<br/>+ wording rules"]
   E --> B
-  B --> C["6 classify<br/>LLM per batch of ≤4 visits"]
-  C --> K["7 checks<br/>vehicle.assemble_history<br/>merge + validate"]
-  X1 --> K
-  E --> K
+  VE --> B
+  B --> C["10 classify<br/>LLM per batch of ≤4 visits"]
+  C --> R["11 repairs · vehicle.plan_repairs (E1–E7)<br/>12 repair · LLM per request (E8)"]
+  R --> K["13 checks<br/>vehicle.assemble_history<br/>merge + validate (E9)"]
   K --> Out["ServiceHistory JSON"]
 ```
 
 | # | Step | Kind | What it does |
 |---|---|---|---|
 | 1 | `tables` | tool `vehicle.read_table` | Detects the file type. Spreadsheets are read by column into visits and lines; other files are passed on to `parse`. |
-| 2 | `parse` | tool `doc.parse` | Converts PDF/DOCX/images to Markdown with page markers through docling-serve; flags pages with too little text. |
-| 3 | `vision` | LLM (`vision`) | Transcribes each low-quality page from its image. |
-| 4 | `visits` | LLM (`fast`) | Extracts vehicle, visits and lines from the text, in the same shape step 1 produces. |
-| 5 | `batches` | tool `vehicle.plan_classification` | Splits all visits into batches of ≤4 visits / ≈48 lines, so each call fits an 8k-token model. Labels lines whose wording names their component. Visits that code decided completely (value maps, visit rules such as warranty amount → Warranty, line wording rules) are not sent (C2–C4, to reconsider); with none left, `classify` makes no call. |
-| 6 | `classify` | LLM (`fast`) | Per batch: service type, settlement type, key work, and components for the lines still unlabelled. |
-| 7 | `checks` | tool `vehicle.assemble_history` | Merges everything in upload order, applies labels, validates, and returns the response. |
+| 2–3 | `columns`, `maps` | LLM (`fast`), tool `vehicle.apply_column_maps` | Only for a sheet with unknown columns (T4): the model maps the header, code checks it, and a draft profile is stored. |
+| 4 | `parse` | tool `doc.parse` | Converts PDF/DOCX/images to Markdown with page markers through docling-serve; flags pages with too little text. Gives each page a form (screenshot / image / scan / digital / empty) and cuts the file into **sections** of alike pages (`documents/layout.py`). |
+| 5 | `vision` | LLM (`vision`) | Transcribes each low-quality page from its image. The `vision` alias can have its own `base_url` (for example, a small vision model on the developer Mac while text stays on gpt-oss). |
+| 6 | `split` | tool `vehicle.split_visits` | Fails the run with `MULTIPLE_VEHICLES` when a file prints two vehicles (two VINs or two labelled registrations). Otherwise it cuts each section into one piece per visit with no model: by the format profile (summary table or `visit_start` patterns); else by the line that repeats at every visit (**repeats**: a counter, else an ID that differs each time); else overlapping windows. A document whose tables read as visits (D5a) gets no pieces. |
+| 7 | `vehicle` | LLM (`fast`) | Per document: vehicle details from its header (the main section's) and first visit. |
+| 8 | `visits` | LLM (`fast`) | One call per piece: the visit and its lines, in the same shape step 1 produces. |
+| 9 | `batches` | tool `vehicle.plan_classification` | Splits all visits into batches of ≤4 visits / ≈48 lines, so each call fits an 8k-token model. Labels lines whose wording names their component. Visits that code decided completely (value maps, visit rules) need no call. |
+| 10 | `classify` | LLM (`fast`) | Per batch: service type, settlement type, key work, and components for the lines still unlabelled. |
+| 11–12 | `repairs`, `repair` | tool `vehicle.plan_repairs`, LLM (`fast`) | E1–E7 find Tier 1 fields that are unreadable, out of format or missed; E8 asks the model again, at most a few records per document. |
+| 13 | `checks` | tool `vehicle.assemble_history` | Merges everything in upload order, applies labels and accepted repairs (E9), validates, and returns the response. |
 
-A spreadsheet takes path 1 → 5 → 6 → 7: no model reads it, and the only model calls are the classification.
-For Audi.xlsx (21 visits, 248 lines) that is 7 calls, about 4.5 minutes on the local model.
+**Debug run:** with input `debug: true`, `parse` and `split` also return a `trace` (each page's form and why, the
+sections; each document's format scores, each visit start found, each piece). `scripts/vsh_run_viewer.html` shows it.
 
-## 5. Target flow: format registry and central evaluator (Planned)
+A known spreadsheet takes path 1 → 9 → 10 → 13: no model reads it; the model calls are the classification (and
+repairs, when E7 sends any). For Audi.xlsx (21 visits, 248 lines) that was 7 calls, about 4.5 minutes on the
+earlier local model (qwen3.5-9b).
+
+## 5. Target flow: format registry and central evaluator (partly built: ✅ marks what exists)
 
 The current workflow (section 4) is replaced by the flow below. Two ideas drive it: **code wherever the format
 is known, the model only where it is not**, and **one evaluator checks every record, whatever path it came
@@ -107,44 +122,52 @@ flowchart TD
   MAP --> ENG
 
   %% Document path
-  TYPE -->|"pdf / docx / image"| PARSE["Parse (Docling)<br/>text + tables per page"]
+  TYPE -->|"pdf / docx / image"| PARSE["Parse (Docling)<br/>text + tables per page<br/>page forms + sections"]
   PARSE --> LQ{"Low-quality pages?"}
   LQ -->|yes| VIS["Vision LLM<br/>re-read page image"]
-  LQ -->|no| LAY
-  VIS --> LAY{"Known document layout?"}
-  LAY -->|yes| CEX["Code extract<br/>labels + tables"]
-  LAY -->|no| LEX["LLM extract<br/>visits + lines"]
+  LQ -->|no| ONE
+  VIS --> ONE{"One vehicle<br/>in the file?"}
+  ONE -->|no| STOP["Error MULTIPLE_VEHICLES<br/>no model call"]
+  ONE -->|yes| DDET{"Per section:<br/>known format?<br/>(signature labels, score ≥ 0.4)"}
+  DDET -->|"yes, with a document layout"| LAY{"Layout finds<br/>visit starts?"}
+  DDET -->|"no format, or no layout"| REP
+  LAY -->|"tables read"| CEX["Code extract<br/>tables (D5a)"]
+  LAY -->|"summary / patterns"| SPL["Split into visits<br/>by the profile"]
+  LAY -->|"no start found"| REP["Split into visits<br/>repeated line (repeats), else windows"]
+  SPL --> LEX["LLM extract<br/>one call per visit piece"]
+  REP --> LEX
 
   %% Registry
   REG[("Format registry<br/>brand spreadsheet profiles<br/>+ document layouts")]
   REG -.-> DET
   REG -.-> ENG
+  REG -.-> DDET
   REG -.-> LAY
-  MAP -.->|"saved after approval"| REG
+  MAP -.->|"saved as draft<br/>(used before approval)"| REG
 
-  %% Central evaluator
-  ENG --> EV
-  CEX --> EV
-  LEX --> EV
-  subgraph EVALUATOR["Central Evaluator — one rule set for all paths"]
-    EV{"Check every field<br/>missing · wrong type · not allowed · totals · dates · odometer"}
-    EV -->|"required fields fail"| FIX["LLM repair<br/>failing fields only + expected format"]
-    FIX --> RE{"Check again"}
-    RE -->|fail| NUL["null + review item"]
-  end
-
-  %% Classification
-  EV -->|ok| CLS
-  RE -->|ok| CLS
-  NUL --> CLS
+  %% Classification first
+  ENG --> CLS
+  CEX --> CLS
+  LEX --> CLS
   CLS{"Classify<br/>can code decide?"}
   CLS -->|yes| CODE["Code labels<br/>value maps + wording rules"]
   CLS -->|leftovers| LCL["LLM classify<br/>small batches, fixed values only"]
   LCL --> CODE
 
+  %% Central evaluator, after classify
+  CODE --> EV
+  subgraph EVALUATOR["Central Evaluator — one rule set for all paths"]
+    EV{"Check every field<br/>missing · wrong type · not allowed · totals · dates · odometer"}
+    EV -->|"Tier 1 fields fail"| FIX["LLM repair<br/>failing fields only + expected format"]
+    FIX --> RE{"Check again"}
+    RE -->|fail| NUL["null + review item"]
+  end
+
   %% Output
-  CODE --> ASM["Assemble<br/>merge per RO · sort · review list"]
-  ASM --> OUT["Response in DB shape"]
+  EV -->|ok| ASM
+  RE -->|ok| ASM
+  NUL --> ASM
+  ASM["Assemble<br/>merge per RO · sort · review list"] --> OUT["Response in DB shape"]
   OUT --> BE["Backend → MongoDB → Report"]
 ```
 
@@ -156,7 +179,16 @@ Every step of this flow, with its logic, decision and what it reports for monito
 | File type | Known format | Unknown format |
 |---|---|---|
 | Spreadsheet (xlsx, xls, csv) | The engine reads every row with the format's profile. No model. | The model maps the columns only (header row + 3 sample rows, one short call); the same engine then reads the rows. |
-| Document (pdf, docx, image) | Code extracts fields from the known layout: labels such as "RO No:" and Docling's tables read by their headers. | The model extracts visits and lines (today's `visits` step). |
+| Document (pdf, docx, image) | The profile says where each visit starts (summary table or `visit_start` patterns). Docling's tables are read by code (D5a ✅). Labels such as "RO No:" are planned. | Code finds the visit start from the text itself (**repeats** ✅: a line that repeats at every visit), else windows; the model extracts each visit piece. |
+
+**Before reading (✅ built, to reconsider):**
+- `doc.parse` gives each page a form (screenshot / image / scan / digital / empty) and cuts the file into
+  sections. One upload can hold several documents, so each section gets its own format.
+- A file that prints more than one vehicle fails with `MULTIPLE_VEHICLES` (decision D-058).
+- Planned next:
+  - E11 coverage: expected visits compared with visits found.
+  - A section category and a worth-reading gate.
+  - Screenshot and damage-image reading on the `vision` alias, with E10 grounding.
 
 For documents, the **low-quality check and vision** fix the *reading* (were the words read correctly?), while
 **extraction** finds the *fields* (which number is the odometer, which rows are parts). A page Docling read well
@@ -200,11 +232,14 @@ sheet is read at once with the draft, with review notes, and later uploads of th
 without a model call. A tenant admin approves or rejects it (`/v1/format-profiles`); rejected drafts are no
 longer used. A draft that many tenants need is copied into `formats/*.yaml` by hand.
 Document layouts are added only for layouts received often: invoice designs vary far more than DMS exports.
+A format with no layout is still cut into visits by its repeated visit-start line (D-059). Saving that line as a
+draft document profile, the same way T4 saves sheet drafts, is planned.
 
 ### 5.3 Central evaluator
 
-One module and one rule set, applied to the records of every path. It replaces the checks now spread through
-`assemble.py` (section 9). **E1 normalise is built** (`normalise.py`, to reconsider): each field's kind comes from
+One rule set, applied to the records of every path (✅ built). Its checks moved out of `assemble.py`
+into `normalise.py`, `required.py`, `checks.py` and `repair.py`. `assemble.py` now only calls them (`_check_values`),
+plus two checks of its own on model line labels and empty lines. **E1 normalise is built** (`normalise.py`, to reconsider): each field's kind comes from
 the contract and `canonical.yaml` (not a list in code), dates follow each document's day/month order, every path
 uses the spreadsheet path's number parser, and every value gets a status (ok / missing / invalid). **E2 required fields is built** (`required.py`, to
 reconsider): the Tier 1 list is `canonical.yaml`'s; VIN-or-registration and RO-or-invoice count as one field,
@@ -228,12 +263,21 @@ format or (in a document) missed goes to one model repair call per document (`re
   rules**; model output is never trusted unchecked.
 - **One repair attempt.** A field that still fails stays null and becomes a review item. Nothing is silently
   guessed.
+- **Since D5a:** the repair refuses 0 for an empty amount, and a value copied from another visit. "Visit N" and
+  header values (a Customer ID) never become an RO number.
+- **Planned:**
+  - E10 grounding: every number a model gives must appear in the source text of the same page or crop.
+  - E11 coverage: visits expected (summary table, "Total Visits", a visit counter) compared with visits found.
+  - A confidence score per field.
 
 ### 5.4 Classify, assemble, return
 
-- **Classify:** value maps and wording rules set service type, billing, component, action and key work in code;
-  the model classifies only the leftovers, in small batches, with the template's fixed values (section 7).
+- **Classify (✅ built, C1–C7):** value maps and wording rules set service type, billing, component, action and
+  key work in code. A visit that code decides completely is not sent. The model classifies only the leftovers,
+  in batches of at most 4 visits, with the template's fixed values (section 7). With no leftovers, `classify`
+  makes no call.
 - **Assemble:** merges documents of one repair order into one visit, sorts by date, collects the review list.
+  Every value keeps its source (document, page).
 - **Return:** the response in the MongoDB shape (section 8); the backend stores it (section 10).
 
 ### 5.5 Mapping to today's code
@@ -243,7 +287,10 @@ format or (in a document) missed goes to one model repair call per document (`re
 | Format registry | ✅ `formats.py` + `formats/*.yaml` (one profile per brand sheet); `columns.py` stays the fallback |
 | Drafted formats (T4) | ✅ `mapping.py` (prompt text, guard, draft), `vehicle.apply_column_maps`, `store/format_profiles.py`, `api/routers/format_profiles.py` (to reconsider) |
 | Detect + engine | `table.py` (`_header_row`, `_build_visit`, `_list_lines`) |
-| Central evaluator | `assemble.py` checks: `_check_vehicle`, `_check_totals`, `_check_dates`, `_check_odometer`, `_check_line_labels` |
+| Page forms + sections | ✅ `documents/layout.py`, `docling.page_stats`, `doc.parse` |
+| Document split (P1) | ✅ `split.py`: `split_sections`, `split_visits` (summary / patterns / repeats / windows), `vehicle_ids` |
+| Document tables (D5a) | ✅ `pdf_tables.py` |
+| Central evaluator | ✅ `normalise.py` (E1), `required.py` (E2), `checks.py` (E3–E7), `repair.py` (E8–E9) |
 | Classify (code) | `rules.py` + new brand value maps |
 | LLM extract / classify | today's `visits` and `classify` steps |
 | Assemble | `assemble.py` without the checks |
@@ -252,7 +299,11 @@ format or (in a document) missed goes to one model repair call per document (`re
 
 `xlsx` → read → detected as format A (Audi) → engine reads 21 visits and 248 lines → evaluator passes → Audi
 value maps and wording rules label most of it → the model classifies only leftover lines (PASTE, BOLT…) →
-assemble → response. About a second plus one or two short model calls, against 7 calls and ~4.5 minutes today.
+assemble → response.
+
+This path is now built (T3–T11, C1–C4, E1–E9). The goal is about a second plus one or two short model calls.
+The last measured runs (2026-11-25, before the code rules C2–C4) made 7 classify calls in 271–305 s on the
+local model. The time and call count of today's code are **not measured yet**.
 
 ## 6. Components
 
@@ -364,8 +415,8 @@ flowchart LR
 | Concern | Today | Notes |
 |---|---|---|
 | Latency | Spreadsheet: ~4.5 min for 21 visits (classification only). PDFs add parse, vision and extraction. | Phase 2 brings spreadsheets to seconds. |
-| Model | Local qwen3.5-9b in LM Studio, 8k context, ~18 tok/s, thinking off (`reasoning_effort: none`). | Aliases `fast` / `vision` can point at a larger or hosted model without workflow changes. |
-| Concurrency | `max_parallel: 4` | LM Studio serves 4 requests at once (PARALLEL 4). TO RECONSIDER. |
+| Model | Text: gpt-oss-20b on vLLM (one L4 GPU), `max_tokens` 16384, `reasoning_effort: low` (`config/model_aliases.vllm-gptoss.yaml`). Images: the `vision` alias with its own `base_url`, Qwen3-VL-4B in LM Studio on the Mac (`config/model_aliases.gptoss-mac-vision.yaml`). Until 2026-11-29: qwen3.5-9b in LM Studio. | Aliases can point at a larger or hosted model without workflow changes. |
+| Concurrency | `max_parallel: 4` | Set for LM Studio's 4 parallel slots; vLLM batches more. TO RECONSIDER. |
 | Limits | 20 documents, 60 items per step, 2,000 rows per sheet, 30k characters per document for extraction, 900 s per run | Longer runs need an async job. |
 | Determinism | Spreadsheet reading and checks are code; temperature 0 for the model | Phase 2 moves most classification to code. |
 | Tenancy | `X-Tenant-Id` and per-tenant tool grants, as every Hub workflow | Files and results stay inside the tenant. |
@@ -375,7 +426,7 @@ flowchart LR
 
 | Failure | Today | Planned (phase 3) |
 |---|---|---|
-| Model unloaded or reloading (LM Studio "Model unloaded", "Channel Error") | HTTP 400 treated as permanent; run fails | Treat as temporary; retry after 2, 5, 10, 20 s |
+| Model unloaded or reloading (LM Studio "Model unloaded", "Channel Error"; today only the `vision` alias runs on LM Studio) | HTTP 400 treated as permanent; run fails | Treat as temporary; retry after 2, 5, 10, 20 s |
 | Model server down | 2 retries (0.5 s, 1.5 s), then fails | Longer backoff for the local client |
 | One classify batch fails | Whole step fails; `checks` is skipped; no output | Those visits stay unclassified with a review warning; the run returns output |
 | Unreadable page | Re-read by vision; noted in `documents[]` | — |

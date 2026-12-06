@@ -1,5 +1,8 @@
 # Vehicle service history: handoff context
 
+> **Superseded (2026-12-05):** the current state is in the root `HANDOFF-vehicle-service-history.md` and the
+> [HLD](../hld/vehicle-service-history-hld.md). This file is the 2026-11-26 snapshot, kept for history.
+
 For anyone (another Claude login or a developer) picking up the vehicle-service-history work. Read this first,
 then the three docs it points to. State as of 2026-11-26, branch `feature/vehicle-service-history`, last commit
 `5e8dfb6` ("T3 implemented"; `f08de5f` holds T1 and T2). Docs replanned after T3, `canonical.yaml` built and T4 (draft store, admin API) and T5 profile-first implemented: not committed.
@@ -30,7 +33,7 @@ Reference inputs (on the user's machine, not in the repo):
 
 | File | Role |
 |---|---|
-| `config/workflows/vehicle-service-history.yaml` | The DAG: `tables` → [`columns` (LLM, T4) → `maps`] → `parse` → `vision` → `visits` (LLM) → `batches` → `classify` (LLM) → `checks`; `batches` / `checks` take `maps.result.tables ?? tables.result` |
+| `config/workflows/vehicle-service-history.yaml` | The DAG (2026-11-26): `tables` → [`columns` (LLM, T4) → `maps`] → `parse` → `vision` → `visits` (LLM) → `batches` → `classify` (LLM) → `checks` (today also `split`, `vehicle`, `repairs`, `repair`); `batches` / `checks` take `maps.result.tables ?? tables.result` |
 | `src/agent_hub/documents/extract.py` | T1: reads sheets as text cells (`_take_rows`, `_sheet`, `_xls_row`), 2,000 data rows per sheet |
 | `src/agent_hub/documents/filetypes.py` | S2: file type by magic bytes |
 | `.../vehicle_service_history/tool.py` | Tools `vehicle.read_table` (body in `_read_document`), `vehicle.apply_column_maps` (T4), `vehicle.plan_classification`, `vehicle.assemble_history`; **every step's monitor fields go into `ctx.report(...)`** (`read_table`; T4 also in `apply_column_maps`) |

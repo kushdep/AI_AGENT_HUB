@@ -1,0 +1,1881 @@
+{
+ "vehicles": {
+  "schema": {
+   "bsonType": "object",
+   "description": "One car. Identified by VIN, else by registration number.",
+   "required": [
+    "tenant_id",
+    "created_at",
+    "updated_at"
+   ],
+   "anyOf": [
+    {
+     "required": [
+      "vin"
+     ]
+    },
+    {
+     "required": [
+      "registration_number"
+     ]
+    }
+   ],
+   "properties": {
+    "tenant_id": {
+     "bsonType": "string",
+     "description": "Customer organisation that owns the record; every query filters on it.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "vin": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 17,
+     "pattern": "^[A-HJ-NPR-Z0-9]{17}$",
+     "description": "17-character VIN / chassis number, upper case; ISO 3779 (no I, O or Q).",
+     "x_spec": "Dictionary T1",
+     "x_from": "AI"
+    },
+    "registration_number": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 15,
+     "description": "Number plate without spaces, upper case, e.g. TN10AP9988.",
+     "x_spec": "Dictionary T1",
+     "x_from": "AI / Vahan"
+    },
+    "make": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 30,
+     "description": "Manufacturer, e.g. Audi. Taken from the VIN prefix when the file has no make column.",
+     "x_spec": "Dictionary T1",
+     "x_from": "AI"
+    },
+    "model": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 50,
+     "description": "Model line, e.g. Q3.",
+     "x_spec": "Dictionary T1",
+     "x_from": "AI"
+    },
+    "variant": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 50,
+     "description": "Trim / variant, e.g. Audi Q3 quattro 35 TDI.",
+     "x_spec": "Dictionary T2",
+     "x_from": "AI"
+    },
+    "model_year": {
+     "bsonType": [
+      "int",
+      "long",
+      "null"
+     ],
+     "minimum": 1980,
+     "maximum": 2100,
+     "description": "Manufacture or model year (template: Manufacture Year).",
+     "x_spec": "Dictionary T1",
+     "x_from": "AI / Vahan"
+    },
+    "engine_number": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 30,
+     "description": "Engine serial number.",
+     "x_spec": "Dictionary T2",
+     "x_from": "AI / Vahan"
+    },
+    "fuel_type": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "enum": [
+      "PETROL",
+      "DIESEL",
+      "CNG",
+      "HYBRID",
+      "BEV",
+      "PHEV",
+      null
+     ],
+     "description": "Fuel / powertrain.",
+     "x_spec": "Dictionary T1",
+     "x_from": "AI / Vahan"
+    },
+    "body_type": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 30,
+     "description": "e.g. SUV, Sedan.",
+     "x_spec": "Template",
+     "x_from": "Vahan"
+    },
+    "transmission": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 30,
+     "description": "e.g. Manual, Automatic.",
+     "x_spec": "Template",
+     "x_from": "Vahan"
+    },
+    "engine_capacity_cc": {
+     "bsonType": [
+      "int",
+      "long",
+      "null"
+     ],
+     "minimum": 0,
+     "maximum": 20000,
+     "description": "Engine displacement in cc.",
+     "x_spec": "Template",
+     "x_from": "Vahan"
+    },
+    "seating_capacity": {
+     "bsonType": [
+      "int",
+      "long",
+      "null"
+     ],
+     "minimum": 1,
+     "maximum": 100,
+     "description": "Number of seats.",
+     "x_spec": "Template",
+     "x_from": "Vahan"
+    },
+    "color": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 30,
+     "description": "Body colour.",
+     "x_spec": "Template",
+     "x_from": "Vahan"
+    },
+    "vehicle_category": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 40,
+     "description": "e.g. Private Vehicle, Commercial Vehicle.",
+     "x_spec": "Template",
+     "x_from": "Vahan"
+    },
+    "registration_country": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 3,
+     "pattern": "^[A-Z]{3}$",
+     "description": "ISO 3166 alpha-3 country of registration, e.g. IND (the flag on page 1).",
+     "x_spec": "Template",
+     "x_from": "Backend / Vahan"
+    },
+    "registration_date": {
+     "bsonType": [
+      "date",
+      "null"
+     ],
+     "description": "Date of first registration.",
+     "x_spec": "Template",
+     "x_from": "Vahan"
+    },
+    "original_delivery_date": {
+     "bsonType": [
+      "date",
+      "null"
+     ],
+     "description": "Date the new car was handed to its first owner (Audi: Delivery Date (Nadcon)). Fallback for registration date and manufacture year.",
+     "x_spec": "System",
+     "x_from": "AI"
+    },
+    "registration_state": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 40,
+     "description": "State of registration, e.g. MH.",
+     "x_spec": "Template",
+     "x_from": "Vahan"
+    },
+    "rto": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 60,
+     "description": "Registering RTO, e.g. Pune RTO.",
+     "x_spec": "Template",
+     "x_from": "Vahan"
+    },
+    "rc_status": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 30,
+     "description": "RC status, e.g. Active.",
+     "x_spec": "Template",
+     "x_from": "Vahan"
+    },
+    "customer_name": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 80,
+     "description": "Current owner. Personal data: mask in public reports (A**** S****).",
+     "x_spec": "Dictionary T2",
+     "x_from": "AI / Vahan"
+    },
+    "ownership_sequence": {
+     "bsonType": [
+      "int",
+      "long",
+      "null"
+     ],
+     "minimum": 1,
+     "maximum": 20,
+     "description": "Owner number, 1 = first owner (template: Number of Owners).",
+     "x_spec": "Dictionary T3",
+     "x_from": "Vahan"
+    },
+    "ownership_type": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 30,
+     "description": "e.g. Individual, Company.",
+     "x_spec": "Template",
+     "x_from": "Vahan"
+    },
+    "financer_name": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 100,
+     "description": "Hypothecation / financer, e.g. HDFC Bank.",
+     "x_spec": "Template",
+     "x_from": "Vahan"
+    },
+    "financing_status": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 30,
+     "description": "e.g. Active, Closed.",
+     "x_spec": "Template",
+     "x_from": "Vahan"
+    },
+    "loan_type": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 30,
+     "description": "Type of vehicle loan.",
+     "x_spec": "Template",
+     "x_from": "Vahan"
+    },
+    "field_origins": {
+     "bsonType": "object",
+     "additionalProperties": {
+      "enum": [
+       "service_record",
+       "oem_data",
+       "vahan",
+       "manual",
+       "derived"
+      ]
+     },
+     "description": "Who set each field, e.g. {fuel_type: \"service_record\", rc_status: \"vahan\"}. Vahan wins for registration, ownership and finance.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "vahan_fetched_at": {
+     "bsonType": [
+      "date",
+      "null"
+     ],
+     "description": "When the Vahan/RTO record was last fetched.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "created_at": {
+     "bsonType": "date",
+     "description": "When the document was inserted (UTC).",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "updated_at": {
+     "bsonType": "date",
+     "description": "When the document last changed (UTC).",
+     "x_spec": "System",
+     "x_from": "Backend"
+    }
+   }
+  },
+  "indexes": [
+   [
+    {
+     "tenant_id": 1,
+     "vin": 1
+    },
+    {
+     "unique": true,
+     "name": "vin_unique",
+     "partialFilterExpression": {
+      "vin": {
+       "$type": "string"
+      }
+     }
+    }
+   ],
+   [
+    {
+     "tenant_id": 1,
+     "registration_number": 1
+    },
+    {
+     "name": "registration"
+    }
+   ]
+  ]
+ },
+ "service_visits": {
+  "schema": {
+   "bsonType": "object",
+   "description": "One workshop visit: one repair order and/or invoice.",
+   "required": [
+    "tenant_id",
+    "vehicle_id",
+    "event_key",
+    "created_at",
+    "updated_at"
+   ],
+   "properties": {
+    "tenant_id": {
+     "bsonType": "string",
+     "description": "Customer organisation that owns the record; every query filters on it.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "vehicle_id": {
+     "bsonType": "objectId",
+     "description": "vehicles._id.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "event_key": {
+     "bsonType": "string",
+     "maxLength": 200,
+     "description": "Rulebook DP-03 event key: dealer (code, else name) + RO, else dealer + date + odometer. Unique per vehicle; a re-upload of the same visit replaces it (DP-38).",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "repair_order_number": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 30,
+     "description": "RO / job card number.",
+     "x_spec": "Dictionary T1",
+     "x_from": "AI"
+    },
+    "service_date": {
+     "bsonType": [
+      "date",
+      "null"
+     ],
+     "description": "Day the car came in (RO creation date). Timeline sort key.",
+     "x_spec": "Dictionary T1",
+     "x_from": "AI"
+    },
+    "delivery_date": {
+     "bsonType": [
+      "date",
+      "null"
+     ],
+     "description": "Day the car was handed back / invoiced; >= service_date.",
+     "x_spec": "Dictionary T2",
+     "x_from": "AI"
+    },
+    "odometer_reading": {
+     "bsonType": [
+      "int",
+      "long",
+      "null"
+     ],
+     "minimum": 0,
+     "maximum": 1000000,
+     "description": "Kilometres at check-in; should not decrease between visits.",
+     "x_spec": "Dictionary T1",
+     "x_from": "AI"
+    },
+    "service_type": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "enum": [
+      "Regular Service",
+      "Free Service",
+      "Major Repair",
+      "Accident Repair",
+      "Other",
+      null
+     ],
+     "description": "Visit type the report prints (template legend).",
+     "x_spec": "Template",
+     "x_from": "AI"
+    },
+    "service_category": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "enum": [
+      "PERIODIC_MAINTENANCE",
+      "RUNNING_REPAIR",
+      "ACCIDENTAL_BODYWORK",
+      "WARRANTY_REPAIR",
+      "CAMPAIGN_RECALL",
+      "PRE_DELIVERY_INSPECTION",
+      null
+     ],
+     "description": "Visit type in dictionary values; derived from service_type and oem_service_type.",
+     "x_spec": "Dictionary T1",
+     "x_from": "Backend"
+    },
+    "oem_service_type": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 60,
+     "description": "The dealer's own visit type, e.g. Routine Repair, PDI.",
+     "x_spec": "System",
+     "x_from": "AI"
+    },
+    "service_package": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 60,
+     "description": "Scheduled service the visit was, as written, e.g. 3rd Service, 1st Free Service, 30,000 km service.",
+     "x_spec": "Template",
+     "x_from": "AI"
+    },
+    "service_number": {
+     "bsonType": [
+      "int",
+      "long",
+      "null"
+     ],
+     "minimum": 1,
+     "maximum": 100,
+     "description": "Number of that scheduled service (3 for \"3RD SERVICE\"); compared with service_schedules.",
+     "x_spec": "Template",
+     "x_from": "AI"
+    },
+    "service_advisor": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 50,
+     "description": "Service advisor name. Personal data.",
+     "x_spec": "Dictionary T3",
+     "x_from": "AI"
+    },
+    "customer_complaint": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 1000,
+     "description": "Customer's concern as written.",
+     "x_spec": "Dictionary T2",
+     "x_from": "AI"
+    },
+    "key_work": {
+     "bsonType": "array",
+     "maxItems": 3,
+     "items": {
+      "bsonType": "string",
+      "maxLength": 120
+     },
+     "description": "Up to three short phrases for the main work, most important first.",
+     "x_spec": "Template",
+     "x_from": "AI"
+    },
+    "dealer_code": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 20,
+     "description": "Dealer / workshop code.",
+     "x_spec": "Dictionary T2",
+     "x_from": "AI"
+    },
+    "dealer_name": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 100,
+     "description": "Dealer / workshop name (template: Service Centre).",
+     "x_spec": "Dictionary T1",
+     "x_from": "AI"
+    },
+    "dealer_city": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 50,
+     "description": "Workshop city.",
+     "x_spec": "Dictionary T2",
+     "x_from": "AI"
+    },
+    "technician_id": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 30,
+     "description": "Technician or bay identifier.",
+     "x_spec": "Dictionary T3",
+     "x_from": "AI"
+    },
+    "technician_notes": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 1500,
+     "description": "Diagnosis / cause and correction notes.",
+     "x_spec": "Dictionary T2",
+     "x_from": "AI"
+    },
+    "qc_status": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "enum": [
+      "PASSED",
+      "REJECTED",
+      "WAIVED",
+      "NOT_APPLICABLE",
+      null
+     ],
+     "description": "Final inspection result.",
+     "x_spec": "Dictionary T3",
+     "x_from": "AI"
+    },
+    "invoice_number": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 40,
+     "description": "Tax invoice number.",
+     "x_spec": "Dictionary T1",
+     "x_from": "AI"
+    },
+    "total_parts_amount": {
+     "bsonType": [
+      "decimal",
+      "double",
+      "int",
+      "long",
+      "null"
+     ],
+     "minimum": 0,
+     "description": "Parts subtotal, INR.",
+     "x_spec": "Dictionary T1",
+     "x_from": "AI"
+    },
+    "total_labor_amount": {
+     "bsonType": [
+      "decimal",
+      "double",
+      "int",
+      "long",
+      "null"
+     ],
+     "minimum": 0,
+     "description": "Labour subtotal, INR.",
+     "x_spec": "Dictionary T1",
+     "x_from": "AI"
+    },
+    "discount_amount": {
+     "bsonType": [
+      "decimal",
+      "double",
+      "int",
+      "long",
+      "null"
+     ],
+     "minimum": 0,
+     "description": "Discount given, INR.",
+     "x_spec": "Template",
+     "x_from": "AI"
+    },
+    "tax_amount": {
+     "bsonType": [
+      "decimal",
+      "double",
+      "int",
+      "long",
+      "null"
+     ],
+     "minimum": 0,
+     "description": "All taxes (GST / VAT / service tax), INR.",
+     "x_spec": "Dictionary T2",
+     "x_from": "AI"
+    },
+    "total_invoice_amount": {
+     "bsonType": [
+      "decimal",
+      "double",
+      "int",
+      "long",
+      "null"
+     ],
+     "minimum": 0,
+     "description": "Final bill incl. tax, INR (template: Amount).",
+     "x_spec": "Dictionary T1",
+     "x_from": "AI"
+    },
+    "currency": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "enum": [
+      "INR",
+      null
+     ],
+     "description": "Currency of all amounts.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "settlement_type": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "enum": [
+      "Customer Paid",
+      "Insurance Claim",
+      "Free",
+      "Warranty",
+      null
+     ],
+     "description": "Who paid, as the report prints it (template: Billing Type).",
+     "x_spec": "Template",
+     "x_from": "AI"
+    },
+    "settlement_category": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "enum": [
+      "CUSTOMER_PAID",
+      "OEM_WARRANTY",
+      "EXTENDED_WARRANTY",
+      "INSURANCE_CLAIM",
+      "SERVICE_PACKAGE_AMC",
+      "GOODWILL",
+      null
+     ],
+     "description": "Who paid, in dictionary values.",
+     "x_spec": "Dictionary T1",
+     "x_from": "Backend"
+    },
+    "warranty_parts_amount": {
+     "bsonType": [
+      "decimal",
+      "double",
+      "int",
+      "long",
+      "null"
+     ],
+     "minimum": 0,
+     "description": "Parts amount covered by warranty, INR.",
+     "x_spec": "System",
+     "x_from": "AI"
+    },
+    "warranty_labor_amount": {
+     "bsonType": [
+      "decimal",
+      "double",
+      "int",
+      "long",
+      "null"
+     ],
+     "minimum": 0,
+     "description": "Labour amount covered by warranty, INR.",
+     "x_spec": "System",
+     "x_from": "AI"
+    },
+    "battery_state_of_health": {
+     "bsonType": [
+      "decimal",
+      "double",
+      "int",
+      "long",
+      "null"
+     ],
+     "minimum": 0,
+     "maximum": 100,
+     "description": "Battery health % measured at the visit.",
+     "x_spec": "Dictionary T2",
+     "x_from": "AI"
+    },
+    "diagnostic_trouble_codes": {
+     "bsonType": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "bsonType": "string",
+      "pattern": "^[PCBU][0-9A-F]{4}$"
+     },
+     "description": "OBD fault codes read at the visit, e.g. P0301.",
+     "x_spec": "Dictionary T2",
+     "x_from": "AI"
+    },
+    "ecu_software_version": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 40,
+     "description": "ECU / firmware version after the visit.",
+     "x_spec": "Dictionary T3",
+     "x_from": "AI"
+    },
+    "next_service_due_date": {
+     "bsonType": [
+      "date",
+      "null"
+     ],
+     "description": "Next service date the dealer recommended.",
+     "x_spec": "Dictionary T1",
+     "x_from": "AI"
+    },
+    "lines": {
+     "bsonType": "array",
+     "items": {
+      "bsonType": "object",
+      "description": "One labour operation or one part on a visit (embedded in service_visits.lines).",
+      "properties": {
+       "line_type": {
+        "bsonType": [
+         "string",
+         "null"
+        ],
+        "enum": [
+         "labour",
+         "part",
+         "other",
+         null
+        ],
+        "description": "Labour operation, part, or another charge.",
+        "x_spec": "Template",
+        "x_from": "AI"
+       },
+       "operation_code": {
+        "bsonType": [
+         "string",
+         "null"
+        ],
+        "maxLength": 30,
+        "description": "OEM flat-rate labour code.",
+        "x_spec": "Dictionary T2",
+        "x_from": "AI"
+       },
+       "operation_description": {
+        "bsonType": [
+         "string",
+         "null"
+        ],
+        "maxLength": 255,
+        "description": "Labour operation as written, e.g. Battery removed+reinstalled.",
+        "x_spec": "Dictionary T1",
+        "x_from": "AI"
+       },
+       "labor_hours": {
+        "bsonType": [
+         "decimal",
+         "double",
+         "int",
+         "long",
+         "null"
+        ],
+        "minimum": 0,
+        "maximum": 99.99,
+        "description": "Billed labour hours / flat-rate units.",
+        "x_spec": "Dictionary T2",
+        "x_from": "AI"
+       },
+       "part_number": {
+        "bsonType": [
+         "string",
+         "null"
+        ],
+        "maxLength": 40,
+        "description": "OEM part number.",
+        "x_spec": "Dictionary T1",
+        "x_from": "AI"
+       },
+       "part_description": {
+        "bsonType": [
+         "string",
+         "null"
+        ],
+        "maxLength": 200,
+        "description": "Part name as written, e.g. AIR FILTER.",
+        "x_spec": "Dictionary T1",
+        "x_from": "AI"
+       },
+       "part_quantity": {
+        "bsonType": [
+         "decimal",
+         "double",
+         "int",
+         "long",
+         "null"
+        ],
+        "minimum": 0,
+        "maximum": 9999.99,
+        "description": "Quantity; fractional for fluids (litres).",
+        "x_spec": "Dictionary T1",
+        "x_from": "AI"
+       },
+       "part_unit_price": {
+        "bsonType": [
+         "decimal",
+         "double",
+         "int",
+         "long",
+         "null"
+        ],
+        "minimum": 0,
+        "description": "Price per unit, INR.",
+        "x_spec": "Dictionary T2",
+        "x_from": "AI"
+       },
+       "part_category": {
+        "bsonType": [
+         "string",
+         "null"
+        ],
+        "enum": [
+         "ENGINE",
+         "TRANSMISSION",
+         "BRAKES",
+         "SUSPENSION",
+         "ELECTRICAL",
+         "HVAC",
+         "BODY_TRIM",
+         "FLUIDS_LUBRICANTS",
+         "FILTERS",
+         "TYRES_WHEELS",
+         null
+        ],
+        "description": "Dictionary's coarse system group.",
+        "x_spec": "Dictionary T2",
+        "x_from": "Backend"
+       },
+       "is_oem_genuine": {
+        "bsonType": [
+         "bool",
+         "null"
+        ],
+        "description": "Genuine OEM part (true at authorised dealers unless stated).",
+        "x_spec": "Dictionary T2",
+        "x_from": "AI"
+       },
+       "amount": {
+        "bsonType": [
+         "decimal",
+         "double",
+         "int",
+         "long",
+         "null"
+        ],
+        "minimum": 0,
+        "description": "Line amount, INR.",
+        "x_spec": "Template",
+        "x_from": "AI"
+       },
+       "component": {
+        "bsonType": [
+         "string",
+         "null"
+        ],
+        "enum": [
+         "Engine Oil",
+         "Oil Filter",
+         "Air Filter",
+         "Cabin / AC Filter",
+         "Fuel Filter",
+         "Spark Plugs",
+         "Brake Pads",
+         "Brake Shoes",
+         "Brake Discs / Drums",
+         "Brake Fluid",
+         "Coolant",
+         "Battery",
+         "Tyres",
+         "Wheel Alignment & Balancing",
+         "Clutch",
+         "Transmission / Gear Oil",
+         "Suspension",
+         "Steering",
+         "AC System",
+         "Wiper Blades",
+         "Lights & Bulbs",
+         "Electrical",
+         "Timing Belt / Chain",
+         "Drive Belt",
+         "Exhaust",
+         "Engine",
+         "Body Panel",
+         "Glass",
+         "Washing & Cleaning",
+         "Other",
+         null
+        ],
+        "description": "Component worked on (template component register).",
+        "x_spec": "Template",
+        "x_from": "AI"
+       },
+       "position": {
+        "bsonType": [
+         "string",
+         "null"
+        ],
+        "enum": [
+         "Front",
+         "Rear",
+         "LH",
+         "RH",
+         "Front LH",
+         "Front RH",
+         "Rear LH",
+         "Rear RH",
+         null
+        ],
+        "description": "Side or end for a non-body component, e.g. Front for \"Brake Pads (Front)\". Body work uses body_panel.",
+        "x_spec": "Template",
+        "x_from": "AI"
+       },
+       "action": {
+        "bsonType": [
+         "string",
+         "null"
+        ],
+        "enum": [
+         "Replaced",
+         "Repaired",
+         "Paint Work",
+         "Inspected",
+         null
+        ],
+        "description": "What was done to the component.",
+        "x_spec": "Template",
+        "x_from": "AI"
+       },
+       "body_panel": {
+        "bsonType": [
+         "string",
+         "null"
+        ],
+        "enum": [
+         "Front Bumper",
+         "Front Grille",
+         "Headlamp LH",
+         "Headlamp RH",
+         "Fog Lamp LH",
+         "Fog Lamp RH",
+         "Windshield",
+         "Rear Bumper",
+         "Tailgate / Boot Lid",
+         "Tail Lamp LH",
+         "Tail Lamp RH",
+         "Rear Windshield",
+         "Front Fender LH",
+         "Front Door LH",
+         "Rear Door LH",
+         "Quarter Panel LH",
+         "ORVM LH",
+         "Running Board LH",
+         "Front Fender RH",
+         "Front Door RH",
+         "Rear Door RH",
+         "Quarter Panel RH",
+         "ORVM RH",
+         "Running Board RH",
+         "Bonnet",
+         "Roof",
+         "Sunroof",
+         null
+        ],
+        "description": "Outside body panel, only for body or paint work.",
+        "x_spec": "Template",
+        "x_from": "AI"
+       },
+       "view": {
+        "bsonType": [
+         "string",
+         "null"
+        ],
+        "enum": [
+         "front",
+         "rear",
+         "left",
+         "right",
+         "top",
+         null
+        ],
+        "description": "Report view the panel is drawn on; follows from body_panel.",
+        "x_spec": "Template",
+        "x_from": "AI"
+       },
+       "source": {
+        "bsonType": "object",
+        "properties": {
+         "document_id": {
+          "bsonType": [
+           "objectId",
+           "null"
+          ],
+          "description": "source_documents._id of the uploaded file.",
+          "x_spec": "System",
+          "x_from": "Backend"
+         },
+         "document_name": {
+          "bsonType": [
+           "string",
+           "null"
+          ],
+          "maxLength": 255,
+          "description": "File name as uploaded, e.g. Audi.xlsx.",
+          "x_spec": "System",
+          "x_from": "AI"
+         },
+         "page": {
+          "bsonType": [
+           "int",
+           "long",
+           "null"
+          ],
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "Page of a PDF or scan; null for spreadsheets.",
+          "x_spec": "System",
+          "x_from": "AI"
+         },
+         "source_type": {
+          "bsonType": [
+           "string",
+           "null"
+          ],
+          "enum": [
+           "service_record",
+           "oem_data",
+           "vahan",
+           "manual",
+           "derived",
+           null
+          ],
+          "description": "Kind of source, printed in the report's Source column (service_record \u2192 \"Service Record\").",
+          "x_spec": "Template",
+          "x_from": "Backend"
+         }
+        },
+        "description": "Where this record was read from (the template's Source column).",
+        "x_spec": "Template",
+        "x_from": "AI"
+       }
+      }
+     },
+     "description": "Labour and part lines (see service_visits.lines[]).",
+     "x_spec": "Dictionary",
+     "x_from": "AI"
+    },
+    "extras": {
+     "bsonType": "array",
+     "items": {
+      "bsonType": "object",
+      "description": "An OEM column with no standard field (embedded in service_visits.extras).",
+      "required": [
+       "name"
+      ],
+      "properties": {
+       "name": {
+        "bsonType": "string",
+        "description": "Column label as printed, e.g. Mileage Out.",
+        "x_spec": "System",
+        "x_from": "AI"
+       },
+       "value": {
+        "bsonType": [
+         "string",
+         "double",
+         "int",
+         "long",
+         "decimal",
+         "bool",
+         "date",
+         "null"
+        ],
+        "description": "Value as read.",
+        "x_spec": "System",
+        "x_from": "AI"
+       }
+      }
+     },
+     "description": "OEM-specific values with no standard field.",
+     "x_spec": "System",
+     "x_from": "AI"
+    },
+    "sources": {
+     "bsonType": "array",
+     "items": {
+      "bsonType": "object",
+      "properties": {
+       "document_id": {
+        "bsonType": [
+         "objectId",
+         "null"
+        ],
+        "description": "source_documents._id of the uploaded file.",
+        "x_spec": "System",
+        "x_from": "Backend"
+       },
+       "document_name": {
+        "bsonType": [
+         "string",
+         "null"
+        ],
+        "maxLength": 255,
+        "description": "File name as uploaded, e.g. Audi.xlsx.",
+        "x_spec": "System",
+        "x_from": "AI"
+       },
+       "page": {
+        "bsonType": [
+         "int",
+         "long",
+         "null"
+        ],
+        "minimum": 1,
+        "maximum": 10000,
+        "description": "Page of a PDF or scan; null for spreadsheets.",
+        "x_spec": "System",
+        "x_from": "AI"
+       },
+       "source_type": {
+        "bsonType": [
+         "string",
+         "null"
+        ],
+        "enum": [
+         "service_record",
+         "oem_data",
+         "vahan",
+         "manual",
+         "derived",
+         null
+        ],
+        "description": "Kind of source, printed in the report's Source column (service_record \u2192 \"Service Record\").",
+        "x_spec": "Template",
+        "x_from": "Backend"
+       }
+      },
+      "description": "Where this record was read from (the template's Source column).",
+      "x_spec": "Template",
+      "x_from": "AI"
+     },
+     "description": "Every document this visit was read from (a visit can be merged from an invoice and a job card).",
+     "x_spec": "Template",
+     "x_from": "AI"
+    },
+    "created_at": {
+     "bsonType": "date",
+     "description": "When the document was inserted (UTC).",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "updated_at": {
+     "bsonType": "date",
+     "description": "When the document last changed (UTC).",
+     "x_spec": "System",
+     "x_from": "Backend"
+    }
+   }
+  },
+  "indexes": [
+   [
+    {
+     "vehicle_id": 1,
+     "service_date": -1
+    },
+    {
+     "name": "timeline"
+    }
+   ],
+   [
+    {
+     "tenant_id": 1,
+     "vehicle_id": 1,
+     "event_key": 1
+    },
+    {
+     "unique": true,
+     "name": "event_unique"
+    }
+   ],
+   [
+    {
+     "vehicle_id": 1,
+     "lines.component": 1
+    },
+    {
+     "name": "components"
+    }
+   ],
+   [
+    {
+     "vehicle_id": 1,
+     "lines.body_panel": 1
+    },
+    {
+     "name": "body_panels"
+    }
+   ]
+  ]
+ },
+ "source_documents": {
+  "schema": {
+   "bsonType": "object",
+   "description": "One uploaded file and what the AI service made of it.",
+   "required": [
+    "tenant_id",
+    "file_name",
+    "status",
+    "uploaded_at"
+   ],
+   "properties": {
+    "tenant_id": {
+     "bsonType": "string",
+     "description": "Customer organisation that owns the record; every query filters on it.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "vehicle_id": {
+     "bsonType": [
+      "objectId",
+      "null"
+     ],
+     "description": "vehicles._id, set once the extraction names the vehicle.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "file_name": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 255,
+     "description": "Original file name.",
+     "x_spec": "System",
+     "x_from": "Upload"
+    },
+    "content_type": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 100,
+     "description": "MIME type.",
+     "x_spec": "System",
+     "x_from": "Upload"
+    },
+    "size_bytes": {
+     "bsonType": [
+      "int",
+      "long",
+      "null"
+     ],
+     "minimum": 0,
+     "maximum": 10000000000,
+     "description": "File size.",
+     "x_spec": "System",
+     "x_from": "Upload"
+    },
+    "storage_key": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 500,
+     "description": "Object-store path of the original file.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "sha256": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 64,
+     "description": "Content hash; the same file is not processed twice.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "status": {
+     "bsonType": "string",
+     "enum": [
+      "uploaded",
+      "processing",
+      "extracted",
+      "needs_review",
+      "stored",
+      "failed"
+     ],
+     "description": "uploaded \u2192 processing \u2192 extracted \u2192 stored | needs_review | failed.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "kind": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 20,
+     "description": "Detected type: xlsx, csv, pdf, jpg \u2026",
+     "x_spec": "System",
+     "x_from": "AI"
+    },
+    "ai_request_id": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 64,
+     "description": "AI service request id, for support.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "ai_workflow": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 80,
+     "description": "AI workflow used, e.g. vehicle-service-history.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "visits_found": {
+     "bsonType": [
+      "int",
+      "long",
+      "null"
+     ],
+     "minimum": 0,
+     "maximum": 100000,
+     "description": "Visits the AI service returned for this file.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "review": {
+     "bsonType": "array",
+     "items": {
+      "bsonType": "object",
+      "description": "A check the AI service flagged for a person (embedded in source_documents.review).",
+      "required": [
+       "severity",
+       "code",
+       "message"
+      ],
+      "properties": {
+       "severity": {
+        "bsonType": "string",
+        "enum": [
+         "error",
+         "warning",
+         "info"
+        ],
+        "description": "error blocks the report; warning and info do not.",
+        "x_spec": "System",
+        "x_from": "AI"
+       },
+       "code": {
+        "bsonType": "string",
+        "description": "Check code, e.g. ODOMETER_DECREASE, BILL_TOTAL_MISMATCH.",
+        "x_spec": "System",
+        "x_from": "AI"
+       },
+       "path": {
+        "bsonType": "string",
+        "description": "Field the check is about, e.g. service_visits[3].odometer_reading.",
+        "x_spec": "System",
+        "x_from": "AI"
+       },
+       "message": {
+        "bsonType": "string",
+        "description": "Plain-language explanation.",
+        "x_spec": "System",
+        "x_from": "AI"
+       },
+       "resolved": {
+        "bsonType": "bool",
+        "description": "A reviewer accepted or fixed it.",
+        "x_spec": "System",
+        "x_from": "Manual"
+       },
+       "resolved_by": {
+        "bsonType": [
+         "string",
+         "null"
+        ],
+        "maxLength": 80,
+        "description": "User who resolved it.",
+        "x_spec": "System",
+        "x_from": "Manual"
+       }
+      }
+     },
+     "description": "Checks to look at (see source_documents.review[]).",
+     "x_spec": "System",
+     "x_from": "AI"
+    },
+    "error": {
+     "bsonType": [
+      "object",
+      "null"
+     ],
+     "description": "{code, message} when status is failed.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "uploaded_at": {
+     "bsonType": "date",
+     "description": "Upload time (UTC).",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "processed_at": {
+     "bsonType": [
+      "date",
+      "null"
+     ],
+     "description": "When the AI result was stored.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    }
+   }
+  },
+  "indexes": [
+   [
+    {
+     "tenant_id": 1,
+     "vehicle_id": 1,
+     "uploaded_at": -1
+    },
+    {
+     "name": "by_vehicle"
+    }
+   ],
+   [
+    {
+     "tenant_id": 1,
+     "sha256": 1
+    },
+    {
+     "name": "by_hash"
+    }
+   ],
+   [
+    {
+     "status": 1,
+     "uploaded_at": 1
+    },
+    {
+     "name": "by_status"
+    }
+   ]
+  ]
+ },
+ "vehicle_reports": {
+  "schema": {
+   "bsonType": "object",
+   "description": "One generated report: a frozen snapshot of everything it prints (rulebook DP-28, DP-32). A recalculation makes a new report; an old one is never rewritten.",
+   "required": [
+    "tenant_id",
+    "report_id",
+    "vehicle_id",
+    "metrics",
+    "rule_version",
+    "generated_at"
+   ],
+   "properties": {
+    "tenant_id": {
+     "bsonType": "string",
+     "description": "Customer organisation that owns the record; every query filters on it.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "report_id": {
+     "bsonType": "string",
+     "pattern": "^VHP-[0-9]{8}-[0-9]{3,}$",
+     "description": "Printed Report ID, VHP-YYYYMMDD-NNN.",
+     "x_spec": "Template",
+     "x_from": "Backend"
+    },
+    "vehicle_id": {
+     "bsonType": "objectId",
+     "description": "vehicles._id.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "visit_ids": {
+     "bsonType": "array",
+     "items": {
+      "bsonType": "objectId"
+     },
+     "description": "service_visits._id values the report was built from.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "status": {
+     "bsonType": "string",
+     "enum": [
+      "ok",
+      "needs_review"
+     ],
+     "description": "needs_review when a critical warning was raised (DEC-23: the report is still produced).",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "vehicle": {
+     "bsonType": "object",
+     "description": "The vehicle as printed on page 1, frozen with the report.",
+     "x_spec": "Template",
+     "x_from": "Backend"
+    },
+    "metrics": {
+     "bsonType": "object",
+     "additionalProperties": {
+      "bsonType": "object",
+      "description": "One rulebook metric (DP-34): value, numerator / denominator, status and why.",
+      "required": [
+       "rule",
+       "status"
+      ],
+      "properties": {
+       "rule": {
+        "bsonType": "string",
+        "description": "Rulebook rule id, e.g. DM-012.",
+        "x_spec": "System",
+        "x_from": "Backend"
+       },
+       "key": {
+        "bsonType": "string",
+        "description": "Readable name, e.g. cost_per_km.",
+        "x_spec": "System",
+        "x_from": "Backend"
+       },
+       "value": {
+        "description": "The result: a number, text, list or object; null when not ok.",
+        "x_spec": "Template",
+        "x_from": "Backend"
+       },
+       "unit": {
+        "bsonType": [
+         "string",
+         "null"
+        ],
+        "maxLength": 20,
+        "description": "e.g. km, days, INR, INR/km.",
+        "x_spec": "System",
+        "x_from": "Backend"
+       },
+       "numerator": {
+        "description": "What was divided, when the metric is a ratio.",
+        "x_spec": "System",
+        "x_from": "Backend"
+       },
+       "denominator": {
+        "description": "What it was divided by.",
+        "x_spec": "System",
+        "x_from": "Backend"
+       },
+       "status": {
+        "bsonType": "string",
+        "enum": [
+         "ok",
+         "partial",
+         "unavailable",
+         "not_scorable"
+        ],
+        "description": "partial prints a partial tag; unavailable and not_scorable print the reason (DP-35).",
+        "x_spec": "System",
+        "x_from": "Backend"
+       },
+       "reason": {
+        "bsonType": [
+         "string",
+         "null"
+        ],
+        "maxLength": 500,
+        "description": "Why the metric is not ok.",
+        "x_spec": "System",
+        "x_from": "Backend"
+       }
+      }
+     },
+     "description": "Every rulebook metric by rule id, e.g. {\"DM-012\": {value: 2.01, unit: \"INR/km\", status: \"ok\"}}.",
+     "x_spec": "Template",
+     "x_from": "Backend"
+    },
+    "coverage": {
+     "bsonType": "object",
+     "description": "DP-31 counts: events with date / km / cost / parts / labour, unclassified, invalid pairs.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "warnings": {
+     "bsonType": "array",
+     "items": {
+      "bsonType": "object"
+     },
+     "description": "{code, severity, message, event_ids} raised while calculating.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "rule_version": {
+     "bsonType": "string",
+     "description": "Rulebook version, e.g. SHMS-1.1.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "config_version": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 40,
+     "description": "Configuration Master version used (CFG values).",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "cutoff": {
+     "bsonType": [
+      "date",
+      "null"
+     ],
+     "description": "Report data cutoff (SC-17).",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "generated_at": {
+     "bsonType": "date",
+     "description": "Generation time (UTC).",
+     "x_spec": "System",
+     "x_from": "Backend"
+    }
+   }
+  },
+  "indexes": [
+   [
+    {
+     "report_id": 1
+    },
+    {
+     "unique": true,
+     "name": "report_id_unique"
+    }
+   ],
+   [
+    {
+     "tenant_id": 1,
+     "vehicle_id": 1,
+     "generated_at": -1
+    },
+    {
+     "name": "by_vehicle"
+    }
+   ]
+  ]
+ },
+ "service_schedules": {
+  "schema": {
+   "bsonType": "object",
+   "description": "OEM maintenance interval per make / model / fuel; reference data for maintenance consistency.",
+   "required": [
+    "make",
+    "interval_km",
+    "interval_months"
+   ],
+   "properties": {
+    "make": {
+     "bsonType": "string",
+     "description": "Manufacturer, as in vehicles.make.",
+     "x_spec": "System",
+     "x_from": "Manual"
+    },
+    "model": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 50,
+     "description": "Model; null = every model of the make.",
+     "x_spec": "System",
+     "x_from": "Manual"
+    },
+    "fuel_type": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "enum": [
+      "PETROL",
+      "DIESEL",
+      "CNG",
+      "HYBRID",
+      "BEV",
+      "PHEV",
+      null
+     ],
+     "description": "Fuel; null = every fuel.",
+     "x_spec": "System",
+     "x_from": "Manual"
+    },
+    "interval_km": {
+     "bsonType": [
+      "int",
+      "long"
+     ],
+     "minimum": 1,
+     "description": "Service every N km.",
+     "x_spec": "System",
+     "x_from": "Manual"
+    },
+    "interval_months": {
+     "bsonType": [
+      "int",
+      "long"
+     ],
+     "minimum": 1,
+     "description": "\u2026or every N months, whichever first.",
+     "x_spec": "System",
+     "x_from": "Manual"
+    },
+    "free_services": {
+     "bsonType": [
+      "int",
+      "long",
+      "null"
+     ],
+     "minimum": 0,
+     "maximum": 20,
+     "description": "How many early services are free.",
+     "x_spec": "System",
+     "x_from": "Manual"
+    },
+    "source_note": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 300,
+     "description": "Where the schedule came from (owner's manual, OEM site).",
+     "x_spec": "System",
+     "x_from": "Manual"
+    }
+   }
+  },
+  "indexes": [
+   [
+    {
+     "make": 1,
+     "model": 1,
+     "fuel_type": 1
+    },
+    {
+     "unique": true,
+     "name": "schedule_unique"
+    }
+   ]
+  ]
+ },
+ "counters": {
+  "schema": {
+   "bsonType": "object",
+   "description": "Sequence numbers, e.g. the NNN of the day's Report IDs.",
+   "required": [
+    "_id",
+    "seq"
+   ],
+   "properties": {
+    "_id": {
+     "bsonType": "string",
+     "description": "Counter name, e.g. VHP-20261205.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    },
+    "seq": {
+     "bsonType": [
+      "int",
+      "long"
+     ],
+     "minimum": 0,
+     "description": "Last number handed out.",
+     "x_spec": "System",
+     "x_from": "Backend"
+    }
+   }
+  },
+  "indexes": []
+ }
+}

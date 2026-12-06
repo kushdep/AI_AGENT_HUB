@@ -100,6 +100,7 @@ class RunnerDeps:
     extensions: Any | None = None
     files: Any | None = None
     format_profiles: Any | None = None
+    service_history: Any | None = None
     services: Mapping[str, InternalService] = field(default_factory=dict)
 
 
@@ -295,6 +296,7 @@ class ToolRunner:
             extensions=d.extensions,
             files=d.files,
             format_profiles=d.format_profiles,
+            service_history=d.service_history,
             request_id=row.request_id,
             attempt=row.attempt,
             deadline=asyncio.get_running_loop().time() + self._remaining_s(row),

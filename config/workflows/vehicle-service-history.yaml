@@ -10,8 +10,10 @@ metadata:
     read pages are re-read by a vision model, and visits with their labour/part lines are extracted by the
     model. Every visit is then classified in small batches (service type, billing type, key work,
     components) and everything is merged and checked into one JSON shaped for the Vahan Service History
-    report (vehicle, service_visits, extras, review, documents). Totals, counts and scores are left to the
-    report; see docs/implementation/vahan-report-field-mapping.md.
+    report (vehicle, service_visits, extras, review, documents). The history is then saved in the
+    service-history database and the report is calculated with the SHMS rulebook; the output is
+    {history, stored, report} and report.pdf_url gives the PDF. See
+    docs/implementation/vahan-report-field-mapping.md.
   tags: [vehicle, document, extraction, ocr]
 spec:
   input:
@@ -511,7 +513,27 @@ spec:
         repairs: "${steps.repairs.result.requests?}"
         repair_answers: "${steps.repair.result?}"
 
-  output: "${steps.checks.result}"
+    # Backend journey (docs/implementation/vehicle-service-history-backend-journey-plan.md): file the history
+    # in the service-history database, then calculate the SHMS rulebook report from every saved visit of the
+    # vehicle and store its snapshot. The PDF is drawn from that snapshot by GET /v1/service-history/reports/{id}/pdf.
+    # A failed store (NO_VEHICLE_ID: no VIN and no registration number) fails the run but keeps the history.
+    - id: store
+      tool: vehicle.save_history
+      depends_on: [checks]
+      args:
+        history: "${steps.checks.result}"
+        uploads: "${input.documents}"
+
+    - id: report
+      tool: vehicle.build_report
+      depends_on: [store]
+      args:
+        vehicle_id: "${steps.store.result.vehicle_id}"
+
+  output:
+    history: "${steps.checks.result}"
+    stored: "${steps.store.result?}"
+    report: "${steps.report.result?}"
   # LM Studio serves 4 requests at once (lms ps: PARALLEL 4), so for_each LLM items (classify, repair) go 4 at a
   # time. TO RECONSIDER: not yet timed on the 16 GB M4; lower it if the model server has fewer slots.
   # 900 s is the cap; long uploads may need an async job (plan, open decision 2).

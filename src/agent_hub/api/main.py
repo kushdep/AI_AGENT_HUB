@@ -234,6 +234,7 @@ def build_services(settings: Settings, *, partner_only: bool = False) -> Service
         ),
         files=files,
         format_profiles=S.FormatProfileStore(db),
+        service_history=S.ServiceHistoryStore(db, settings.service_history_database),
         tool_admin=tool_stack.admin(),
         search_admin=SearchAdminService(
             settings=tenant_settings,

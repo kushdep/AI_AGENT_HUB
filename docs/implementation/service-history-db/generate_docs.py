@@ -22,8 +22,6 @@ EMBEDDED = [
     ("extras", "visit_extra", "service_visits"),
     ("sources", "source_ref", "service_visits"),
     ("review", "review_item", "source_documents"),
-    ("summary", "report_summary", "vehicle_reports"),
-    ("health_score", "health_score", "vehicle_reports"),
 ]
 KEYS = {  # field -> PK / FK / UK marker on the diagram
     "_id": "PK",
@@ -181,8 +179,6 @@ RELATIONS = [  # (from, to, from-card, to-card, label, embedded?)
     ("service_visits", "visit_extra", "1", "N", "embeds extras[]", True),
     ("service_visits", "source_ref", "1", "N", "embeds sources[]", True),
     ("source_documents", "review_item", "1", "N", "embeds review[]", True),
-    ("vehicle_reports", "report_summary", "1", "1", "embeds summary", True),
-    ("vehicle_reports", "health_score", "1", "1", "embeds health_score", True),
 ]
 
 
@@ -206,9 +202,9 @@ LAYOUT = {  # box -> (column, order in column)
     "vehicles": (1, 0), "service_schedules": (1, 1),
     "service_visits": (2, 0),
     "service_line": (3, 0), "visit_extra": (3, 1), "source_ref": (3, 2),
-    "vehicle_reports": (4, 0), "report_summary": (4, 1), "health_score": (4, 2),
+    "vehicle_reports": (4, 0), "counters": (4, 1),
 }
-COLLECTIONS = {"source_documents", "vehicles", "service_schedules", "service_visits", "vehicle_reports"}
+COLLECTIONS = {"source_documents", "vehicles", "service_schedules", "service_visits", "vehicle_reports", "counters"}
 BOX_W, ROW_H, HEAD_H, GAP_X, GAP_Y, TOP = 270, 17, 30, 80, 46, 150
 
 
@@ -309,7 +305,11 @@ def main() -> None:
     (HERE / "data-dictionary.md").write_text(dictionary(collections))
     (HERE / "er-diagram.mmd").write_text(mermaid(boxes))
     (HERE / "er-diagram.svg").write_text(svg(boxes))
-    print("wrote data-dictionary.md, er-diagram.mmd, er-diagram.svg")
+    # The service reads this copy (no node in the image): store/service_history.py applies it in migrate.
+    (HERE.parents[2] / "src/agent_hub/store/service_history_schema.json").write_text(
+        json.dumps(collections, indent=1) + "\n"
+    )
+    print("wrote data-dictionary.md, er-diagram.mmd, er-diagram.svg, src/agent_hub/store/service_history_schema.json")
 
 
 if __name__ == "__main__":

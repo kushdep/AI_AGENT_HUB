@@ -250,6 +250,8 @@ Provider-level retries and fallbacks happen inside LiteLLM; the Hub retries only
 
 **Alias extra fields.** An alias may carry `extra_body`, a mapping merged into every request body for that alias; the local alias file uses it to send `reasoning_effort: "none"`, which turns thinking off on Ollama's OpenAI-compatible API for models with on/off thinking. On the LiteLLM backend the Hub's `metadata` wins over an alias field of the same name.
 
+**Per-alias endpoint.** In direct mode, an alias may also have `base_url`. Its calls go there instead of to `HUB_LLM_BASE_URL`, with the same key. The client cache key includes the URL. Example: `config/model_aliases.gptoss-mac-vision.yaml` keeps `default` and `fast` on gpt-oss (vLLM) and sends `vision` to LM Studio on the developer Mac (`http://host.docker.internal:1234/v1`).
+
 **Structured output.** Request fields are bound through `with_structured_output(..., **request)`, because keyword arguments given to the `ainvoke` of the sequence it returns never reach the model. With a Pydantic schema the OpenAI SDK parses the JSON itself, so an invalid reply raises inside the call; the client turns that into the section 3.4 repair attempt (the error is appended even when the raw reply is unavailable). A reply cut off at `max_tokens` (`finish_reason: length`) fails with `STRUCTURED_OUTPUT_INVALID` without a second attempt.
 
 | Env var | Default | Purpose |
@@ -258,4 +260,4 @@ Provider-level retries and fallbacks happen inside LiteLLM; the Hub retries only
 | `HUB_LLM_BASE_URL` | - | Direct endpoint; required in direct mode by api, worker, tool-executor, knowledge-worker and protocol-gateway |
 | `HUB_LLM_API_KEY` (`_FILE`) | - | Direct endpoint key, when the runtime checks one |
 | `HUB_LLM_READ_TIMEOUT_S` / `HUB_LLM_STREAM_IDLE_TIMEOUT_S` | 120 / 60 | Direct mode defaults to 300 / 120 unless set |
-| `HUB_MODEL_ALIASES_PATH` | `config/model_aliases.yaml` | `config/model_aliases.local.yaml` points `default`, `fast` and `vision` at `hub-qwen` |
+| `HUB_MODEL_ALIASES_PATH` | `config/model_aliases.yaml` | `config/model_aliases.local.yaml` points `default`, `fast` and `vision` at `hub-qwen`; `model_aliases.vllm-gptoss.yaml` at gpt-oss on vLLM; `model_aliases.gptoss-mac-vision.yaml` adds a vision model on the Mac |

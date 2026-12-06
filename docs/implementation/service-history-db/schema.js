@@ -174,11 +174,12 @@ const extra = {
 const serviceVisits = {
   bsonType: "object",
   description: "One workshop visit: one repair order and/or invoice.",
-  required: ["tenant_id", "vehicle_id", "created_at", "updated_at"],
+  required: ["tenant_id", "vehicle_id", "event_key", "created_at", "updated_at"],
   properties: {
     tenant_id: common.tenant_id,
     vehicle_id: f({ bsonType: "objectId" }, "vehicles._id.", "System", "Backend"),
-    repair_order_number: f(text(30), "RO / job card number; unique per vehicle.", "Dictionary T1", "AI"),
+    event_key: f({ bsonType: "string", maxLength: 200 }, "Rulebook DP-03 event key: dealer (code, else name) + RO, else dealer + date + odometer. Unique per vehicle; a re-upload of the same visit replaces it (DP-38).", "System", "Backend"),
+    repair_order_number: f(text(30), "RO / job card number.", "Dictionary T1", "AI"),
     service_date: f(date, "Day the car came in (RO creation date). Timeline sort key.", "Dictionary T1", "AI"),
     delivery_date: f(date, "Day the car was handed back / invoiced; >= service_date.", "Dictionary T2", "AI"),
     odometer_reading: f(count(0, 1000000), "Kilometres at check-in; should not decrease between visits.", "Dictionary T1", "AI"),
@@ -259,52 +260,50 @@ const sourceDocuments = {
 };
 
 // --- vehicle_reports --------------------------------------------------------------------------------
-const score = decimal(0, 100);
-const summary = {
+const metricResult = {
   bsonType: "object",
-  description: "Page 2 numbers as printed (embedded in vehicle_reports.summary).",
+  description: "One rulebook metric (DP-34): value, numerator / denominator, status and why.",
+  required: ["rule", "status"],
   properties: {
-    total_services: f(count(0, 100000), "Total Recorded Services.", "Template", "Backend"),
-    first_odometer: f(count(0, 1000000), "First Recorded Odometer.", "Template", "Backend"),
-    latest_odometer: f(count(0, 1000000), "Latest Recorded Odometer.", "Template", "Backend"),
-    average_service_interval_km: f(count(0, 1000000), "Average km between consecutive readings.", "Template", "Backend"),
-    average_service_interval_days: f(count(0, 100000), "Average Time Between Services.", "Template", "Backend"),
-    history_span_days: f(count(0, 100000), "Service History Span, first to latest date.", "Template", "Backend"),
-    total_distance_km: f(count(0, 1000000), "latest_odometer − first_odometer.", "Template", "Backend"),
-    total_service_cost: f(money, "Sum of total_invoice_amount.", "Template", "Backend"),
-    average_service_cost: f(money, "total_service_cost ÷ total_services.", "Template", "Backend"),
-    cost_per_km: f(money, "total_service_cost ÷ total_distance_km.", "Template", "Backend"),
-    total_parts_replaced: f(count(0, 100000), "Lines with action Replaced.", "Template", "Backend"),
-    unique_components_replaced: f(count(0, 1000), "Distinct components with action Replaced.", "Template", "Backend"),
-    distinct_service_centres: f(count(0, 1000), "Distinct dealer_name values.", "Template", "Backend"),
-    services_by_type: f({ bsonType: "object" }, "{\"Regular Service\": 6, …}.", "Template", "Backend"),
-  },
-};
-const healthScore = {
-  bsonType: "object",
-  description: "Page 6–7 score as printed (embedded in vehicle_reports.health_score).",
-  properties: {
-    overall: f(score, "0.40 × maintenance + 0.25 × odometer + 0.35 × repair.", "Template", "Backend"),
-    maintenance_consistency: f(score, "Service intervals vs the OEM schedule (40%).", "Template", "Backend"),
-    odometer_consistency: f(score, "Readings rise with time, no anomalies (25%).", "Template", "Backend"),
-    repair_indicators: f(score, "Nature and frequency of repairs (35%).", "Template", "Backend"),
-    method_version: f({ bsonType: "string" }, "Version of the scoring rules used.", "Template", "Backend"),
+    rule: f({ bsonType: "string" }, "Rulebook rule id, e.g. DM-012.", "System", "Backend"),
+    key: f({ bsonType: "string" }, "Readable name, e.g. cost_per_km.", "System", "Backend"),
+    value: f({}, "The result: a number, text, list or object; null when not ok.", "Template", "Backend"),
+    unit: f(text(20), "e.g. km, days, INR, INR/km.", "System", "Backend"),
+    numerator: f({}, "What was divided, when the metric is a ratio.", "System", "Backend"),
+    denominator: f({}, "What it was divided by.", "System", "Backend"),
+    status: f({ bsonType: "string", enum: ["ok", "partial", "unavailable", "not_scorable"] }, "partial prints a partial tag; unavailable and not_scorable print the reason (DP-35).", "System", "Backend"),
+    reason: f(text(500), "Why the metric is not ok.", "System", "Backend"),
   },
 };
 
 const vehicleReports = {
   bsonType: "object",
-  description: "One generated report: a frozen snapshot of the numbers it printed.",
-  required: ["tenant_id", "report_id", "vehicle_id", "generated_at"],
+  description: "One generated report: a frozen snapshot of everything it prints (rulebook DP-28, DP-32). A recalculation makes a new report; an old one is never rewritten.",
+  required: ["tenant_id", "report_id", "vehicle_id", "metrics", "rule_version", "generated_at"],
   properties: {
     tenant_id: common.tenant_id,
     report_id: f({ bsonType: "string", pattern: "^VHP-[0-9]{8}-[0-9]{3,}$" }, "Printed Report ID, VHP-YYYYMMDD-NNN.", "Template", "Backend"),
     vehicle_id: f({ bsonType: "objectId" }, "vehicles._id.", "System", "Backend"),
     visit_ids: f({ bsonType: "array", items: { bsonType: "objectId" } }, "service_visits._id values the report was built from.", "System", "Backend"),
-    summary: f(summary, "Page 2 metrics (see vehicle_reports.summary).", "Template", "Backend"),
-    health_score: f(healthScore, "Page 6–7 scores (see vehicle_reports.health_score).", "Template", "Backend"),
-    pdf_storage_key: f(text(500), "Object-store path of the rendered PDF.", "System", "Backend"),
+    status: f({ bsonType: "string", enum: ["ok", "needs_review"] }, "needs_review when a critical warning was raised (DEC-23: the report is still produced).", "System", "Backend"),
+    vehicle: f({ bsonType: "object" }, "The vehicle as printed on page 1, frozen with the report.", "Template", "Backend"),
+    metrics: f({ bsonType: "object", additionalProperties: metricResult }, "Every rulebook metric by rule id, e.g. {\"DM-012\": {value: 2.01, unit: \"INR/km\", status: \"ok\"}}.", "Template", "Backend"),
+    coverage: f({ bsonType: "object" }, "DP-31 counts: events with date / km / cost / parts / labour, unclassified, invalid pairs.", "System", "Backend"),
+    warnings: f({ bsonType: "array", items: { bsonType: "object" } }, "{code, severity, message, event_ids} raised while calculating.", "System", "Backend"),
+    rule_version: f({ bsonType: "string" }, "Rulebook version, e.g. SHMS-1.1.", "System", "Backend"),
+    config_version: f(text(40), "Configuration Master version used (CFG values).", "System", "Backend"),
+    cutoff: f(date, "Report data cutoff (SC-17).", "System", "Backend"),
     generated_at: f({ bsonType: "date" }, "Generation time (UTC).", "System", "Backend"),
+  },
+};
+
+const counters = {
+  bsonType: "object",
+  description: "Sequence numbers, e.g. the NNN of the day's Report IDs.",
+  required: ["_id", "seq"],
+  properties: {
+    _id: f({ bsonType: "string" }, "Counter name, e.g. VHP-20261205.", "System", "Backend"),
+    seq: f({ bsonType: ["int", "long"], minimum: 0 }, "Last number handed out.", "System", "Backend"),
   },
 };
 
@@ -338,8 +337,8 @@ const collections = {
     indexes: [
       [{ vehicle_id: 1, service_date: -1 }, { name: "timeline" }],
       [
-        { tenant_id: 1, vehicle_id: 1, repair_order_number: 1 },
-        { unique: true, name: "ro_unique", partialFilterExpression: { repair_order_number: { $type: "string" } } },
+        { tenant_id: 1, vehicle_id: 1, event_key: 1 },
+        { unique: true, name: "event_unique" },
       ],
       [{ vehicle_id: 1, "lines.component": 1 }, { name: "components" }],
       [{ vehicle_id: 1, "lines.body_panel": 1 }, { name: "body_panels" }],
@@ -364,6 +363,7 @@ const collections = {
     schema: serviceSchedules,
     indexes: [[{ make: 1, model: 1, fuel_type: 1 }, { unique: true, name: "schedule_unique" }]],
   },
+  counters: { schema: counters, indexes: [] },
 };
 
 // Remove the doc-only x_* keys MongoDB would reject.

@@ -65,6 +65,7 @@
     created_at: now,
     updated_at: now,
     ...fields,
+    event_key: fields.event_key ?? `30505|${fields.repair_order_number ?? ""}`,
   });
 
   db.service_visits.insertMany([
@@ -142,7 +143,7 @@
     db.service_visits.insertOne(visit({ repair_order_number: "X1", service_type: "Tune-up" }, [])));
   rejects("visit without vehicle_id", () =>
     db.service_visits.insertOne({ tenant_id: T, created_at: now, updated_at: now }));
-  rejects("same RO number twice for a vehicle", () =>
+  rejects("same visit (dealer + RO event key) twice for a vehicle", () =>
     db.service_visits.insertOne(visit({ repair_order_number: "CHE164278" }, [])));
   rejects("negative odometer", () =>
     db.service_visits.insertOne(visit({ repair_order_number: "X2", odometer_reading: -5 }, [])));
@@ -155,7 +156,7 @@
   rejects("unknown source type", () =>
     db.service_visits.insertOne(visit({ repair_order_number: "X5", sources: [{ document_name: "a.pdf", source_type: "website" }] }, [])));
   rejects("report id in the wrong format", () =>
-    db.vehicle_reports.insertOne({ tenant_id: T, report_id: "R-1", vehicle_id: vehicleId, generated_at: now }));
+    db.vehicle_reports.insertOne({ tenant_id: T, report_id: "R-1", vehicle_id: vehicleId, metrics: {}, rule_version: "SHMS-1.1", generated_at: now }));
 
   // --- report queries ---------------------------------------------------------------------------------
   const run = (name) => db.service_visits.aggregate(reportQueries[name](T, vehicleId)).toArray();

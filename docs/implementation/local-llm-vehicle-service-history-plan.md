@@ -282,3 +282,9 @@ about 9 of the 21 visits. Spreadsheet exports are now read by column with no mod
 are now `tables`, `parse`, `vision`, `visits`, `batches`, `classify`, `checks`. Details:
 [vahan-report-field-mapping.md](vahan-report-field-mapping.md#how-documents-are-read).
 
+**Update 2026-12-05:** the steps are now `tables`, `columns`, `maps`, `parse`, `vision`, `split`, `vehicle`,
+`visits`, `batches`, `classify`, `repairs`, `repair`, `checks` ([HLD section 4](../hld/vehicle-service-history-hld.md)).
+Text runs on gpt-oss-20b on vLLM (`config/model_aliases.vllm-gptoss.yaml`, since 2026-11-29); the `vision` alias
+can have its own `base_url`, a small vision model in LM Studio on the Mac
+(`config/model_aliases.gptoss-mac-vision.yaml`). The Ollama / Qwen choice above is history.
+

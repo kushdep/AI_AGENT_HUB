@@ -41,7 +41,7 @@ Relationships (see the ER diagram):
   a job card, and one file holds many visits
 - `service_schedules` is matched to a vehicle by `make` + `model` + `fuel_type`, not by id
 - Embedded: `service_visits.lines[]`, `.extras[]`, `.sources[]`; `source_documents.review[]`;
-  `vehicle_reports.summary` and `.health_score`
+  `vehicle_reports.metrics` (one rulebook result per rule id)
 
 ### Why this shape
 
@@ -201,4 +201,4 @@ Run steps 2–4 in one transaction so a half-stored response never shows up in a
 - `service_schedules` has no data yet; the maintenance-consistency score (40% of the health score) needs it.
 - The Vahan/RTO lookup that fills registration, ownership and finance fields is not built.
 - The health-score rules themselves ("defined and versioned rules" in the template) are not specified anywhere
-  yet; `vehicle_reports.health_score.method_version` records which version produced a score.
+  yet; `vehicle_reports.rule_version` and `.config_version` record which rulebook and config produced a report.

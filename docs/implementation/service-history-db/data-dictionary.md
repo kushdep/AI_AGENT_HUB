@@ -62,7 +62,8 @@ One workshop visit: one repair order and/or invoice.
 |---|---|---|---|---|---|---|
 | `tenant_id` | string | yes |  | Customer organisation that owns the record; every query filters on it. | System | Backend |
 | `vehicle_id` | objectId | yes |  | vehicles._id. | System | Backend |
-| `repair_order_number` | string? |  | max 30 chars | RO / job card number; unique per vehicle. | Dictionary T1 | AI |
+| `event_key` | string | yes | max 200 chars | Rulebook DP-03 event key: dealer (code, else name) + RO, else dealer + date + odometer. Unique per vehicle; a re-upload of the same visit replaces it (DP-38). | System | Backend |
+| `repair_order_number` | string? |  | max 30 chars | RO / job card number. | Dictionary T1 | AI |
 | `service_date` | date? |  |  | Day the car came in (RO creation date). Timeline sort key. | Dictionary T1 | AI |
 | `delivery_date` | date? |  |  | Day the car was handed back / invoiced; >= service_date. | Dictionary T2 | AI |
 | `odometer_reading` | int? |  | 0–1e+06 | Kilometres at check-in; should not decrease between visits. | Dictionary T1 | AI |
@@ -150,7 +151,7 @@ Indexes:
 | Name | Keys | Options |
 |---|---|---|
 | `timeline` | vehicle_id ↑, service_date ↓ |  |
-| `ro_unique` | tenant_id ↑, vehicle_id ↑, repair_order_number ↑ | unique: true, partialFilterExpression: {"repair_order_number": {"$type": "string"}} |
+| `event_unique` | tenant_id ↑, vehicle_id ↑, event_key ↑ | unique: true |
 | `components` | vehicle_id ↑, lines.component ↑ |  |
 | `body_panels` | vehicle_id ↑, lines.body_panel ↑ |  |
 
@@ -200,7 +201,7 @@ Indexes:
 
 ## `vehicle_reports`
 
-One generated report: a frozen snapshot of the numbers it printed.
+One generated report: a frozen snapshot of everything it prints (rulebook DP-28, DP-32). A recalculation makes a new report; an old one is never rewritten.
 
 | Field | Type | Required | Rules | Description | Defined by | Written by |
 |---|---|---|---|---|---|---|
@@ -208,43 +209,15 @@ One generated report: a frozen snapshot of the numbers it printed.
 | `report_id` | string | yes | pattern `^VHP-[0-9]{8}-[0-9]{3,}$` | Printed Report ID, VHP-YYYYMMDD-NNN. | Template | Backend |
 | `vehicle_id` | objectId | yes |  | vehicles._id. | System | Backend |
 | `visit_ids` | array<objectId> |  |  | service_visits._id values the report was built from. | System | Backend |
-| `summary` | object |  |  | Page 2 metrics (see vehicle_reports.summary). | Template | Backend |
-| `health_score` | object |  |  | Page 6–7 scores (see vehicle_reports.health_score). | Template | Backend |
-| `pdf_storage_key` | string? |  | max 500 chars | Object-store path of the rendered PDF. | System | Backend |
+| `status` | enum |  | one of `ok`, `needs_review` | needs_review when a critical warning was raised (DEC-23: the report is still produced). | System | Backend |
+| `vehicle` | object |  |  | The vehicle as printed on page 1, frozen with the report. | Template | Backend |
+| `metrics` | object | yes |  | Every rulebook metric by rule id, e.g. {"DM-012": {value: 2.01, unit: "INR/km", status: "ok"}}. | Template | Backend |
+| `coverage` | object |  |  | DP-31 counts: events with date / km / cost / parts / labour, unclassified, invalid pairs. | System | Backend |
+| `warnings` | array<object> |  |  | {code, severity, message, event_ids} raised while calculating. | System | Backend |
+| `rule_version` | string | yes |  | Rulebook version, e.g. SHMS-1.1. | System | Backend |
+| `config_version` | string? |  | max 40 chars | Configuration Master version used (CFG values). | System | Backend |
+| `cutoff` | date? |  |  | Report data cutoff (SC-17). | System | Backend |
 | `generated_at` | date | yes |  | Generation time (UTC). | System | Backend |
-
-### `vehicle_reports.summary`
-
-Page 2 metrics (see vehicle_reports.summary).
-
-| Field | Type | Required | Rules | Description | Defined by | Written by |
-|---|---|---|---|---|---|---|
-| `total_services` | int? |  | 0–100000 | Total Recorded Services. | Template | Backend |
-| `first_odometer` | int? |  | 0–1e+06 | First Recorded Odometer. | Template | Backend |
-| `latest_odometer` | int? |  | 0–1e+06 | Latest Recorded Odometer. | Template | Backend |
-| `average_service_interval_km` | int? |  | 0–1e+06 | Average km between consecutive readings. | Template | Backend |
-| `average_service_interval_days` | int? |  | 0–100000 | Average Time Between Services. | Template | Backend |
-| `history_span_days` | int? |  | 0–100000 | Service History Span, first to latest date. | Template | Backend |
-| `total_distance_km` | int? |  | 0–1e+06 | latest_odometer − first_odometer. | Template | Backend |
-| `total_service_cost` | decimal? |  | ≥ 0 | Sum of total_invoice_amount. | Template | Backend |
-| `average_service_cost` | decimal? |  | ≥ 0 | total_service_cost ÷ total_services. | Template | Backend |
-| `cost_per_km` | decimal? |  | ≥ 0 | total_service_cost ÷ total_distance_km. | Template | Backend |
-| `total_parts_replaced` | int? |  | 0–100000 | Lines with action Replaced. | Template | Backend |
-| `unique_components_replaced` | int? |  | 0–1000 | Distinct components with action Replaced. | Template | Backend |
-| `distinct_service_centres` | int? |  | 0–1000 | Distinct dealer_name values. | Template | Backend |
-| `services_by_type` | object |  |  | {"Regular Service": 6, …}. | Template | Backend |
-
-### `vehicle_reports.health_score`
-
-Page 6–7 scores (see vehicle_reports.health_score).
-
-| Field | Type | Required | Rules | Description | Defined by | Written by |
-|---|---|---|---|---|---|---|
-| `overall` | decimal? |  | 0–100 | 0.40 × maintenance + 0.25 × odometer + 0.35 × repair. | Template | Backend |
-| `maintenance_consistency` | decimal? |  | 0–100 | Service intervals vs the OEM schedule (40%). | Template | Backend |
-| `odometer_consistency` | decimal? |  | 0–100 | Readings rise with time, no anomalies (25%). | Template | Backend |
-| `repair_indicators` | decimal? |  | 0–100 | Nature and frequency of repairs (35%). | Template | Backend |
-| `method_version` | string |  |  | Version of the scoring rules used. | Template | Backend |
 
 Indexes:
 
@@ -272,6 +245,20 @@ Indexes:
 | Name | Keys | Options |
 |---|---|---|
 | `schedule_unique` | make ↑, model ↑, fuel_type ↑ | unique: true |
+
+## `counters`
+
+Sequence numbers, e.g. the NNN of the day's Report IDs.
+
+| Field | Type | Required | Rules | Description | Defined by | Written by |
+|---|---|---|---|---|---|---|
+| `_id` | string | yes |  | Counter name, e.g. VHP-20261205. | System | Backend |
+| `seq` | int | yes | ≥ 0 | Last number handed out. | System | Backend |
+
+Indexes:
+
+| Name | Keys | Options |
+|---|---|---|
 
 ## Enums
 

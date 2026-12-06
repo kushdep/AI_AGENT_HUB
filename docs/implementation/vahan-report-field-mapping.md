@@ -13,7 +13,7 @@ system derives those from `service_visits`, so the printed numbers always agree 
 | Upload | Path | Model calls |
 |---|---|---|
 | Dealer DMS export (XLSX, XLS, CSV) with a service-history header row | `vehicle.read_table` maps columns to the fields below by the data dictionary's label variants plus the raw names in its OEM sheets (`vehicle_service_history/columns.py`) | none for extraction |
-| PDF, DOCX, scans, photos, and spreadsheets that are not such a table | `doc.parse` (Docling), vision for weak pages, then the `visits` model step | one per document, plus one per weak page |
+| PDF, DOCX, scans, photos, and spreadsheets that are not such a table | `doc.parse` (Docling: page forms, sections), vision for weak pages, then `vehicle.split_visits` (one vehicle per file, else `MULTIPLE_VEHICLES`; one piece per visit per section, or the tables read by code), the `vehicle` step per document and the `visits` model step per piece | one per document header and one per visit piece (none when the tables are read by code), plus one per weak page |
 
 Every visit, from either path, is then classified in small batches (`vehicle.plan_classification`: up to
 4 visits and about 48 lines per call, so a call fits an 8k-token local model). The model answers per visit

@@ -81,6 +81,21 @@ class FormatProfileAccess(Protocol):
     ) -> Any: ...
 
 
+class ServiceHistoryAccess(Protocol):
+    """Saved vehicles, visits and report snapshots (``store.service_history.ServiceHistoryStore``)."""
+
+    async def save(
+        self,
+        tenant_id: str,
+        vehicle: dict[str, Any],
+        visits: list[dict[str, Any]],
+        documents: list[dict[str, Any]],
+    ) -> dict[str, Any]: ...
+    async def vehicle(self, tenant_id: str, vehicle_id: str) -> dict[str, Any] | None: ...
+    async def visits(self, tenant_id: str, vehicle_id: str) -> list[dict[str, Any]]: ...
+    async def add_report(self, tenant_id: str, report: dict[str, Any]) -> str: ...
+
+
 class ArtifactStore(Protocol):
     async def put(self, name: str, data: bytes, content_type: str) -> str: ...
     async def read(self, artifact_id: str, offset: int = 0, limit: int | None = None) -> bytes: ...
@@ -139,6 +154,7 @@ class ToolExecContext:
     extensions: Any | None = None
     files: FileAccess | None = None
     format_profiles: FormatProfileAccess | None = None
+    service_history: ServiceHistoryAccess | None = None
     run_id: str | None = None
     request_id: str | None = None
     attempt: int = 1

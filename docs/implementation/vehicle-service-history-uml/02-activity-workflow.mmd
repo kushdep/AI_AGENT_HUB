@@ -9,15 +9,25 @@ flowchart TD
   g1 -- no --> join
 
   fork --> g2{"any non-table<br/>documents?"}
-  g2 -- yes --> parse["parse · doc.parse<br/>Docling → Markdown"]
+  g2 -- yes --> parse["parse · doc.parse<br/>Docling → Markdown<br/>page forms + sections"]
   parse --> g3{"pages under<br/>40 chars?"}
   g3 -- yes --> vision["vision · LLM<br/>transcribe page images"]
-  g3 -- no --> visits
-  vision --> visits["visits · LLM<br/>extract visits + lines"]
+  g3 -- no --> split
+  vision --> split["split · vehicle.split_visits<br/>per section"]
+  split --> g6{"more than<br/>one vehicle?"}
+  g6 -- yes --> failed(("MULTIPLE_VEHICLES<br/>run fails"))
+  g6 -- no --> mode{"visit start from"}
+  mode -- "profile summary / patterns" --> visits
+  mode -- "repeated line (repeats)" --> visits
+  mode -- "none: windows" --> visits
+  mode -- "tables read by code (D5a)" --> vehicle
+  g6 -- no --> vehicle["vehicle · LLM<br/>per document header"]
+  visits["visits · LLM<br/>one call per piece"]
   g2 -- no --> join
 
   maps --> join{{"join"}}
   visits --> join
+  vehicle --> join
 
   join --> batches["batches · vehicle.plan_classification<br/>C1–C5 rules first"]
   batches --> g4{"visits with<br/>leftovers?"}
@@ -31,4 +41,4 @@ flowchart TD
   checks --> done(("end"))
 
   classDef llm fill:#e2f0f1,stroke:#0f6a73,color:#1b2228
-  class columns,vision,visits,classify,repair llm
+  class columns,vision,vehicle,visits,classify,repair llm

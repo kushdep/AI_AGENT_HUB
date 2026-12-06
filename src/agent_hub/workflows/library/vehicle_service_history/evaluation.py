@@ -150,6 +150,8 @@ def _labelled(visit: Mapping[str, Any]) -> bool:
 def contract_of(response: Mapping[str, Any]) -> Mapping[str, Any]:
     """The output contract from a saved workflow response, or the contract itself."""
     output = response.get("output")
+    if isinstance(output, Mapping) and isinstance(output.get("history"), Mapping):
+        output = output["history"]  # {history, stored, report} since the store and report steps
     return output if isinstance(output, Mapping) and "service_visits" in output else response
 
 

@@ -9,8 +9,6 @@ erDiagram
     service_visits ||..o{ visit_extra : "embeds extras[]"
     service_visits ||..o{ source_ref : "embeds sources[]"
     source_documents ||..o{ review_item : "embeds review[]"
-    vehicle_reports ||..|| report_summary : "embeds summary"
-    vehicle_reports ||..|| health_score : "embeds health_score"
     vehicles {
         objectId _id PK
         string tenant_id
@@ -49,6 +47,7 @@ erDiagram
         objectId _id PK
         string tenant_id
         objectId vehicle_id FK
+        string event_key
         string repair_order_number
         date service_date
         date delivery_date
@@ -149,33 +148,15 @@ erDiagram
         string report_id UK
         objectId vehicle_id FK
         array_objectId visit_ids FK
-        object summary
-        object health_score
-        string pdf_storage_key
+        enum status
+        object vehicle
+        object metrics
+        object coverage
+        array warnings
+        string rule_version
+        string config_version
+        date cutoff
         date generated_at
-    }
-    report_summary {
-        int total_services
-        int first_odometer
-        int latest_odometer
-        int average_service_interval_km
-        int average_service_interval_days
-        int history_span_days
-        int total_distance_km
-        decimal total_service_cost
-        decimal average_service_cost
-        decimal cost_per_km
-        int total_parts_replaced
-        int unique_components_replaced
-        int distinct_service_centres
-        object services_by_type
-    }
-    health_score {
-        decimal overall
-        decimal maintenance_consistency
-        decimal odometer_consistency
-        decimal repair_indicators
-        string method_version
     }
     service_schedules {
         objectId _id PK
@@ -186,4 +167,9 @@ erDiagram
         int interval_months
         int free_services
         string source_note
+    }
+    counters {
+        objectId _id PK
+        string _id PK
+        int seq
     }

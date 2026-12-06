@@ -37,12 +37,14 @@ api/routers/workflows.py · invoke_workflow
 | 3 | `maps` | tool, `when: always` | `tool.apply_column_maps` | T4 draft, re-read |
 | 4 | `parse` | tool, for_each non-table document | `doc.parse` (Docling, outside this package) | D1–D2 |
 | 5 | `vision` | LLM, for_each poor page | — | D3 |
-| 6 | `visits` | LLM, for_each parsed document | — | D5b |
-| 7 | `batches` | tool | `tool.plan_classification` | C1–C4 |
-| 8 | `classify` | LLM, for_each batch | prompt text from `batches.visit_text` | C5–C7 |
-| 9 | `repairs` | tool | `tool.plan_repairs` | E1–E8 |
-| 10 | `repair` | LLM, for_each request | prompt text from `repair.repair_requests` | E8 |
-| 11 | `checks` | tool, `when: always` | `tool.assemble_history` | E9, E1–E6, A1–A5 |
+| 6 | `split` | tool | `tool.split_documents` | D2b, P1, D5a |
+| 7 | `vehicle` | LLM, for_each document header | prompt text from `pieces.vehicle_text` | D5b |
+| 8 | `visits` | LLM, for_each piece | prompt note from `pieces.note` | D5b |
+| 9 | `batches` | tool | `tool.plan_classification` | C1–C4 |
+| 10 | `classify` | LLM, for_each batch | prompt text from `batches.visit_text` | C5–C7 |
+| 11 | `repairs` | tool | `tool.plan_repairs` | E1–E8 |
+| 12 | `repair` | LLM, for_each request | prompt text from `repair.repair_requests` | E8 |
+| 13 | `checks` | tool, `when: always` | `tool.assemble_history` | E9, E1–E6, A1–A5 |
 
 Workflow output = `steps.checks.result` (a `models.ServiceHistory`).
 
@@ -97,15 +99,30 @@ tool.apply_column_maps
 └─ _mapped_note
 ```
 
-### 3.3 Document path: `parse`, `vision`, `visits`
+### 3.3 Document path: `parse`, `vision`, `split`, `vehicle`, `visits`
 
 ```text
 doc.parse (Docling)                      D1–D2 Markdown per page; low_quality pages listed
+└─ documents/layout.page_form, sections  D2a page form + sections (docling.page_stats, pdfium text layer)
 vision (LLM)                             D3 transcript of each poor page image
-visits (LLM)                             D5b visits + lines as the extraction schema
+vehicle (LLM)                            D5b vehicle details from pieces.vehicle_text (main section's header + first visit)
+visits (LLM)                             D5b one visit + lines per piece, as the extraction schema
 ```
 
-No function of this package runs here; their results are read later by `assemble.document_inputs` and
+With `debug: true`, `doc.parse` and `split` add a `trace` to their results (`scripts/vsh_run_viewer.html`).
+
+No function of this package runs in `parse` and `vision`. Between them and `visits`, `vehicle.split_visits` runs:
+
+```text
+tool.split_documents
+├─ split.vehicle_ids                     D2b: two VINs / registrations → ToolFailure MULTIPLE_VEHICLES
+└─ split.split_sections                  P1: per doc.parse section
+    ├─ split.detect_document             format profile per section
+    └─ split.split_visits                summary → patterns → _repeat_starts (_shape, _counter, _distinct) → windows
+pdf_tables.read                          D5a: tables read by code (read_by table / cells / model)
+```
+
+Apart from that, their results are read later by `assemble.document_inputs` and
 `repair.page_texts` / `repair.vision_texts`.
 
 ### 3.4 `batches` · `tool.plan_classification` (C1–C4)

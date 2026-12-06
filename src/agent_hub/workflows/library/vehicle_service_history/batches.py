@@ -17,8 +17,8 @@ from typing import Any
 
 from agent_hub.workflows.library.vehicle_service_history.rules import (
     describe,
+    label_lines,
     leftovers,
-    rule_label,
     visit_rules,
 )
 
@@ -35,7 +35,7 @@ def _short(value: Any, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def _line_text(line: dict[str, Any]) -> str:
+def _line_text(line: dict[str, Any], label: dict[str, Any] | None) -> str:
     kind = line.get("line_type") or "line"
     description = line.get("operation_description") or line.get("part_description") or ""
     code = line.get("part_number") or line.get("operation_code")
@@ -44,7 +44,7 @@ def _line_text(line: dict[str, Any]) -> str:
         text += f" [{code}]"
     if line.get("amount") is not None:
         text += f" {line['amount']}"
-    if (label := rule_label(line)) is not None:
+    if label is not None:
         text += f" ({describe(label)})"
     return f"{kind}: {text}"
 
@@ -62,7 +62,7 @@ def visit_text(index: int, visit: dict[str, Any]) -> str:
     known = [
         f"{label} {value}"
         for key, label in (("service_type", "service type"), ("settlement_type", "settlement type"))
-        if (value := visit.get(key) or strong.get(key))
+        if (value := strong.get(key) or visit.get(key))
     ]
     if known:
         facts.append("known: " + ", ".join(known))
@@ -86,9 +86,10 @@ def visit_text(index: int, visit: dict[str, Any]) -> str:
         facts.append("amounts: " + ", ".join(amounts))
     if visit.get("customer_complaint"):
         facts.append(f"complaint: {_short(visit['customer_complaint'], MAX_COMPLAINT_CHARS)}")
+    raw_lines = visit.get("lines") or []
     lines = [
-        f"  line {j} {_line_text(line)}"
-        for j, line in enumerate(visit.get("lines") or [])
+        f"  line {j} {_line_text(line, label)}"
+        for j, (line, label) in enumerate(zip(raw_lines, label_lines(raw_lines), strict=True))
         if isinstance(line, dict)
     ]
     return "; ".join(facts) + ("\n" + "\n".join(lines) if lines else "\n  (no lines)")

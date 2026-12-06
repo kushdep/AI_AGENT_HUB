@@ -8,7 +8,12 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from agent_hub.cli import app
-from agent_hub.workflows.library.vehicle_service_history.evaluation import report, same, score_case
+from agent_hub.workflows.library.vehicle_service_history.evaluation import (
+    contract_of,
+    report,
+    same,
+    score_case,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 EXPECTED = {
@@ -112,3 +117,10 @@ def test_dataset_template_is_scorable() -> None:
     result = report(dataset, {"example-template": {"vehicle": {}, "service_visits": []}})
     # The template's expected values are all null, so nothing is scored and no visit is "missed".
     assert (result["accuracy"], result["visit_recall"]) == (None, None)
+
+
+def test_contract_of_reads_the_history_of_the_new_output_shape() -> None:
+    history = {"vehicle": {}, "service_visits": []}
+    assert contract_of({"output": {"history": history, "stored": None, "report": None}}) is history
+    assert contract_of({"output": history}) is history  # responses saved before the store step
+    assert contract_of(history) is history

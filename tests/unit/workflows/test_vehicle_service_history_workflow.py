@@ -19,6 +19,7 @@ from agent_hub.workflows.library.vehicle_service_history.assemble import combine
 from agent_hub.workflows.library.vehicle_service_history.checks import Evaluation, decide
 from agent_hub.workflows.library.vehicle_service_history.formats import load_profiles
 from agent_hub.workflows.library.vehicle_service_history.repair import page_texts, recheck, repair_requests
+from agent_hub.workflows.library.vehicle_service_history.report_tools import BuildReportArgs, SaveHistoryArgs
 from agent_hub.workflows.library.vehicle_service_history.tool import (
     AssembleArgs,
     _document_extractions,
@@ -31,6 +32,7 @@ from agent_hub.workflows.spec import load_workflows
 from fakes import principal
 
 ROOT = Path(__file__).resolve().parents[3]
+PDF_URL = "/v1/service-history/reports/VHP-20260101-001/pdf"
 PARSED = {
     "fil_inv": {
         "document": "invoice.pdf",
@@ -197,6 +199,12 @@ class Tools:
             )
             history.review.extend(_unread_pieces(checked.tables, unread))
             result = history.model_dump(mode="json")
+        elif name == "vehicle.save_history":  # the real tools: test_vehicle_service_history_report_tools
+            SaveHistoryArgs.model_validate(args)
+            result = {"vehicle_id": "veh_1", "visit_ids": [], "dropped": [], "needs_review": False}
+        elif name == "vehicle.build_report":
+            assert BuildReportArgs.model_validate(args).vehicle_id == "veh_1"
+            result = {"report_id": "VHP-20260101-001", "pdf_url": PDF_URL}
         else:
             raise AssertionError(name)
         return ToolCallResult(tool_call_id=tcl, status="succeeded", result=result)
@@ -333,6 +341,8 @@ async def test_vehicle_service_history_workflow_end_to_end() -> None:
         ("vehicle.plan_classification", None),
         ("vehicle.plan_repairs", None),  # nothing to repair: the repair step is skipped
         ("vehicle.assemble_history", None),
+        ("vehicle.save_history", None),
+        ("vehicle.build_report", None),
     ]
 
     vision = model.requests[0]
@@ -353,7 +363,12 @@ async def test_vehicle_service_history_workflow_end_to_end() -> None:
     assert "workshop service type: Maintenance" in dms_batch.prompt
     assert "line 1 part: OIL FILTER [OF-1]" in dms_batch.prompt
 
-    output = result.output
+    assert result.output["stored"]["vehicle_id"] == "veh_1"
+    assert result.output["report"]["pdf_url"].endswith("/VHP-20260101-001/pdf")
+    saved = dict(tools.calls)["vehicle.save_history"]
+    assert saved["history"] == result.output["history"]
+    assert saved["uploads"][0]["file_id"] == "fil_inv"
+    output = result.output["history"]
     assert set(output) == {"vehicle", "service_visits", "extras", "review", "documents"}
     first, second = output["service_visits"]  # sorted by service date
     # The invoice and the job card describe one visit.
@@ -455,9 +470,9 @@ async def test_unreadable_tier1_value_is_repaired_and_rechecked() -> None:
     checks = dict(tools.calls)["vehicle.assemble_history"]
     assert len(checks["repairs"]) == 1 and len(checks["repair_answers"]) == 1
     # E9: "20,500 km" reads as 20500 and is within 0..1,000,000, so it replaces the document's value.
-    (visit,) = result.output["service_visits"]
+    (visit,) = result.output["history"]["service_visits"]
     assert visit["odometer_reading"] == 20500
-    codes = {(r["code"], r["path"]) for r in result.output["review"]}
+    codes = {(r["code"], r["path"]) for r in result.output["history"]["review"]}
     assert ("MODEL_REPAIRED", "documents[0].service_visits[0].odometer_reading") in codes
     assert not any(code == "VALUE_UNREADABLE" for code, _ in codes)
 
@@ -484,7 +499,7 @@ async def test_failed_piece_calls_leave_review_items_not_a_failed_run() -> None:
     assert result.status == "succeeded", result.view()
     visits = result.steps["visits"]
     assert visits.result == [None] and visits.items and visits.items[0].status == "failed"
-    output = result.output
+    output = result.output["history"]
     assert output["service_visits"] == [] and [d["document"] for d in output["documents"]] == ["invoice.pdf"]
     codes = {(r["code"], r["path"]) for r in output["review"]}
     assert ("VISIT_NOT_READ", "documents[0]") in codes and ("VEHICLE_NOT_READ", "documents[0]") in codes
@@ -519,6 +534,6 @@ async def test_a_failed_document_step_still_gives_an_output() -> None:
     assert steps["checks"] == "succeeded", result.view()
     checks = dict(tools.calls)["vehicle.assemble_history"]
     assert checks["batches"] is None and checks["classifications"] is None and checks["split"] is None
-    output = result.output
+    output = result.output["history"]
     assert output["service_visits"] == [] and [d["document"] for d in output["documents"]] == ["invoice.pdf"]
     assert output["review"], "the review says the document gave nothing"

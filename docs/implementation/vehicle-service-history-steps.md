@@ -28,8 +28,10 @@ Every step emits one event with the same shape, so a run can be read as a timeli
 ```
 
 - **Where it goes:** tools call `ctx.report(...)` (exists today) and the workflow step outcome records duration,
-  items and usage. The events are also returned in the response under `trace[]` when the caller asks for it
-  (`debug: true`), and written to the Hub log with the request id.
+  items and usage. **Planned:** the events are also returned in the response under `trace[]` when the caller asks
+  for it (`debug: true`), and written to the Hub log with the request id. **Built (2026-12-05):** `debug: true` makes
+  `parse` and `split` return a `trace` in their results (each page's form and why, the sections; each document's
+  format scores, visit starts and pieces), shown by `scripts/vsh_run_viewer.html`; `trace[]` itself is not built.
 - **Run-level metrics** (section 7) are computed from these events.
 
 ---
@@ -89,9 +91,12 @@ T4 decisions taken (applied as recommended; **all marked to reconsider**):
 |---|---|---|---|---|---|
 | D1 ✅ | Parse | Docling converts to Markdown with `--- page N ---` markers and tables; saved to the file store | Markdown file, pages, chars | status success / partial / failure | pages, chars, status, truncated, duration |
 | D2 ✅ | Find low-quality pages | Page with fewer than 40 characters of text (`min_page_chars`) | list of low-quality pages + page images | any → **D3**, none → **D4** | low-quality pages per document |
+| D2a ✅ ⚠ to reconsider | Page form + sections | Per page, from cheap signals: share of the page that pictures cover, browser/desktop text, the PDF's own text layer (pdfium), "Page N". Form: screenshot / image / scan / digital / empty. A section breaks when the form changes, or when numbering starts, stops or restarts; empty pages and one missed footer do not break it (`documents/layout.py`) | `pages[].form/text_layer/picture_area/label`, `sections[]` | — | `forms`, `sections` (doc.parse) |
+| D2b ✅ | One vehicle per file | `split.vehicle_ids`: VIN-shaped values (maker code, model-year character, numeric serial; OCR variants up to 2 characters apart joined) and labelled registrations with an Indian state code. Two or more of either → run fails `MULTIPLE_VEHICLES`, before any model call | — | fail / go on | tool error |
 | D3 ✅ | Vision re-read | Model transcribes each low-quality page image word for word, tables as Markdown | transcript per page | — | pages re-read, model calls, tokens, duration |
 | D4 | Detect document layout | Same scoring as T3 on the labels and table headers found in the parsed text. The registry already holds 14 document profiles (`source_kind` pdf / word / document: Volvo, Toyota, Tata, Renault, Nissan, MG, Mahindra, BYD, BMW, Mercedes, Honda, Hyundai, JLR; Isuzu unknown) whose `signature` are the labels their brand sheet quotes; they are untrimmed, so each needs a real document first | layout + score | known → **D5a**, unknown → **D5b** | chosen layout, score |
 | D5a ✅ ⚠ to reconsider | Code extract *(tables)* | `doc.parse` saves Docling's tables cell by cell (`tables_file_id`, `docling.tables_as_rows`: rows + column positions). `pdf_tables.read` in the `split` step: tables joined into sheets (same header, or no header = continuation lined up by column position), visit rows kept only when RO / invoice and date or km read, line rows under a visit filled in, records of one RO merged, then `table.read_sheets` (T2–T11). Path per document: **table** (every visit has lines, none stacked in a cell, the split's expected ROs all found): no visit pieces, no model call; **cells** (summary table, lines stacked in one cell): the table's RO, invoice, dates, km, dealer and totals replace the model's for the same visit (`pieces.overlay`, matched by RO, invoice, else date + km), visits the model missed are added without lines; **model**: as before. Label patterns ("RO No:") not built | `SplitDocument.read_by`, `facts`, `extraction_file_id` | table / cells / model | `read_by`, `table_visits`, `table_lines`, `table_reasons` (split step); `tables`, `table_rows` (doc.parse) |
+| P1 ✅ ⚠ to reconsider | Split into visits | `split.split_sections`: each section with its own format and mode. Mode order: **summary** (profile's summary table) → **patterns** (profile's `visit_start`) → **repeats** (`_repeat_starts`: a line shape seen ≥ 3 times, ≥ 4 lines apart, with a label word; a counter 1, 2, 3 wins, else an ID that differs every time; page numbers and one table's rows excluded) → **windows**. Visits are numbered across the file. The header comes from the section with the most visits | pieces, headers | — | `modes`, `section_modes`, `visits`, `pieces` |
 | D5b ✅ | Model extract *(unknown layout)* | Prompt + document text (cut at 30,000 characters) + vision pages; answer forced to the JSON Schema. **Planned:** add D4's closest profile's `fields` (labels, types, rules) to the prompt | records in standard shape | — | input chars, **input truncated**, visits, lines, model call, tokens, duration |
 
 **Output of D:** records in the standard shape → **E1**.

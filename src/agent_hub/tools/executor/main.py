@@ -162,6 +162,7 @@ async def run_tool_executor(
             extensions=extension_services,
             files=S.FileStore(db),
             format_profiles=S.FormatProfileStore(db),
+            service_history=S.ServiceHistoryStore(db, settings.service_history_database),
             services=internal_services(settings),
         ),
         RunnerConfig(

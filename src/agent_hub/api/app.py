@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
@@ -24,6 +25,7 @@ from agent_hub.api.routers import (
     knowledge,
     runs,
     search,
+    service_history,
     sessions,
     tool_admin,
     tool_calls,
@@ -70,6 +72,7 @@ def create_app(services: Services) -> FastAPI:
         tool_calls.router,
         tool_admin.router,
         format_profiles.router,
+        service_history.router,
         search.router,
         approvals.router,
         audit.router,
@@ -84,6 +87,15 @@ def create_app(services: Services) -> FastAPI:
         max_body_bytes=services.settings.max_body_bytes,
         max_upload_bytes=services.settings.max_upload_bytes,
     )
+    if origins := [o.strip() for o in services.settings.cors_origins.split(",") if o.strip()]:
+        # Added last, so it runs first: preflight OPTIONS is answered before auth or body checks.
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_headers=["*"],
+            expose_headers=["Content-Disposition", "X-Request-Id"],
+        )
     return app
 
 

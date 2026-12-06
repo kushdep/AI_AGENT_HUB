@@ -6,6 +6,9 @@ logic of their own keeps it here, next to its spec in ``config/workflows/<name>.
 loader imports this package, so importing a workflow's ``tool`` module here registers its tools.
 """
 
+from agent_hub.workflows.library.vehicle_service_history import (
+    report_tools as vehicle_service_history_report_tools,
+)
 from agent_hub.workflows.library.vehicle_service_history import tool as vehicle_service_history_tool
 
-__all__ = ["vehicle_service_history_tool"]
+__all__ = ["vehicle_service_history_report_tools", "vehicle_service_history_tool"]

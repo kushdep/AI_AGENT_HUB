@@ -11,6 +11,7 @@ from agent_hub.workflows.library.vehicle_service_history import batches as batch
 from agent_hub.workflows.library.vehicle_service_history.assemble import assemble
 from agent_hub.workflows.library.vehicle_service_history.rules import (
     key_work_by_rule,
+    label_lines,
     leftovers,
     visit_rules,
 )
@@ -81,7 +82,11 @@ def test_c2_visit_rules() -> None:
     # ... but not for accident work, a billing word the map did not know, no amount or no type.
     assert visit_rules(_visit(service_type="Accident Repair", **billed)) == {}
     assert visit_rules(_visit(service_type="Major Repair", hints={"billing": "Goodwill"}, **billed)) == {}
-    assert visit_rules(_visit(service_type="Major Repair", total_invoice_amount="0")) == {}
+    # Nothing billed (paise left by rounding count as nothing): Free, whatever the billing words say.
+    for total in ("0", "0.09"):
+        assert visit_rules(
+            _visit(service_type="Major Repair", total_invoice_amount=total, hints={"billing": "Customer"})
+        ) == {"settlement_type": ("Free", "nothing_billed", True)}
     assert visit_rules(_visit(**billed)) == {}
     # A value map's settlement (T10) is kept as it is.
     assert visit_rules(_visit(service_type="Major Repair", settlement_type="Warranty", **billed)) == {}
@@ -152,12 +157,80 @@ async def test_plan_classification_reports_code_decisions() -> None:
     assert [b.visit_indexes for b in result.batches] == [[1, 2]]
     code = result.code
     assert (code.visits, code.decided, code.leftover_visits, code.leftover_lines) == (3, 1, 2, 1)
-    assert code.left == {"lines": 1, "service_type": 1, "settlement_type": 1}
-    assert code.rules == {"billed": 2} and code.key_work_by_rule == 2 and code.lines_by_rule == 3
+    # The third visit only has a pick-up charge: no repair work, so Other by rule; who paid is still open.
+    assert code.left == {"lines": 1, "settlement_type": 1}
+    assert code.rules == {"billed": 2, "no_repair_work": 1}
+    assert code.key_work_by_rule == 2 and code.lines_by_rule == 3
     details = ctx.audit_details
     assert details["visits_decided_by_code"] == 1 and details["leftover_lines"] == 1
-    assert details["visit_rules"] == {"billed": 2} and details["classify_skipped"] is False
+    assert (
+        details["visit_rules"] == {"billed": 2, "no_repair_work": 1} and details["classify_skipped"] is False
+    )
     # Everything decided by code: no batch, the classify step has nothing to do.
     files.files["fil_json"] = ("dms.json", json.dumps({"service_visits": [done]}).encode())
     result = await plan_classification(PlanArgs(tables=[table]), ctx)
     assert result.batches == [] and ctx.audit_details["classify_skipped"] is True
+
+
+def _part(text: str) -> dict[str, Any]:
+    return {"line_type": "part", "part_description": text}
+
+
+def _labour(text: str) -> dict[str, Any]:
+    return {"line_type": "labour", "operation_description": text}
+
+
+def test_vw_dms_wording() -> None:
+    """A VW DMS export's part names (made-up visits in the shape of a real one, test findings 2026-12-05)."""
+    service = [
+        _labour("Brake pads, front removed+reinstalled"),  # no pad on the bill: taken off and put back
+        _labour("Dust and pollen filter remove+reinstall"),  # POLLENFILT fitted: replaced
+        _labour("Toothed belt cover remove+install"),  # access to something else, not a timing belt job
+        _labour("ENGINE COATING"),
+        _labour("Standard Maintenance Service ."),
+        _part("POLLENFILT"),
+        _part("VWGRSpecG5W 40 1 209L A795"),
+        _part("FILTERELEM"),  # next to the engine oil: the oil filter
+        _part("PLUG"),  # drain plug and its washer, not spark plugs or washing
+        _part("WASHER"),
+        _part("RIBBEDBELT"),
+    ]
+    got = [(lab["component"], lab["action"]) if lab else None for lab in label_lines(service)]
+    assert got == [
+        ("Brake Pads", "Inspected"),
+        ("Cabin / AC Filter", "Replaced"),
+        (None, None),
+        (None, None),
+        (None, None),
+        ("Cabin / AC Filter", "Replaced"),
+        ("Engine Oil", "Replaced"),
+        ("Oil Filter", "Replaced"),
+        (None, None),
+        (None, None),
+        ("Drive Belt", "Replaced"),
+    ]
+    # An unidentified part may be the one refitted: the refit labour then stays a replacement.
+    assert (
+        label_lines([_labour("Brake pads, front removed+reinstalled"), _part("SENSOR")])[0]["action"]
+        == "Replaced"
+    )
+    assert label_lines([_part("FILTERELEM")]) == [None]  # no oil change: left to the model
+
+    # A repair order that only washed or checked the car is no repair, whatever the export's type.
+    for lines in (
+        [_labour("Washing & Cleaning")],
+        [_labour("Interior Enrichment Upholstery")],
+        [_labour("INSPECTION CHARGES")],
+    ):
+        rules = visit_rules(_visit(service_type="Major Repair", lines=lines))
+        assert rules["service_type"] == ("Other", "no_repair_work", True), lines
+    assert "service_type" not in visit_rules(
+        _visit(service_type="Regular Service", lines=[_labour("Washing")])
+    )
+    assert "service_type" not in visit_rules(_visit(service_type="Major Repair", lines=[_part("CLUTCHDISC")]))
+    assert "service_type" not in visit_rules(_visit(service_type="Major Repair", lines=[_part("BOLT")]))
+    # ... and the rule beats the export's value in assemble.
+    visits = [_visit(service_type="Major Repair", total_invoice_amount="0", lines=[_labour("Washing")])]
+    history = assemble([doc("a.xlsx")], [{"service_visits": visits}], [], today=date(2026, 1, 1))
+    visit = history.service_visits[0]
+    assert (visit.service_type, visit.settlement_type) == ("Other", "Free")

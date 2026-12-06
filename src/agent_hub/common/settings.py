@@ -74,6 +74,8 @@ class Settings(BaseSettings):
     mongo_migrate_url: str | None = None
     mongo_database: str = "hub"
     mongo_lg_database: str = "hub_lg"
+    # Vehicle service history records (vehicles, visits, report snapshots): a database of their own.
+    service_history_database: str = "service_history"
     mongo_event_ttl_days: int | None = None
     mongo_app_password: str | None = None
     mongo_platform_password: str | None = None
@@ -82,6 +84,9 @@ class Settings(BaseSettings):
     internal_port: int = 9000
     uvicorn_workers: int = 1
     max_body_bytes: int = 1_048_576
+    # Browser origins allowed to call the API (CORS), comma-separated, e.g. "http://localhost:5173".
+    # Empty: no CORS headers, so browsers on other origins are refused.
+    cors_origins: str = ""
     max_upload_bytes: int = 25 * 1_048_576  # multipart workflow invokes (documents)
 
     # Identity, secrets and signing

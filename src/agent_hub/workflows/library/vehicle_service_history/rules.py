@@ -3,7 +3,12 @@
 A small local model mislabels lines whose wording already names the component (a 5W30 oil as "Engine", a
 speed sensor as "Wheel Alignment & Balancing"). Lines matching a rule here are shown to the model as already
 labelled (``batches``), and the rule's label wins over the model's (``assemble``). Generic consumables
-(PASTE, BOLT, SCREW, OIL, FILTERELEM) match nothing and stay with the model, which sees the whole visit.
+(PASTE, BOLT, SCREW, OIL) match nothing and stay with the model, which sees the whole visit.
+
+``label_lines`` labels a whole visit's lines and adds what one line cannot tell: refit labour ("Brake pads,
+front removed+reinstalled") is a replacement only when the visit fits a part of that component, else, when
+every part on the bill is identified, it was taken off and put back (Inspected); a bare VW "FILTERELEM"
+next to the engine oil is the oil filter.
 
 ``rule_label`` returns ``None`` for no match, else ``{"component", "action", "body_panel"}``; a line that
 needs no component (charges, software checks) gets all three ``None``.
@@ -23,31 +28,44 @@ from agent_hub.workflows.library.vehicle_service_history.models import Position
 # the more specific wording comes first.
 _RULES: tuple[tuple[str, str | None], ...] = (
     (r"pick ?up|drop (off )?charges|\bgff\b|guided functions?|software update|protective kit", None),
-    (r"[05]w[ -]?[234]0\b|engine oil|edge pro|oil change", "Engine Oil"),
+    # Oil-change sundries (VW "PLUG" + "WASHER" = drain plug and its sealing washer), treatments sold with a
+    # service, and access labour: none is a component of its own. A cover removed to reach something else is
+    # not that thing replaced ("Toothed belt cover remove+install" is not a timing belt job).
+    (r"^(plug|washer|seal ?ring|sealing ring)$|\bsyl\b|synthetic lubrication|lub\. spray|engine coat", None),
+    (r"belt cover|engine cover", None),
+    (r"[05]w[ -]?[234]0(?!\d)|engine oil|edge pro|oil change|magnatec|mag\. ?pro", "Engine Oil"),
     (r"oil filter", "Oil Filter"),
+    (r"activated carbon|charcoal filter", "Cabin / AC Filter"),  # before "air filter": a cabin filter
     (r"air ?filter|air cleaner", "Air Filter"),
-    (r"dust (and pollen )?filt|pollen filter|cabin filter|filter insert with odour", "Cabin / AC Filter"),
+    (r"dust (and pollen )?filt|pollen ?filt|cabin filter|filter insert with odour", "Cabin / AC Filter"),
     (r"fuel filter|fuel bled", "Fuel Filter"),
     (r"spark ?plug", "Spark Plugs"),
     (r"brake ?fluid", "Brake Fluid"),
-    (r"brake pads?|brk lining", "Brake Pads"),
-    (r"brake discs?", "Brake Discs / Drums"),
+    (r"brake ?pads?|brk lining", "Brake Pads"),
+    (r"brake ?(discs?|drums?)", "Brake Discs / Drums"),
     (r"gear oil|awd coupling", "Transmission / Gear Oil"),
-    (r"antifreeze|coolant|water pump", "Coolant"),
+    (r"antifreeze|coolant|water pump|radiator", "Coolant"),
     (r"battery", "Battery"),
+    (r"ribbed ?belt|poly ?v|\bv[- ]?belt|drive belt|fan belt|alternator belt", "Drive Belt"),
     (r"toothed belt|timing (belt|chain)", "Timing Belt / Chain"),
-    (r"wishbone|shock absorber", "Suspension"),
-    (r"wheel alignment|wheel balanc", "Wheel Alignment & Balancing"),
+    (r"clutch|flywheel", "Clutch"),
+    (r"wishbone|shock ?absor|\bstrut\b|lower arm|link rod|ball joint|coil spring", "Suspension"),
+    (r"wheel alignment|wheel balanc|wheel weight|balance wt", "Wheel Alignment & Balancing"),
     (r"\btyres?\b|\btires?\b", "Tyres"),
     (r"wip(er|\.) ?blade", "Wiper Blades"),
-    (r"\bbulb\b|tail light|head ?lamp|tail lamp", "Lights & Bulbs"),
+    (r"\bbulb\b|tail light|head ?lamp|head ?light|tail lamp|^lights?$", "Lights & Bulbs"),
     (r"speed sensor|wiring|wire set|\bfuse\b|connector", "Electrical"),
     (
-        r"wash|clean|sanitizer|disinfect|neutrali[sz]er|leather protection|wax spray|windowclea|water bottle"
-        r"|bisleri",
+        r"wash|clean|saniti[sz]|disinfect|neutrali[sz]er|leather protection|wax spray|windowclea|water bottle"
+        r"|bisleri|germ ?kleen|upholstery|surface refinement|polish|d\.?m\.? ?water",
         "Washing & Cleaning",
     ),
+    # The service package's own labour line ("Polo Petrol 15000 Maintenance Service"), a general check-up or
+    # an inspection fee: the visit's service type says it, it is no component. Last, so "Inspection with oil
+    # change" or "Free Inspection Service, tail light remove + reinstall" still name their component first.
+    (r"maintenance service|paid service|general check ?up|inspection (service|charges)|\[unlocali", None),
 )
+_NO_ACTION = ("Washing & Cleaning", "Wheel Alignment & Balancing")
 _COMPILED = tuple((re.compile(pattern), component) for pattern, component in _RULES)
 
 # Labour wording -> action. "Removed+reinstalled" labour in a DMS export comes with the new part it fits.
@@ -79,14 +97,56 @@ def rule_label(line: dict[str, Any]) -> dict[str, Any] | None:
             continue
         if component is None:
             return {"component": None, "action": None, "body_panel": None}
-        if component == "Washing & Cleaning":
+        if component in _NO_ACTION:  # balance weights are not a component "replaced"
             action = None
-        elif str(line.get("line_type") or "").strip().lower() in _PART_TYPES:
+        elif _is_part(line):
             action = "Replaced"
         else:
             action = next((a for p, a in _LABOUR_ACTIONS if p.search(text)), None)
         return {"component": component, "action": action, "body_panel": None}
     return None
+
+
+# Refit labour: the part came off and went back on; a part line of the same component makes it a replacement.
+_REFIT = re.compile(r"r\s*\+\s*r|remove(d)?\s*\+\s*(re)?install|rem\s*\+\s*reins")
+_FILTER_ELEMENT = re.compile(r"^filter ?elem(ent)?$")
+
+
+def _is_part(line: dict[str, Any]) -> bool:
+    return str(line.get("line_type") or "").strip().lower() in _PART_TYPES
+
+
+def label_lines(lines: list[Any]) -> list[dict[str, Any] | None]:
+    """``rule_label`` for each line, corrected by what the rest of the visit shows (see the module notes)."""
+    labels = [rule_label(line) if isinstance(line, dict) else None for line in lines]
+    parts = [isinstance(line, dict) and _is_part(line) for line in lines]
+
+    def fitted() -> set[str]:
+        return {
+            lab["component"]
+            for lab, part in zip(labels, parts, strict=True)
+            if lab and part and lab["component"]
+        }
+
+    if "Engine Oil" in (done := fitted()) and "Oil Filter" not in done:
+        for j, line in enumerate(lines):
+            if labels[j] is None and parts[j] and _FILTER_ELEMENT.match(_description(line)):
+                labels[j] = {"component": "Oil Filter", "action": "Replaced", "body_panel": None}
+    # An unlabelled part ("SENSOR") may be the one the refit labour fitted: then the labour stays Replaced.
+    if any(lab is None and part for lab, part in zip(labels, parts, strict=True)):
+        return labels
+    done = fitted()
+    for j, line in enumerate(lines):
+        lab = labels[j]
+        if (
+            lab
+            and lab["action"] == "Replaced"
+            and not parts[j]
+            and lab["component"] not in done
+            and _REFIT.search(_description(line))
+        ):
+            labels[j] = {**lab, "action": "Inspected"}
+    return labels
 
 
 # "rear view mirror" and "rear-view camera" name a part, not the rear of the car.
@@ -164,15 +224,29 @@ def _amount(value: Any) -> float | None:
         return None
 
 
+_REPAIRS = ("Major Repair", "Accident Repair")
+_NO_REPAIR = (None, "Washing & Cleaning")
+
+
+def _no_repair_work(visit: dict[str, Any]) -> bool:
+    """Every line is labelled, and only washing, cleaning, checks or charges: no component was worked on."""
+    lines = [line for line in visit.get("lines") or [] if isinstance(line, dict)]
+    labels = label_lines(lines)
+    return bool(lines) and all(lab is not None and lab["component"] in _NO_REPAIR for lab in labels)
+
+
 def visit_rules(visit: dict[str, Any]) -> dict[str, tuple[str, str, bool]]:
     """C2: ``{field: (value, rule, strong)}`` for the visit classes the record decides by itself.
 
-    Only fields the export left empty are decided (a value-map value from T10 stays as it is):
+    Only fields the export left empty are decided (a value-map value from T10 stays as it is), with one
+    exception: a repair (or untyped) visit whose lines are all washing, cleaning, checks or charges -> Other
+    (``no_repair_work``), whatever the export says.
     - service type, from the package or the workshop's service category (``SERVICE_WORDS``): a free service
       -> Free Service (``free_package``), a campaign or recall -> Other, body and paint -> Accident Repair,
       a running repair -> Major Repair, a paid or preventive maintenance service -> Regular Service; else a
       numbered or km service ("3rd Service", "30,000 km") -> Regular Service (``numbered_package``);
-    - settlement type: a warranty amount above 0 -> Warranty (``warranty_amount``); the workshop's billing
+    - settlement type: a warranty amount above 0 -> Warranty (``warranty_amount``); an invoice total under 1
+      -> Free (``nothing_billed``); the workshop's billing
       words (``BILLING_WORDS``: warranty, insurance, free, paid); a free service -> Free (``free_service``);
       else, with no billing word, a known service type other than Accident Repair and an amount billed ->
       Customer Paid (``billed``, weak: an insurer may still be billed).
@@ -181,6 +255,10 @@ def visit_rules(visit: dict[str, Any]) -> dict[str, tuple[str, str, bool]]:
     raw_hints = visit.get("hints")
     hints: dict[str, Any] = raw_hints if isinstance(raw_hints, dict) else {}
     service = str(visit.get("service_type") or "").strip() or None
+    if service in (None, *_REPAIRS) and _no_repair_work(visit):
+        # Beats even the export's own type: a "General Repair" order that only washed the car is no repair.
+        service = "Other"
+        found["service_type"] = ("Other", "no_repair_work", True)
     package = str(visit.get("service_package") or "").strip()
     words = " | ".join(str(w) for w in (package, hints.get("service_category")) if w)
     if service is None and words:
@@ -198,8 +276,11 @@ def visit_rules(visit: dict[str, Any]) -> dict[str, tuple[str, str, bool]]:
         return found
     billing = str(hints.get("billing") or "")
     paid_by = next((value for value, pattern in BILLING_WORDS if billing and pattern.search(billing)), None)
+    total = _amount(visit.get("total_invoice_amount"))
     if any((_amount(hints.get(k)) or 0) > 0 for k in WARRANTY_HINTS):
         found["settlement_type"] = ("Warranty", "warranty_amount", True)
+    elif total is not None and 0 <= total < 1:  # nothing billed (paise left by rounding): no one paid
+        found["settlement_type"] = ("Free", "nothing_billed", True)
     elif paid_by is not None:
         found["settlement_type"] = (paid_by, "billing_words", True)
     elif service == "Free Service":
@@ -235,8 +316,8 @@ def key_work_by_rule(lines: list[Any]) -> list[str]:
     """
     weight: dict[str, float] = {}
     actions: dict[str, set[str]] = {}
-    for line in lines:
-        if not isinstance(line, dict) or (label := rule_label(line)) is None or not label["component"]:
+    for line, label in zip(lines, label_lines(lines), strict=True):
+        if label is None or not label["component"]:
             continue
         component = str(label["component"])
         weight[component] = weight.get(component, 0.0) + max(_amount(line.get("amount")) or 0.0, 0.0)
@@ -263,6 +344,6 @@ def leftovers(visit: dict[str, Any]) -> dict[str, int]:
         if not str(visit.get(field) or "").strip() and field not in decided:
             left[field] = 1
     lines = [line for line in visit.get("lines") or [] if isinstance(line, dict)]
-    if unlabelled := sum(1 for line in lines if rule_label(line) is None):
+    if unlabelled := sum(1 for label in label_lines(lines) if label is None):
         left["lines"] = unlabelled
     return left

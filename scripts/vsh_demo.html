@@ -1,0 +1,162 @@
+<!doctype html>
+<!-- Demo page for the vehicle-service-history workflow. Served by scripts/vsh_demo.py (it adds the token). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vehicle Service History</title>
+<style>
+  :root { --navy:#14284b; --blue:#0a6cff; --mute:#6c7a91; --line:#dfe7f2; --card:#f6f9fd; --ok:#0d8a4f; --warn:#b86e00; --bad:#d02b2b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 -apple-system, system-ui, "Segoe UI", sans-serif; color: #1f2d44; background: #fff; }
+  header { padding: 18px 32px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 12px; }
+  header h1 { font-size: 18px; margin: 0; color: var(--navy); }
+  header span { color: var(--mute); font-size: 13px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 32px 60px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin-bottom: 18px; }
+  .card h2 { font-size: 15px; margin: 0 0 12px; color: var(--navy); }
+  .drop { display: block; border: 2px dashed #b9c8de; border-radius: 10px; padding: 28px; text-align: center; background: #fff; cursor: pointer; }
+  .drop.over { border-color: var(--blue); background: #eef5ff; }
+  .files { margin: 10px 0 0; padding: 0; list-style: none; color: var(--mute); font-size: 13px; }
+  .row { display: flex; gap: 12px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+  input[type=text] { padding: 8px 10px; border: 1px solid #c9d4e3; border-radius: 6px; width: 220px; }
+  button, .btn { background: var(--blue); color: #fff; border: 0; border-radius: 6px; padding: 9px 18px; font-size: 14px; cursor: pointer; text-decoration: none; display: inline-block; }
+  button:disabled { background: #9db6da; cursor: wait; }
+  .btn.ghost { background: #fff; color: var(--blue); border: 1px solid var(--blue); }
+  .status { font-size: 13px; color: var(--mute); }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 10px; font-size: 12px; font-weight: 600; }
+  .pill.ok { background: #e3f6ec; color: var(--ok); } .pill.warn { background: #fff0d9; color: var(--warn); } .pill.bad { background: #ffe4e4; color: var(--bad); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+  .tile { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .tile .k { color: var(--mute); font-size: 12px; } .tile .v { font-size: 18px; font-weight: 700; color: var(--navy); }
+  .tile .r { color: var(--mute); font-size: 11px; margin-top: 2px; }
+  table { width: 100%; border-collapse: collapse; background: #fff; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--mute); font-weight: 500; }
+  iframe { width: 100%; height: 820px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  .err { color: var(--bad); white-space: pre-wrap; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header><h1>Vehicle Service History</h1><span>Upload service documents → extraction → rulebook report → PDF</span></header>
+<main>
+  <section class="card">
+    <h2>1. Upload documents</h2>
+    <label class="drop" id="drop">
+      <input type="file" id="files" multiple hidden accept=".pdf,.xlsx,.xls,.csv,.docx,.jpg,.jpeg,.png">
+      <strong>Click or drop files here</strong><br><span class="status">PDF, XLSX/XLS/CSV, DOCX, photos — up to 20 files</span>
+      <ul class="files" id="list"></ul>
+    </label>
+    <div class="row">
+      <input type="text" id="brand" placeholder="Brand (optional), e.g. Volvo">
+      <button id="run" disabled>Generate report</button>
+      <span class="status" id="status"></span>
+    </div>
+  </section>
+
+  <section class="card hidden" id="result">
+    <h2>2. Report <span id="reportStatus"></span></h2>
+    <div class="row" style="margin:0 0 14px"><span id="reportMeta" class="status"></span>
+      <a class="btn" id="pdfLink" target="_blank">Open PDF</a></div>
+    <div class="grid" id="vehicle" style="margin-bottom:12px"></div>
+    <div class="grid" id="metrics"></div>
+  </section>
+
+  <section class="card hidden" id="warnBox"><h2>Review &amp; warnings</h2><table id="warnings"></table></section>
+  <section class="card hidden" id="pdfBox"><h2>3. PDF</h2><iframe id="pdf"></iframe></section>
+  <section class="card hidden" id="errBox"><h2>Something went wrong</h2><div class="err" id="err"></div></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let chosen = [];
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const LABELS = { "DM-001":"Total services","DM-002":"First odometer","DM-003":"Latest odometer","DM-004":"Avg service interval",
+  "DM-005":"History span","DM-006":"Latest service","DM-007":"Latest service odometer","DM-008":"Latest service type","DM-009":"Latest service centre",
+  "DM-011":"Avg service cost","DM-012":"Cost per km","DM-013":"Distance covered","DM-014":"Avg days between",
+  "DM-015":"Parts replaced","DM-016":"Unique components","DM-017":"Total service cost","DM-018":"Service centres",
+  "DM-021":"Repair events","DM-023":"Routine maintenance","DM-037":"Repair spend","DM-043":"Accident / body events","DM-053":"Health score" };
+
+function setFiles(files) {
+  chosen = [...files];
+  $("list").innerHTML = chosen.map((f) => `<li>${esc(f.name)} · ${(f.size / 1024).toFixed(0)} KB</li>`).join("");
+  $("run").disabled = !chosen.length;
+}
+$("files").onchange = (e) => setFiles(e.target.files);
+const drop = $("drop");
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); setFiles(e.dataTransfer.files); };
+
+function fmt(m) {
+  if (!m || m.value === null || m.value === undefined) return m && m.status === "not_scorable" ? "Not scorable" : "Not available";
+  let v = m.value;
+  if (typeof v === "object") v = Array.isArray(v) ? v.join(", ") : Object.entries(v).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(", ");
+  else if (typeof v === "number") {
+    const n = Math.round(v * 100) / 100;
+    v = m.unit === "INR" ? "₹" + n.toLocaleString("en-IN") : m.unit === "km" ? n.toLocaleString("en-IN") + " km"
+      : m.unit === "days" ? n.toLocaleString("en-IN") + " days" : m.unit === "INR/km" ? "₹" + n + " / km" : n.toLocaleString("en-IN");
+  }
+  return v + (m.status === "partial" ? " *" : "");
+}
+
+function show(data) {
+  const out = data.output || {};
+  const report = out.report, vehicle = (out.history || {}).vehicle || {};
+  $("result").classList.remove("hidden");
+  const visits = ((out.history || {}).service_visits || []).length;
+  $("vehicle").innerHTML = [["Vehicle", [vehicle.make, vehicle.model, vehicle.variant].filter(Boolean).join(" ") || "Not available"],
+    ["VIN", vehicle.vin || "Not available"], ["Registration", vehicle.registration_number || "Not available"], ["Visits read", visits]]
+    .map(([k, v]) => `<div class="tile"><div class="k">${k}</div><div class="v" style="font-size:15px">${esc(v)}</div></div>`).join("");
+  if (!report) {
+    $("reportStatus").innerHTML = `<span class="pill bad">no report</span>`;
+    $("reportMeta").textContent = "The history was read but not saved or reported (see the error below).";
+    $("pdfLink").classList.add("hidden"); $("metrics").innerHTML = "";
+  } else {
+    const st = report.status === "ok" ? "ok" : "warn";
+    $("reportStatus").innerHTML = `<span class="pill ${st}">${esc(report.status)}</span>`;
+    $("reportMeta").textContent = `${report.report_id} · rulebook ${report.rule_version} · ${(data.duration_ms / 1000).toFixed(0)} s`;
+    const pdf = `/api/reports/${encodeURIComponent(report.report_id)}/pdf`;
+    $("pdfLink").href = pdf; $("pdfLink").classList.remove("hidden");
+    $("pdf").src = pdf; $("pdfBox").classList.remove("hidden");
+    $("metrics").innerHTML = Object.entries(report.metrics || {}).map(([rule, m]) =>
+      `<div class="tile" title="${esc(m.reason || "")}"><div class="k">${esc(LABELS[rule] || m.key)} · ${rule}</div>
+       <div class="v">${esc(fmt(m))}</div>${m.reason ? `<div class="r">${esc(m.reason)}</div>` : ""}</div>`).join("");
+  }
+  const warnings = [...(report ? report.warnings || [] : []),
+    ...((out.history || {}).review || []).filter((r) => r.severity === "error").map((r) => ({ severity: "review", code: r.code, message: r.message || r.path }))];
+  $("warnBox").classList.toggle("hidden", !warnings.length);
+  $("warnings").innerHTML = "<tr><th>Severity</th><th>Check</th><th>Message</th></tr>" +
+    warnings.map((w) => `<tr><td>${esc(w.severity)}</td><td>${esc(w.code)}</td><td>${esc(w.message)}</td></tr>`).join("");
+  const failed = Object.entries(data.steps || {}).filter(([, s]) => s.status === "failed");
+  if (data.status !== "succeeded" && failed.length) {
+    $("errBox").classList.remove("hidden");
+    $("err").textContent = failed.map(([id, s]) => `${id}: ${(s.error || {}).code || "failed"} — ${(s.error || {}).message || ""}`).join("\n");
+  }
+}
+
+$("run").onclick = async () => {
+  ["result", "warnBox", "pdfBox", "errBox"].forEach((id) => $(id).classList.add("hidden"));
+  const form = new FormData();
+  chosen.forEach((f) => form.append("documents", f, f.name));
+  const brand = $("brand").value.trim();
+  form.append("input", JSON.stringify(brand ? { brand } : {}));
+  $("run").disabled = true;
+  const start = Date.now();
+  const tick = setInterval(() => { $("status").textContent = `Running… ${Math.round((Date.now() - start) / 1000)} s (can take several minutes)`; }, 500);
+  try {
+    const resp = await fetch("/api/invoke", { method: "POST", body: form });
+    const text = await resp.text();
+    let data; try { data = JSON.parse(text); } catch { throw new Error(`HTTP ${resp.status}: ${text.slice(0, 400)}`); }
+    if (!resp.ok && !data.output) throw new Error(`HTTP ${resp.status}: ${(data.error || {}).code || ""} ${(data.error || {}).message || text.slice(0, 400)}`);
+    show(data);
+    $("status").textContent = `Done: ${data.status}`;
+  } catch (e) {
+    $("errBox").classList.remove("hidden"); $("err").textContent = e.message; $("status").textContent = "";
+  } finally {
+    clearInterval(tick); $("run").disabled = !chosen.length;
+  }
+};
+</script>
+</body>
+</html>

@@ -1,7 +1,8 @@
 flowchart LR
   client["«actor»<br/>Client app / dealer upload"]
   admin["«actor»<br/>Tenant admin"]
-  model["«actor»<br/>Local model<br/>LM Studio qwen3.5-9b"]
+  model["«actor»<br/>Text model<br/>gpt-oss-20b on vLLM"]
+  vmodel["«actor»<br/>Vision model<br/>Qwen3-VL-4B, LM Studio on the Mac"]
   backend["«actor»<br/>Backend service"]
 
   subgraph hub["Agent Hub · vehicle-service-history"]
@@ -16,6 +17,8 @@ flowchart LR
     U8(["Check and repair fields"])
     U9(["Review drafted formats"])
     U10(["Grant workflow tools"])
+    U11(["Split document into visits<br/>(per section, no model)"])
+    U12(["Reject a file with<br/>more than one vehicle"])
   end
 
   client --- U1
@@ -26,8 +29,10 @@ flowchart LR
   U2 -. include .-> U8
   U5 -. extend .-> U3
   U6 -. extend .-> U4
+  U4 -. include .-> U11
+  U12 -. extend .-> U11
   model --- U5
-  model --- U6
+  vmodel --- U6
   model --- U7
   model --- U8
   admin --- U9

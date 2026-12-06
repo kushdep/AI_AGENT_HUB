@@ -283,7 +283,13 @@ async def _mongo_migrate() -> None:
         if password
     }
     try:
-        for change in await apply_schema(db, event_ttl_days=settings.mongo_event_ttl_days, users=users):
+        applied = await apply_schema(
+            db,
+            event_ttl_days=settings.mongo_event_ttl_days,
+            users=users,
+            service_history=settings.service_history_database,
+        )
+        for change in applied:
             typer.echo(f"mongo: {change}")
     finally:
         await db.close()

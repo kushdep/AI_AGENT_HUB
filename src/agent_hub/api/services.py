@@ -20,6 +20,7 @@ from agent_hub.store.files import FileStore
 from agent_hub.store.format_profiles import FormatProfileStore
 from agent_hub.store.governance_repositories import AuditExportStore
 from agent_hub.store.repositories import AgentStore, RunStore, SessionStore, TenantStore
+from agent_hub.store.service_history import ServiceHistoryStore
 from agent_hub.tenancy.llm_keys import LlmKeyService
 from agent_hub.tenancy.resolver import CachedTenantResolver
 from agent_hub.tenancy.settings import TenantSettingsService
@@ -65,6 +66,7 @@ class Services:
     workflows: WorkflowRunner | None = None
     files: FileStore | None = None
     format_profiles: FormatProfileStore | None = None
+    service_history: ServiceHistoryStore | None = None
     startup: list[Callable[[], Awaitable[Any]]] = field(default_factory=list)
     shutdown: list[Callable[[], Awaitable[Any]]] = field(default_factory=list)
     sse_open: int = 0

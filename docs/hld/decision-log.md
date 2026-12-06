@@ -59,6 +59,9 @@ Each entry records what was decided, the options considered, why, and the conseq
 | D-053 | 2026-11-17 | Recovery | RPO ≤ 15 min; RTO ≤ 2 h |
 | D-056 | 2026-11-25 | Models | Optional direct backend for local models (LiteLLM stays the default) |
 | D-057 | 2026-11-25 | Egress | Internal services (docling-serve) get their own pinned client |
+| D-058 | 2026-12-05 | VSH | One vehicle per file (`MULTIPLE_VEHICLES`) |
+| D-059 | 2026-12-05 | VSH | Visit starts without a format profile ("repeats") |
+| D-060 | 2026-12-05 | Models | An alias may have its own endpoint (`base_url`): text and vision on different servers |
 
 ---
 
@@ -296,3 +299,21 @@ Each entry records what was decided, the options considered, why, and the conseq
 - **Decision:** the tool executor builds a named internal service (`ctx.services["docling"]`) from `HUB_DOCLING_BASE_URL`: its own egress policy allows only that host to resolve to a private address, every request is pinned to it, redirects are refused and no outbound proxy is used. The shared egress policy is unchanged.
 - **Rationale:** the shared policy also serves `web.fetch` and other tools whose URLs a model chooses; allow-listing the Docker host there would expose every service on the developer machine (Ollama included).
 - **Consequences:** `ToolExecContext.services` and `RunnerDeps.services`; native tools reach deployment services only through it. Plan: [local-llm-vehicle-service-history-plan](../implementation/local-llm-vehicle-service-history-plan.md).
+
+## D-058 One vehicle per file
+- **Options:** read every vehicle in a file into one history; return one history per vehicle; refuse the file.
+- **Decision:** a document that prints more than one vehicle (two distinct VIN-shaped values, or two labelled registrations) fails the run with `MULTIPLE_VEHICLES` in `vehicle.split_visits`, before any model call.
+- **Rationale:** the response holds one vehicle. Mixing visits of several vehicles gives a wrong history and no warning. Test uploads such as "honda 3 formats.pdf" hold three vehicles.
+- **Consequences:** the user uploads one vehicle per file. Not checked yet: spreadsheets and scanned PDFs, where OCR errors could look like a second VIN.
+
+## D-059 Visit starts without a format profile ("repeats")
+- **Options:** a hand-written profile per new format; overlapping windows; find the repeated visit-start line in the text.
+- **Decision:** when no profile, or no profile layout, finds a visit start, `split` looks for a line shape that repeats at every visit (a counter first, then an ID that differs each time). Each `doc.parse` section is cut on its own. Profiles still come first; windows remain the last fallback.
+- **Rationale:** new formats keep arriving. Windows break visits apart and drop or repeat them; repeats found 53/53 visits in the Honda report with no profile.
+- **Consequences:** a wrong pick cuts visits in the wrong place, but no text is lost. Saving a found pattern as a draft profile is planned.
+
+## D-060 Models: an alias may have its own endpoint
+- **Options:** one vision-capable model for every alias on the GPU server; a second model on the same server; a per-alias endpoint.
+- **Decision:** in direct mode an alias may set `base_url`; its calls go there instead of `HUB_LLM_BASE_URL`, with the same key. The client cache key includes the URL.
+- **Rationale:** gpt-oss-20b (text) reads no images, and the GPU server has no room for a second model. A small vision model (Qwen3-VL-4B) runs in LM Studio on the developer Mac for the `vision` alias only.
+- **Consequences:** `config/model_aliases.gptoss-mac-vision.yaml`. The Mac must be on and reachable from the containers (`host.docker.internal`); LM Studio's "Model unloaded" handling (HLD section 12) applies to `vision` only. See [LLD 06](../lld/r0/06-model-client.md).

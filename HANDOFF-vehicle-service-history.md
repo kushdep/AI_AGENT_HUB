@@ -1,8 +1,8 @@
 # Handoff: vehicle-service-history workflow (Agent Hub)
 
-Context for continuing this work in another Claude session. Last updated 2026-11-30.
+Context for continuing this work in another Claude session. Last updated 2026-12-05.
 
-## 0c. Update 2026-12-05: sections, repeats split, one vehicle per file, vision on the Mac (uncommitted)
+## 0c. Update 2026-12-05: sections, repeats split, one vehicle per file, vision on the Mac (code in `dabe41e`)
 
 - **Vision on the Mac.** Text stays on gpt-oss (vLLM). The `vision` alias has its own `base_url`, pointing to LM Studio
   on the Mac (`config/model_aliases.gptoss-mac-vision.yaml`, set through `HUB_MODEL_ALIASES_PATH`).
@@ -14,6 +14,10 @@ Context for continuing this work in another Claude session. Last updated 2026-11
   `MULTIPLE_VEHICLES` before any model call.
 - **Details:** `docs/implementation/vehicle-service-history-pdf-tables-plan.md` §6.1 has the as-built table, the
   live-run findings (BMW `max_tokens`, curl `--form-string`) and the open points.
+- **Debug run.** Input `debug: true` makes `parse` and `split` return a `trace` (page forms and why, sections, format
+  scores, visit starts, pieces); open it in `scripts/vsh_run_viewer.html`.
+- **Vehicle header.** With several sections, the vehicle step reads the main section's header (most visits) and the
+  first visit, not the first section's screenshots.
 - **Not run live yet.** Docling was down. Deploy with `make up`, then re-run with Docling up.
 - **Unit tests:** 1113 pass.
 
@@ -201,6 +205,10 @@ Read a vehicle's service documents and return exactly the data needed to fill th
   - The `X-Tenant-Id` header is the tenant's external_ref **`acme`**. The internal id `ten_01m88mgenz89zz33ndq358pynp` gives a 403 TENANT_NOT_PROVISIONED.
   - Other headers: `X-User-Id: user-1`, `X-Roles: tenant.admin`. tenant.admin maps to hub.admin, hub.approver, hub.tool_invoker and hub.user.
 - **Tool grants** are per tenant (collection `tool_grants`). Admin endpoint: `POST /v1/tool-grants`. Grants are **done** for `vehicle.read_table` and `vehicle.plan_classification` (role hub.tool_invoker, callers direct+agent). `vehicle.assemble_history` was already granted.
+  The store/report steps (5 Dec 2026) add two WRITE tools that each need a grant too: `vehicle.save_history`
+  and `vehicle.build_report` (same role and callers). Write tools also need an `Idempotency-Key` header on the
+  invoke request (else the step fails with IDEMPOTENCY_KEY_REQUIRED); `scripts/vsh_demo.py` sends a fresh one
+  per upload. Browser FEs calling the API directly need `HUB_CORS_ORIGINS` (comma-separated origins).
 - **Security:**
   - The user once pasted the raw gateway token in chat. Never repeat it. It lives in `.env` as `GATEWAY_TOKEN`; the hub checks `HUB_GATEWAY_TOKEN_HASHES`.
   - Claude's permission classifier blocked Claude from calling the Hub with admin roles and the gateway token. Don't work around it; **the user runs those curl commands**.

@@ -5,13 +5,14 @@ sequenceDiagram
   participant F as File store
   participant W as WorkflowRunner
   participant T as Tool gateway + executor
-  participant M as LM Studio
+  participant M as Text model (gpt-oss, vLLM)
+  participant V as Vision model (LM Studio, Mac)
   participant D as MongoDB
 
   C->>R: POST /v1/workflows/vehicle-service-history/invoke<br/>multipart documents[] + input
   R->>R: detect kind by magic bytes, SHA-256, skip unusable
   R->>F: put each file, 24 h
-  R->>W: invoke(principal, input)
+  R->>W: invoke(principal, input: brand, debug)
   loop tables · each document
     W->>T: vehicle.read_table
     Note over T: grant check, else TOOL_FORBIDDEN
@@ -29,7 +30,17 @@ sequenceDiagram
   opt non-table documents
     W->>T: doc.parse via Docling
     T->>F: Markdown file
-    W->>M: vision per poor page, visits per document
+    T-->>W: pages with form, sections
+    W->>V: vision per poor page
+    W->>T: vehicle.split_visits
+    alt two vehicles in one file
+      T-->>W: error MULTIPLE_VEHICLES (run fails)
+    else one vehicle
+      T->>F: header per document, one piece per visit, per section
+      Note over T: tables read by code (D5a): no pieces
+      W->>M: vehicle, one call per document header
+      W->>M: visits, one call per piece
+    end
   end
   W->>T: vehicle.plan_classification
   T-->>W: batches of leftover visits

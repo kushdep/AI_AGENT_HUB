@@ -24,8 +24,14 @@ MARUTI = FormatProfile(
 
 
 def test_shipped_profiles_load() -> None:
-    profiles = load_profiles()
+    loaded = load_profiles()
+    # Hand-written profiles (Citroën, Jeep, Porsche, a brand's other prints) have no dictionary fields: each
+    # was written from a real print, so its signature is checked.
+    profiles = [p for p in loaded if p.fields]
+    assert all(p.signature_checked for p in loaded if not p.fields)
     assert len(profiles) == 20  # one per brand sheet of the data dictionary
+    citroen = next(p for p in loaded if p.id == "citroen_pdf_v1")
+    assert citroen.document is not None and "dealer_name" in citroen.document.summary_fields
     for p in profiles:
         assert p.fields and p.parameter_count == len(p.fields), p.id
         assert all(f.tier is not None for f in p.fields if f.canonical), p.id
@@ -259,3 +265,11 @@ def test_t11_profile_brand_as_make() -> None:
     assert makes["Jaguar Land Rover"] is None and makes["Nissan & Datsun"] is None
     unknown = FormatProfile.model_validate({"id": "t4_x", "brand": "Unknown", "signature": ["a"]})
     assert unknown.make is None
+
+
+def test_a_checked_profile_beats_a_tenant_draft_on_a_tie() -> None:
+    skoda = next(p for p in load_profiles() if p.id == "skoda_dms_v1")
+    header = [*skoda.signature, "Sold Dealer Name"]
+    # A draft made from the whole header before the profile existed: same score, larger signature.
+    draft = skoda.model_copy(update={"id": "a_draft", "signature": header, "signature_checked": False})
+    assert detect_format(header, [draft, skoda]).profile == "skoda_dms_v1"

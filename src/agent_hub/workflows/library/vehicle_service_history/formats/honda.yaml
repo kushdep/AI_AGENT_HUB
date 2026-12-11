@@ -375,7 +375,7 @@ fields:
   tier: null
   maps_to: null
   targets:
-    Selling Dealer: null
+    Selling Dealer: vehicle.selling_dealer_name
 - name: Last Periodic Maintenance Servicing Dealer
   section: Service Records & Repair Orders
   data_type: Text

@@ -21,42 +21,29 @@ sections:
 summary: 32 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM PDF Data Elements
   Standardized & Validated | Nissan & Datsun Aftersales Service & Repair Architecture | ETL & Report Extraction
   Ready
-signature_checked: false
+signature_checked: true
+# Labels printed in NISSAN AND DATSUN.PDF and Nissan-renault.pdf: the Renault/Nissan DMS core plus what only Nissan's print has (RENAULT.pdf scored higher here than on renault.yaml).
 signature:
 - Registration No
-- Vin
 - Model and Color
 - Variant
-- Engine NO
+- Engine No
 - Date of Sale
 - Selling Dealer Code & Name
-- Customer Name
-- Address / Location
-- Phone
-- Email
-- Service event count ( serial number)
-- Job No / Job#
-- Job Dt / Job Date
-- Dealer Code / Dealer Codq
-- Dealer Name
-- Address
-- Kms / Km
-- Customer Verbatim
-- Lab/ Part / Lab/Part
-- Description
-- Qty
-- Recommendation
-- EW
-- Invoice No
+- Vehicle History
+- Job No
+- Job Dt
+- Kms
+- Service Type
+- Part Amt
+- Lab Amt
 - Invoice Dt
-- Part Amt / Total Parts Amt
-- Lab Amt / Total Lab Amt
-- Total Amt
-- PSF Rating
-- PSF Remarks
-- CSI
-- SSI
+- Customer Verbatim
+- Nissan Group
+- Dealer Codq
 - IQS
+- Customer Details
+- PSF Rating
 fields:
 - name: Registration Number
   section: Vehicle & Ownership Details

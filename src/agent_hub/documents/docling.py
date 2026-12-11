@@ -56,6 +56,7 @@ def request_body(
     force_ocr: bool,
     ocr_lang: list[str],
     page_breaks: bool = True,
+    page_range: tuple[int, int] | None = None,
 ) -> dict[str, Any]:
     options: dict[str, Any] = {
         "to_formats": ["md", "json"],
@@ -70,6 +71,8 @@ def request_body(
         options["ocr_lang"] = ocr_lang
     if page_breaks:
         options["md_page_break_placeholder"] = PAGE_BREAK
+    if page_range is not None:
+        options["page_range"] = list(page_range)
     return {
         "options": options,
         "sources": [{"kind": "file", "base64_string": base64.b64encode(data).decode(), "filename": filename}],
@@ -171,14 +174,36 @@ def tables_as_rows(document: dict[str, Any] | None) -> list[dict[str, Any]]:
     return out
 
 
-def _with_page_markers(markdown: str) -> str:
+def _with_page_markers(markdown: str, first_page: int = 1) -> str:
     if PAGE_BREAK not in markdown:
-        return markdown
+        return (
+            f"--- page {first_page} ---\n{markdown.strip()}"
+            if first_page > 1 and markdown.strip()
+            else markdown
+        )
     parts = markdown.split(PAGE_BREAK)
-    return "\n\n".join(f"--- page {i} ---\n{part.strip()}" for i, part in enumerate(parts, 1))
+    return "\n\n".join(f"--- page {i} ---\n{part.strip()}" for i, part in enumerate(parts, first_page))
 
 
-def parse_response(body: Any, *, page_count: int = 0) -> Conversion:
+def merge(parts: list[Conversion], page_count: int) -> Conversion:
+    """B2: the conversions of a PDF's page chunks, in page order, as one (tables renamed in order)."""
+    pages = {p.n: p for part in parts for p in part.pages}
+    rows = [dict(t) for part in parts for t in part.table_rows]
+    for n, table in enumerate(rows, 1):
+        table["name"] = f"table {n}"
+    times = [p.processing_time_s for p in parts if p.processing_time_s is not None]
+    return Conversion(
+        status="success" if all(p.status == "success" for p in parts) else "partial_success",
+        markdown="\n\n".join(p.markdown for p in parts if p.markdown),
+        pages=[pages.get(n) or PageStats(n) for n in range(1, max([page_count, *pages]) + 1)],
+        tables=sum(p.tables for p in parts),
+        errors=[e for p in parts for e in p.errors][:10],
+        processing_time_s=round(sum(times), 2) if times else None,
+        table_rows=rows,
+    )
+
+
+def parse_response(body: Any, *, page_count: int = 0, first_page: int = 1) -> Conversion:
     if not isinstance(body, dict) or not isinstance(body.get("document"), dict):
         raise DoclingError("PARSE_FAILED", "docling-serve returned an unexpected response.")
     status = str(body.get("status") or "success")
@@ -193,7 +218,7 @@ def parse_response(body: Any, *, page_count: int = 0) -> Conversion:
     raw_time = body.get("processing_time")
     return Conversion(
         status=status,
-        markdown=_with_page_markers(str(document.get("md_content") or "")).strip(),
+        markdown=_with_page_markers(str(document.get("md_content") or ""), first_page).strip(),
         pages=pages,
         tables=len((json_content or {}).get("tables") or []) if isinstance(json_content, dict) else 0,
         errors=errors[:10],

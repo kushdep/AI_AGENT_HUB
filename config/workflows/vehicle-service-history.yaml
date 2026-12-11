@@ -93,7 +93,8 @@ spec:
                     enum: [vehicle.vin, vehicle.registration_number, vehicle.make, vehicle.model, vehicle.variant,
                       vehicle.model_year, vehicle.engine_number, vehicle.fuel_type, vehicle.color, vehicle.transmission,
                       vehicle.body_type, vehicle.seating_capacity, vehicle.engine_capacity_cc, vehicle.customer_name,
-                      vehicle.original_delivery_date, vehicle.ownership_sequence, visit.repair_order_number,
+                      vehicle.original_delivery_date, vehicle.selling_dealer_name, vehicle.ownership_sequence,
+                      visit.repair_order_number,
                       visit.invoice_number, visit.service_date, visit.delivery_date, visit.odometer_reading,
                       visit.dealer_name, visit.dealer_code, visit.dealer_city, visit.service_advisor,
                       visit.customer_complaint, visit.next_service_due_date, visit.service_package,
@@ -121,6 +122,12 @@ spec:
       args:
         file_id: "${item.file_id}"
         min_page_chars: 40
+        # Docling pads table cells: VOLVO.pdf (22 pages) is ~595K chars, ~128K once split squeezes it. The
+        # default 400K cut lost its last two visits (DOCUMENT_TRUNCATED), so keep the whole Markdown.
+        max_chars: 2000000
+        # B7: a scanned page goes to the vision model too (OCR misread VINs, ROs and km on all 5 scanned
+        # PDFs). One vision call per scanned page: BMW KEY FILE is 17 calls (vision max_parallel).
+        vision_forms: [scan]
         trace: "${input.debug?}"
 
     - id: vision
@@ -165,15 +172,19 @@ spec:
         model: fast
         max_input_chars: 12000
         # No omit_nulls: the answer is short anyway, and with it the model left out the make, registration
-        # and customer the text gives (test findings P1, BYD run 2).
-        max_tokens: 1500
+        # and customer the text gives (test findings P1, BYD run 2). gpt-oss counts its reasoning against
+        # max_tokens: 1,500 cut Benz's and Renault's answers (accuracy-speed plan R1).
+        max_tokens: 3000
         system: >
           You read the vehicle details from the start of a vehicle service-history document. Use only what the
           text says and return null for anything it does not contain; never guess. Registration-record fields
           (body type, seating, registration date and state, RTO, RC status, ownership, financer) are usually
           absent from service documents: leave them null unless the text prints them. Service visits are read
-          separately: do not list them. Dates as YYYY-MM-DD (documents usually write DD/MM/YYYY). "page" is
-          the page number from the "--- page N ---" markers.
+          separately: do not list them. The selling dealer and the warranty and RSA dates come from the
+          vehicle block's own labels; a "Date of Sale" is original_delivery_date, never registration_date. The model is the base model name ("X4", "Compass", "Range Rover
+          Evoque"); the variant is the rest of the description (engine, drive, trim: "xDrive30i M Sport").
+          Dates as YYYY-MM-DD (documents usually write DD/MM/YYYY). "page" is the page number from the
+          "--- page N ---" markers.
         prompt: |
           ${input.hints}
           Document: ${item.document}
@@ -184,6 +195,8 @@ spec:
           type: object
           properties:
             document_type: {type: string, description: "invoice, job card, estimate, gate pass, service history, other"}
+            # E4 (accuracy-speed plan R13): given to each visit that names no dealer of its own.
+            dealer_name: {type: string, description: "The dealer or workshop that issued the document and serviced the car (letterhead or header); never the selling dealer; null if it names none"}
             vehicle:
               type: object
               properties:
@@ -202,7 +215,7 @@ spec:
                 color: {type: string}
                 vehicle_category: {type: string, description: 'e.g. Private Vehicle, Commercial Vehicle'}
                 registration_date: {type: string, description: YYYY-MM-DD}
-                original_delivery_date: {type: string, description: 'New car''s sale or first delivery, YYYY-MM-DD'}
+                original_delivery_date: {type: string, description: 'New car''s sale or first delivery ("Date of Sale", "Sale Date"), YYYY-MM-DD'}
                 registration_state: {type: string}
                 rto: {type: string}
                 rc_status: {type: string}
@@ -212,6 +225,14 @@ spec:
                 financer_name: {type: string, description: Hypothecation or financer}
                 financing_status: {type: string}
                 loan_type: {type: string}
+                selling_dealer_name: {type: string, description: The dealer that sold the new car (Selling Dealer)}
+                selling_dealer_city: {type: string, description: The selling dealer's city or location}
+                warranty_start_date: {type: string, description: "Basic or standard warranty start, YYYY-MM-DD"}
+                warranty_end_date: {type: string, description: "Basic or standard warranty end, YYYY-MM-DD"}
+                extended_warranty_start_date: {type: string, description: "Extended warranty start, YYYY-MM-DD"}
+                extended_warranty_end_date: {type: string, description: "Extended warranty end, YYYY-MM-DD"}
+                rsa_start_date: {type: string, description: "Road-side assistance (RSA) plan start, YYYY-MM-DD"}
+                rsa_end_date: {type: string, description: "Road-side assistance (RSA) plan end, YYYY-MM-DD"}
                 page: {type: integer}
             extras:
               type: array
@@ -223,7 +244,7 @@ spec:
                   value: {type: string}
                   page: {type: integer}
 
-    # One call per visit piece (4 at a time). A failed call leaves that visit out with a VISIT_NOT_READ
+    # One call per visit piece (max_parallel at a time). A failed call leaves that visit out with a VISIT_NOT_READ
     # review item instead of failing the run; the pieces are joined back per document by the tools below.
     - id: visits
       depends_on: [split]
@@ -232,15 +253,16 @@ spec:
       llm:
         agent: platform:document-extractor
         model: fast
-        max_input_chars: 12000
-        # One visit answers in 300-1,500 tokens with every empty field written as null, about half that
-        # without; the limit ends a repeating answer before the per-call time limit (test findings C1, P1:
-        # 4 calls at once write about 5 tokens a second each, so 300 s is about 1,600 tokens).
+        # A piece is at most split.MAX_PIECE_CHARS (16,000) plus a repeated table header.
+        max_input_chars: 20000
+        # The limit ends a repeating answer before the per-call time limit. A visit answers in about 70
+        # tokens a line plus 150, and gpt-oss counts its reasoning too: pieces of at most 30 table rows
+        # (split.MAX_PIECE_ROWS) answer in about 2,500. On vLLM (one L4) a call writes about 20 tokens a second
+        # with 8 at once, so 4,000 ends at about 200 s, inside the 300 s per-call limit. 1,500 (sized for LM
+        # Studio at 5 tokens a second) cut 12 answers in the 2026-12-07 batch (accuracy-speed plan R1).
         # omit_nulls lets the model leave out the fields listed in no "required"; with nothing required it
         # also left out kilometres, RO numbers and line descriptions the text gives (BYD run 2).
-        # Pieces hold at most 14 table rows (split.MAX_PIECE_ROWS: about 1,150 tokens to answer), so 1,500
-        # ends only a repeating answer, at about 300 s; 2,000 let one run past the per-call limit (BYD run 3).
-        max_tokens: 1500
+        max_tokens: 4000
         omit_nulls: true
         system: >
           You extract one service visit from a piece of a vehicle service document. The note before the text
@@ -251,7 +273,9 @@ spec:
           wording, codes, part numbers and amounts. Never fill a visit field with a value printed for
           something else: a customer ID, a selling-dealer code, warranty or sale dates, or the report's print
           date are not the visit's RO number, date or delivery date. A billing code at the end of a line
-          (such as FREESERVICE-... or PAID-...) is the line's billing type, not an invoice number. Dates as
+          (such as FREESERVICE-... or PAID-...) is the line's billing type, not an invoice number. A part
+          number is never the RO or invoice number. The kilometres are the odometer reading at this visit, never
+          the next-service kilometres or a service interval. Dates as
           YYYY-MM-DD (documents usually write DD/MM/YYYY). Amounts are plain numbers without currency symbols
           or thousands separators. "page" is the page number from the "--- page N ---" markers.
         prompt: |
@@ -275,6 +299,7 @@ spec:
                   - total_parts_amount
                   - total_labor_amount
                   - total_invoice_amount
+                  - customer_complaint
                   - lines
                 properties:
                   repair_order_number: {type: string, description: Repair order or job card number}
@@ -286,7 +311,10 @@ spec:
                   dealer_code: {type: string}
                   dealer_city: {type: string}
                   service_advisor: {type: string}
-                  customer_complaint: {type: string, description: Customer's complaint or request as written}
+                  customer_complaint: {type: string, description: "Customer's complaint or request as written (VOC, Customer Voice, Demanded Repairs)"}
+                  # Read by the visit rules and the classifier (hints), not saved as fields.
+                  workshop_service_type: {type: string, description: "The workshop's own visit category words as printed (RO Type, RO Sub Type, Visit Type, Service Type, Job Type), joined with / : e.g. BP / Insurance Claim"}
+                  workshop_billing: {type: string, description: "Who pays as printed (Billing, Issue Type, Bill Type, Payer): Insurance, Warranty, Customer Paid; when only the lines print it, the one most lines carry"}
                   service_package: {type: string, description: 'Scheduled service as printed, e.g. 3rd Service'}
                   service_number: {type: integer, description: 'Number of that scheduled service: 3 for 3rd Service'}
                   total_parts_amount: {type: number}
@@ -312,6 +340,7 @@ spec:
                         part_quantity: {type: number}
                         part_unit_price: {type: number}
                         amount: {type: number, description: Line amount}
+                        billing_type: {type: string, description: "Who pays this line as printed (Issue Type, Billing, Bill To): Customer Paid, Warranty, Insurance, Free"}
                         page: {type: integer}
 
     - id: batches
@@ -331,9 +360,9 @@ spec:
       llm:
         agent: platform:document-extractor
         model: fast
-        # A batch answers in 100-1,000 tokens; the limit ends a repeating answer before the per-call time
-        # limit (test findings P1: one classify call ran to the 300 s cut and was tried again).
-        max_tokens: 1500
+        # A batch answers in 100-1,000 tokens plus reasoning; the limit ends a repeating answer before the
+        # per-call time limit (test findings P1: one classify call ran to the 300 s cut and was tried again).
+        max_tokens: 3000
         omit_nulls: true
         system: >
           You classify vehicle service visits into fixed categories. Use only the values the schema allows;
@@ -345,7 +374,8 @@ spec:
           use them as evidence; "Maintenance" or "Periodic" means Regular Service, while "Routine Repair",
           "General Repair" or "Running Repair" are repairs, never Regular Service. settlement_type: who paid
           (Warranty when warranty amounts are shown, Insurance Claim when an insurer is billed, Free for a
-          free service, else Customer Paid). service_package: the scheduled service the visit names, copied
+          free service, Customer Paid when the customer is billed or an amount is charged; leave it out when the
+          record shows no payer, billing word or amount). service_package: the scheduled service the visit names, copied
           as written ("3rd Service", "1st Free Service", "30,000 km Service"); null when the visit does not
           name one. key_work: up to three short phrases naming the main work done,
           most important first. components: group the visit's lines by the component they work on, give the
@@ -369,7 +399,7 @@ spec:
               maxItems: 4
               items:
                 type: object
-                required: [visit_index, service_type, settlement_type, key_work, components]
+                required: [visit_index, service_type, key_work, components]
                 properties:
                   visit_index: {type: integer}
                   service_type: {enum: [Regular Service, Free Service, Major Repair, Accident Repair, Other]}
@@ -475,6 +505,7 @@ spec:
       llm:
         agent: platform:document-extractor
         model: fast
+        max_tokens: 3000  # answers are short (at most about 950 tokens in the 2026-12-07 batch)
         system: >
           You fix fields of vehicle service records that were read wrongly or missed. For every field listed
           under "Fields to fix", find its value in the page text or in the record's own values and answer the
@@ -534,10 +565,12 @@ spec:
     history: "${steps.checks.result}"
     stored: "${steps.store.result?}"
     report: "${steps.report.result?}"
-  # LM Studio serves 4 requests at once (lms ps: PARALLEL 4), so for_each LLM items (classify, repair) go 4 at a
-  # time. TO RECONSIDER: not yet timed on the 16 GB M4; lower it if the model server has fewer slots.
-  # 900 s is the cap; long uploads may need an async job (plan, open decision 2).
-  timeout_s: 900
-  max_parallel: 4
+  # for_each LLM items go this many at a time. Text runs on vLLM, set to serve as many at once
+  # (deploy/vllm-gptoss MAX_NUM_SEQS=8); lower both together if its log shows less KV-cache concurrency.
+  # Vision items queue in LM Studio, which serves 4 (lms load --parallel 4).
+  # 900 s is the spec's cap; 250 s keeps a batch on this Mac moving (long PDFs fail fast). Long uploads may
+  # need an async job (plan, open decision 2).
+  timeout_s: 250
+  max_parallel: 8
   # Step P1: every visit piece is an item of the visits step (Volvo's 22 pages give 27).
   max_items: 120

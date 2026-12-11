@@ -143,6 +143,13 @@ async def test_split_skips_pieces_for_a_document_read_from_its_tables() -> None:
     assert out[0] is not None
     assert out[0]["vehicle"]["vin"] == "MA1TEST0000000001"
     assert out[0]["service_visits"][0]["repair_order_number"] == "RO-1001"
+    # B11: the same page re-read by the vision model (a poor OCR read): its tables are not read by code.
+    vision = ["=== r.pdf page 1 (vision) ===\n| Job No | Date |\n| RO-1001 | 02/01/2025 |"]
+    result = await split_documents([parsed], vision, None, load_profiles(), read, save)
+    assert (result.documents[0].read_by, result.documents[0].table_reason) == (
+        "model",
+        "no service-history table",
+    )
 
 
 def test_overlay_puts_table_values_over_the_models_and_drops_false_ros() -> None:
@@ -238,3 +245,20 @@ def test_repair_refuses_zero_for_an_empty_amount_and_copies_of_another_visit() -
         fields[1]["path"]: "same as another visit",
     }
     assert out.fixes == {fields[2]["path"]: "2025-06-14"}
+
+
+def test_b5_a_table_without_a_header_is_named_from_its_cells() -> None:
+    from agent_hub.workflows.library.vehicle_service_history.pdf_tables import guess_header, read
+
+    rows = [
+        [str(n), "E1401", "Dealer", f"R2022000{n}9", f"0{n}/01/2022", "MALAM51BLEM551871", f"{n}5,102",
+         "Paid Service", "WB02AF1382"]
+        for n in range(1, 5)
+    ]  # fmt: skip
+    assert guess_header(rows) == [
+        "", "", "", "RO Number", "Service Date", "VIN", "Odometer", "", "Registration Number"
+    ]  # fmt: skip
+    found = read([{"name": "table 1", "page": 1, "rows": rows, "columns": []}])
+    assert (found.path, found.visits) == ("cells", 4)
+    assert found.facts[0]["repair_order_number"] == "R202200019"
+    assert guess_header([["Oil filter", "1", "400"], ["Washing", "1", "300"]]) is None  # no RO, no date

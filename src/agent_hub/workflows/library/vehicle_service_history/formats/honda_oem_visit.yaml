@@ -1,0 +1,27 @@
+# Honda "SERVICE HISTORY REPORT" with one "OEM Visit #N | Service Order: <SR>" block per visit (newest first),
+# written by hand from "honda 3 formats.pdf" pages 14-71. Same report layout as Maruti's (maruti_suzuki_oem_
+# visit.yaml): "Honda" (Make) and "Service Order" tell them apart.
+id: honda_oem_visit_pdf_v1
+brand: Honda
+title: Honda Service History Report, OEM visits (PDF)
+source: Service history report
+source_kind: pdf
+status: Draft from one sample
+signature_checked: true
+signature:
+- Honda
+- SERVICE HISTORY REPORT
+- Registration Number
+- Total Visits
+- Current Mileage
+- Total Spend
+- Workshop Visit Date
+- Odometer Reading
+- OEM Visit
+- Service Order
+- Customer Concerns
+- Parts Replaced
+- Labour Charges
+document:
+  visit_start:
+  - '^#*\s*OEM Visit\s*#?\s*\d+'

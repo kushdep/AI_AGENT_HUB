@@ -303,6 +303,80 @@
      "x_spec": "Template",
      "x_from": "Vahan"
     },
+    "selling_dealer_name": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 100,
+     "description": "Dealer that sold the new car (Citro\u00ebn: Selling Dealer).",
+     "x_spec": "System",
+     "x_from": "AI"
+    },
+    "selling_dealer_city": {
+     "bsonType": [
+      "string",
+      "null"
+     ],
+     "maxLength": 60,
+     "description": "Selling dealer's city or location.",
+     "x_spec": "System",
+     "x_from": "AI"
+    },
+    "warranty_start_date": {
+     "bsonType": [
+      "date",
+      "null"
+     ],
+     "description": "Maker's basic warranty start, as the dealer file prints it.",
+     "x_spec": "System",
+     "x_from": "AI"
+    },
+    "warranty_end_date": {
+     "bsonType": [
+      "date",
+      "null"
+     ],
+     "description": "Maker's basic warranty end; the report shows Active or Expired on its date.",
+     "x_spec": "System",
+     "x_from": "AI"
+    },
+    "extended_warranty_start_date": {
+     "bsonType": [
+      "date",
+      "null"
+     ],
+     "description": "Extended warranty start.",
+     "x_spec": "System",
+     "x_from": "AI"
+    },
+    "extended_warranty_end_date": {
+     "bsonType": [
+      "date",
+      "null"
+     ],
+     "description": "Extended warranty end.",
+     "x_spec": "System",
+     "x_from": "AI"
+    },
+    "rsa_start_date": {
+     "bsonType": [
+      "date",
+      "null"
+     ],
+     "description": "Road-side assistance plan start.",
+     "x_spec": "System",
+     "x_from": "AI"
+    },
+    "rsa_end_date": {
+     "bsonType": [
+      "date",
+      "null"
+     ],
+     "description": "Road-side assistance plan end.",
+     "x_spec": "System",
+     "x_from": "AI"
+    },
     "field_origins": {
      "bsonType": "object",
      "additionalProperties": {
@@ -941,6 +1015,22 @@
         "minimum": 0,
         "description": "Line amount, INR.",
         "x_spec": "Template",
+        "x_from": "AI"
+       },
+       "billing_type": {
+        "bsonType": [
+         "string",
+         "null"
+        ],
+        "enum": [
+         "Customer Paid",
+         "Insurance Claim",
+         "Free",
+         "Warranty",
+         null
+        ],
+        "description": "Who paid this line (Citro\u00ebn: Issue Type), when the record prints it per line.",
+        "x_spec": "System",
         "x_from": "AI"
        },
        "component": {

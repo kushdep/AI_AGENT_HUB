@@ -21,33 +21,24 @@ sections:
 summary: 27 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM Excel/DMS Data
   Elements Standardized & Validated | Volkswagen Aftersales Service & Repair Architecture | ETL & Report Extraction
   Ready
-signature_checked: false
+signature_checked: true
+# Trimmed against VW .xlsx / Volkswagen.xlsx: headers Audi's export does not have, plus three core ones (Audi scored 0.88 on VW).
 signature:
-- VIN Unique identifier (MEXC16600GT077018)
-- Registration Number
-- Model & Trim
-- Fuel Type
-- Original Delivery Date
-- Customer Name & City
-- Service Events count
-- Repair order no
-- Repair order creation date
-- Repair order closed date
-- TAT of workshop
-- Odometer reading in
-- Service dealaer Name
-- Service Advisor Name
-- Customer Concern (voice note)
-- Labour Description
-- Part number
-- Part Name ( description)
-- Safety remarks/ advisory
-- Warranty item/ labor
-- invoice number
-- Labour Cost
-- Part amount
-- Discount
-- Taxes
+- Service Order Type.
+- VehicleHistory.RO Status
+- Vehicle Model
+- Customer E-Mail
+- Part Number
+- Total GST
+- Bill to Customer Amount
+- Bill to Customer Type
+- Discount Amount
+- Estimate Printed On
+- Gated Pass Printed On
+- Total Time
+- RO No
+- RO Creation Date
+- Mileage In
 fields:
 - name: VIN Unique Identifier
   section: Vehicle & Ownership Details

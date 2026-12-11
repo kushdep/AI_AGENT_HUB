@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 import io
+import threading
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Any
@@ -16,6 +17,8 @@ from agent_hub.documents.filetypes import Kind, decode_text, delimiter
 MIN_PAGE_CHARS = 20  # a PDF page with less text than this is treated as scanned (needs OCR)
 MAX_ROWS = 2000  # per sheet / table
 MAX_PAGES = 500
+# pdfium is not thread-safe: two threads in it at once crash the process (parallel doc.parse calls).
+PDFIUM_LOCK = threading.Lock()
 
 
 class DocumentError(ValueError):
@@ -126,6 +129,11 @@ def extract(data: bytes, kind: Kind) -> Extraction:
 
 
 def _pdf(data: bytes) -> Extraction:
+    with PDFIUM_LOCK:
+        return _pdf_locked(data)
+
+
+def _pdf_locked(data: bytes) -> Extraction:
     import pypdfium2 as pdfium
 
     try:

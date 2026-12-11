@@ -224,3 +224,90 @@ def test_executor_builds_docling_only_when_configured() -> None:
     assert docling.headers == {"X-Api-Key": "dk"} and docling.paths == {"convert": "/v1/convert/source"}
     with pytest.raises(ValueError, match="invalid internal service URL"):
         internal_service("ftp://x", env="dev", max_response_bytes=1)
+
+
+async def test_pictures_in_a_word_file_go_to_the_vision_model_after_its_text() -> None:
+    import io
+    import os
+
+    import docx
+    from PIL import Image
+
+    def picture() -> io.BytesIO:  # noise does not compress: over MIN_OFFICE_IMAGE_BYTES
+        buffer = io.BytesIO()
+        Image.frombytes("RGB", (120, 120), os.urandom(120 * 120 * 3)).save(buffer, format="PNG")
+        buffer.seek(0)
+        return buffer
+
+    document = docx.Document()
+    document.add_paragraph("Service history")
+    document.add_picture(picture())
+    document.add_picture(picture())
+    small = io.BytesIO()
+    Image.new("RGB", (8, 8)).save(small, format="PNG")  # a logo: not a page
+    small.seek(0)
+    document.add_picture(small)
+    buffer = io.BytesIO()
+    document.save(buffer)
+    files = FakeFiles()
+    file_id = files.add("t1", "history.docx", buffer.getvalue())
+    fake = FakeDocling(httpx.Response(200, json=docling_body("Service history <!-- image -->", pages=0)))
+    result = await parse_document(ParseArgs(file_id=file_id), context(files, service(fake)))
+    assert [(p.document, p.n) for p in result.low_quality] == [
+        ("history.docx", 2),
+        ("history.docx", 3),
+    ]  # after page 1 (its text)
+    image = await files.read("t1", result.low_quality[0].image_file_id)
+    assert image is not None and image.startswith(b"\x89PNG")
+
+
+async def test_a_long_pdf_is_converted_in_chunks_and_a_failed_chunk_leaves_only_its_pages_out() -> None:
+    files = FakeFiles()
+    file_id = files.add("t1", "history.pdf", text_pdf(*[[f"Visit {n}"] for n in range(1, 14)]))
+
+    class Chunks(FakeDocling):
+        def handler(self, request: httpx.Request) -> httpx.Response:
+            self.requests.append(request)
+            first, last = json.loads(request.content)["options"]["page_range"]
+            if first == 11:  # the last chunk times out at the server both times
+                return httpx.Response(503, text="busy")
+            body = docling_body(PAGE_BREAK.join(f"page {n} text" for n in range(first, last + 1)), pages=0)
+            body["document"]["json_content"]["pages"] = {
+                str(n): {"page_no": n} for n in range(first, last + 1)
+            }
+            return httpx.Response(200, json=body)
+
+    fake = Chunks()
+    result = await parse_document(ParseArgs(file_id=file_id), context(files, service(fake)))
+    ranges = sorted(json.loads(r.content)["options"]["page_range"] for r in fake.requests)
+    assert ranges == [[1, 10], [11, 13], [11, 13]]  # only the failed chunk was tried again
+    assert result.status == "partial_success" and len(result.pages) == 13
+    assert any("pages 11-13 were not converted" in w for w in result.warnings)
+    stored = await files.read("t1", result.markdown_file_id or "")
+    assert stored is not None and "--- page 10 ---\npage 10 text" in stored.decode()
+
+
+async def test_a_pdf_whose_pages_all_have_text_is_converted_without_ocr() -> None:
+    files = FakeFiles()
+    line = "Invoice INV-42 Engine oil 2600.00 Oil filter 400.00 Labour 1500.00 " * 2
+    file_id = files.add("t1", "digital.pdf", text_pdf([line, line, line], [line, line, line]))
+    fake = FakeDocling(httpx.Response(200, json=docling_body(f"a{PAGE_BREAK}b")))
+    await parse_document(ParseArgs(file_id=file_id), context(files, service(fake)))
+    assert fake.body()["options"]["do_ocr"] is False
+
+
+async def test_scanned_pages_also_go_to_the_vision_model_when_asked() -> None:
+    files = FakeFiles()
+    file_id = files.add("t1", "scan.pdf", text_pdf(["Invoice No INV-42"], []))
+    ocr_text = "RO MBJUYMM1S invoice 32283 km 4500 oil filter replaced"  # page 2: OCR only, no text layer
+    body = docling_body(f"Invoice No INV-42{PAGE_BREAK}{ocr_text}")
+    body["document"]["json_content"]["texts"].append({"text": ocr_text, "prov": [{"page_no": 2}]})
+    plain = await parse_document(
+        ParseArgs(file_id=file_id), context(files, service(FakeDocling(httpx.Response(200, json=body))))
+    )
+    assert [(p.n, p.form, p.quality) for p in plain.pages][1] == (2, "scan", "ok") and plain.low_quality == []
+    asked = await parse_document(
+        ParseArgs(file_id=file_id, vision_forms=["scan"]),
+        context(files, service(FakeDocling(httpx.Response(200, json=body)))),
+    )
+    assert [p.n for p in asked.low_quality] == [2]

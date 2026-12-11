@@ -19,23 +19,14 @@ sections:
 - name: Parts, Labour & Billing
   parameters: 8
 summary: ''
-signature_checked: false
+signature_checked: true
+# Trimmed against maruti 2.xlsx (job-card list). Maruti.xlsx is a label/value block sheet, read without a profile.
 signature:
-- Registration Number
 - Workshop Name
-- Service Type
 - JC Number
 - JC Date
+- Service Type
 - Mileage
-- Repair Order Number
-- Repair Order Date
-- Index (Recommendation Number)
-- Service Recommendation (Recommendation Description)
-- Service Recommendation Action
-- Index
-- Description (Part Description)
-- Qty (Quantity)
-- Description (Labour Description)
 - Bill Date
 - Bill Amount
 fields:
@@ -99,9 +90,9 @@ fields:
   - JC Number
   canonical: null
   tier: null
-  maps_to: null
+  maps_to: visit.repair_order_number
   targets:
-    JC Number: null
+    JC Number: visit.repair_order_number
 - name: Job Card Date (JC Date)
   section: Service Visits & Job Cards
   data_type: Date
@@ -112,9 +103,9 @@ fields:
   - JC Date
   canonical: null
   tier: null
-  maps_to: null
+  maps_to: visit.service_date
   targets:
-    JC Date: null
+    JC Date: visit.service_date
 - name: Job Card Mileage
   section: Service Visits & Job Cards
   data_type: Numeric / KM
@@ -307,9 +298,9 @@ fields:
   - Bill Amount
   canonical: null
   tier: null
-  maps_to: null
+  maps_to: visit.total_invoice_amount
   targets:
-    Bill Amount: null
+    Bill Amount: visit.total_invoice_amount
 value_maps:
 - field: Service Type
   target: visit.service_type

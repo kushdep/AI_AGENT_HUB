@@ -87,7 +87,7 @@ class Settings(BaseSettings):
     # Browser origins allowed to call the API (CORS), comma-separated, e.g. "http://localhost:5173".
     # Empty: no CORS headers, so browsers on other origins are refused.
     cors_origins: str = ""
-    max_upload_bytes: int = 25 * 1_048_576  # multipart workflow invokes (documents)
+    max_upload_bytes: int = 100 * 1_048_576  # multipart workflow invokes (documents)
 
     # Identity, secrets and signing
     identity_verifier: Literal["shared_secret", "jwks"] = "shared_secret"

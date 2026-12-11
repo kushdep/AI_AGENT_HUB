@@ -1,6 +1,36 @@
 # Handoff: vehicle-service-history workflow (Agent Hub)
 
-Context for continuing this work in another Claude session. Last updated 2026-12-05.
+Context for continuing this work in another Claude session. Last updated 2026-12-08.
+
+## 0d. Update 2026-12-08: accuracy/speed rework (Phases 0–F), uncommitted — read the plan doc first
+
+- **Read first:** `docs/implementation/vehicle-service-history-accuracy-speed-plan.md`. It has the baseline, 30
+  root causes (R1–R30) with evidence, the fix plan (Phase 0 key/scorer, A LLM settings, B inputs that reached
+  0 visits, C split/line correctness, D spreadsheet path, E vehicle/repair/dealer, F PDF tables, G
+  multi-vehicle decision) and an implementation-status table.
+- **New architecture doc:** `docs/implementation/vehicle-service-history-reading-guide.md` traces one report
+  field backwards to its source text, stop by stop (PDF page → metrics → events → store → assemble → classify
+  / visits / repair → split → parse/tables). Read this before changing the pipeline.
+- **Baseline (2026-12-07):** 35-file batch vs. the 51-case answer key (outside the repo). Field accuracy
+  0.2867, visit recall/precision 0.5534/0.9589; 16 multi-vehicle cases excluded; 10 runs failed at `store`
+  (`NO_VEHICLE_ID`).
+- **Status:** Phase 0, A1–A3, most of B, C, D, E and F1 are done in the repo and unit-tested (1170 tests pass),
+  but **not committed and not run live**. Offline-only numbers so far: spreadsheets 0.2518 → 0.9524 (xlsx
+  harness), MG table read 0.111 → 0.885.
+- **Before the next live run:** `agent-hub migrate` (`doc.parse` has a new `vision_forms` arg), restart the hub
+  stack, restart vLLM with `MAX_NUM_SEQS=8` (check the `Maximum concurrency` line in its log; A4, still open) and
+  confirm `--reasoning-parser openai_gptoss`, then re-run all files and `agent-hub eval-extraction` against
+  revision 3.
+- **Open decisions:** multi-vehicle files (Phase G), which model string the answer key wants for Kia
+  ("QY1IC" is the printed code), fuel aliasing (model/dictionary say BEV/PETROL, the key says Electric/Gasoline).
+- **New, uncommitted:** 19 format profiles (citroen, jeep, porsche, bmw_dealer_detail, honda_oem_visit,
+  honda_service_requests, hyundai_complete_history, jaguar_land_rover_history_report, mahindra_history_report,
+  mahindra_service_history, maruti_suzuki_msil_web, maruti_suzuki_oem_visit, maruti_suzuki_service_report, …),
+  `scripts/vsh_batch.sh`, `config/model_aliases.qwen-vl-4b.yaml`, `report.json` / `report.rev2.json`
+  (evaluation score summaries only, no customer data — not yet in `.gitignore`).
+- **Citroën audit (plan doc §6.1):** selling dealer was leaking onto every visit, insurance claims showed as
+  Customer Paid, and the complaint was missing on 9 of 13 visits — all fixed. Classify mislabeling body parts
+  under Battery/Tyres is still open (unconfirmed cause).
 
 ## 0c. Update 2026-12-05: sections, repeats split, one vehicle per file, vision on the Mac (code in `dabe41e`)
 
@@ -71,7 +101,9 @@ built since then. Where this section disagrees with sections 1–7, this section
 
 | Doc | What it holds |
 |---|---|
-| `docs/implementation/vehicle-service-history-test-findings.md` | **Start here.** 9 real dealer files run on 2026-11-28/29: results, problems A–F, fix order |
+| `docs/implementation/vehicle-service-history-accuracy-speed-plan.md` | **Start here now (§0d).** 35-file batch baseline, root causes R1–R30, fix phases, implementation status |
+| `docs/implementation/vehicle-service-history-reading-guide.md` | How to trace one report field back to its source text, step by step |
+| `docs/implementation/vehicle-service-history-test-findings.md` | 9 real dealer files run on 2026-11-28/29: results, problems A–F, fix order |
 | `docs/implementation/vehicle-service-history-handoff.md` | Product, contract and step map (as of 2026-11-26) |
 | `docs/implementation/vehicle-service-history-function-flow.md` | Call tree of every step, module by module |
 | `docs/implementation/vehicle-service-history-speed-plan.md` | Why a run takes minutes, and the speed steps |

@@ -21,72 +21,27 @@ sections:
 summary: 51 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM Excel/DMS Data
   Elements Standardized & Validated | Kia India Aftersales Service & Repair Architecture | ETL & Report Extraction
   Ready
-signature_checked: false
+signature_checked: true
+# Trimmed against KIA 2.xlsx (one row per RO). KIA 1.xlsx is a label/value block sheet, read without a profile.
 signature:
-- VIN
-- Registration Number
-- Model Code
-- Vehicle Sale Date
-- Buying Number
-- Tag Number
-- Record Number
-- Repair PDI Customer Number
-- Used Car Flag
-- Biometric Status
 - Repair Order Number
 - Repair Order Date
 - Repair Order Start Date
 - Repair Order Finish Date
-- Close Date
-- Booking Number
-- Service Request Number
-- Visit Sequence
-- Visit Type
-- Work Type
-- Sub Service Type
-- Repair Type
-- Incident Type
-- Quick Service Flag
-- PDI Repair Order Flag
-- PDI Remarks
 - Repair Order Status
-- Process Status
-- Process Date
-- Final Status
-- Final Inspection Status
-- Final Inspection Start Time
-- End Time
-- Finalization Date
-- Revisit Status
-- Reopen Count
-- Revision Reason Code
-- Reopen Reason
-- Delay Reason Code
-- Delay Reason Date
-- Delay Remarks
-- Wash Status
-- Wash Remarks
-- DSS Flag (Yes/No)
-- No Job Flag
-- Total Panel Count
-- Replace Panel Count
+- Work Type
+- Visit Type
+- Sub Service Type
+- Visit Sequence
 - Mileage
-- Previous Mileage
 - Exit Mileage
-- Mileage Verification Status
-- Estimated Amount
-- Estimate Number
-- Estimate Permission Flag
-- Estimate Revisit Flag
-- Estimate Increase Reason
-- Parts Amount
-- 5. Parts Details
+- Previous Mileage
 - Labour Amount
-- Labour Status Flag
-- Other Amount
+- Parts Amount
 - Total Amount
-- Ewpurchased
-- Ewelignotpurch
+- Model Code
+- Booking Number
+- Tag Number
 fields:
 - name: Vehicle Identification Number (VIN)
   section: Vehicle & Ownership Details

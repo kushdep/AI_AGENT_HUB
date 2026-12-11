@@ -20,22 +20,28 @@ sections:
   parameters: 4
 summary: 18 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM PDF Data Elements
   Standardized & Validated | Renault Aftersales Service & Repair Architecture | ETL & Report Extraction Ready
-signature_checked: false
+signature_checked: true
+# Labels printed in RENAULT.pdf (was the dictionary's descriptions, which no print carries): the Renault/Nissan DMS core plus what only Renault's print has.
 signature:
-- VIN (Vehicle Identification Number)
-- Registration Number
-- Model & Color
+- Registration No
+- Model and Color
 - Variant
-- Engine Number
-- Service events
-- Job No & Date
-- Odometer
-- RR
-- BP
+- Engine No
 - Date of Sale
-- Selling Dealer
-- Dealer Name
-- CSI / SSI
+- Selling Dealer Code & Name
+- Vehicle History
+- Job No
+- Job Dt
+- Kms
+- Service Type
+- Part Amt
+- Lab Amt
+- Invoice Dt
+- Customer Verbatim
+- Renault
+- Visit Type
+- CNG
+- Vin
 fields:
 - name: VIN (Vehicle Identification Number)
   section: Vehicle & Ownership Details
@@ -240,7 +246,7 @@ fields:
   tier: null
   maps_to: null
   targets:
-    Selling Dealer: null
+    Selling Dealer: vehicle.selling_dealer_name
 - name: Servicing Dealership Name
   section: Dealer & Performance Metrics
   data_type: Text

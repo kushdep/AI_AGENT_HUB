@@ -100,6 +100,7 @@ def test_report_and_cli(tmp_path: Path) -> None:
     [first, second] = result["cases"]
     assert first["timing"]["items_ms"] == {"parse": [30_000], "visits": [80_000]}
     assert second == {"id": "c2", "missing_response": True}
+    assert result["cases_missing"] == 1
 
     (tmp_path / "dataset.json").write_text(json.dumps(dataset))
     (tmp_path / "responses").mkdir()
@@ -110,6 +111,38 @@ def test_report_and_cli(tmp_path: Path) -> None:
     )
     assert run.exit_code == 0, run.output
     assert "visit_recall=0.5" in run.output and json.loads(out.read_text())["accuracy"] == result["accuracy"]
+    assert "missing=1" in run.output
+
+
+def test_visit_pairs_on_a_date_found_once_on_each_side() -> None:
+    expected = {
+        "service_visits": [
+            {"repair_order_number": "000403", "service_date": "2019-02-11", "odometer_reading": 1657},
+            {"repair_order_number": "A1", "service_date": "2020-05-01", "odometer_reading": 10},
+            {"repair_order_number": "A2", "service_date": "2020-05-01", "odometer_reading": 20},
+        ]
+    }
+    actual = {
+        "service_visits": [
+            {"service_date": "2019-02-11"},  # no RO, invoice or km: paired on its date
+            {"service_date": "2020-05-01"},  # the date is on two expected visits: not paired
+        ]
+    }
+    score = score_case("c", expected, actual)
+    fields = {name: (t.correct, t.total) for name, t in score.fields.items()}
+    assert (score.visits_matched, fields["service_visit.service_date"]) == (1, (1, 3))
+    assert fields["service_visit.repair_order_number"] == (0, 3)
+
+
+def test_two_visits_on_one_day_with_one_km_pair_on_their_ro() -> None:
+    # Volvo: two ROs on 2021-02-02 at 9464 km; date + km must not pair the first one with the wrong RO.
+    visit = lambda ro: {"repair_order_number": ro, "service_date": "2021-02-02", "odometer_reading": 9464}  # noqa: E731
+    score = score_case(
+        "c",
+        {"service_visits": [visit("2610"), visit("2612")]},
+        {"service_visits": [visit("2612"), visit("2610")]},
+    )
+    assert score.fields["service_visit.repair_order_number"].correct == 2 and not score.mismatches
 
 
 def test_dataset_template_is_scorable() -> None:

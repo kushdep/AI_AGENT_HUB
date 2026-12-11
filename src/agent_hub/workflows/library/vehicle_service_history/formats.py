@@ -160,7 +160,15 @@ class ValueMap(BaseModel):
 
 
 # Step P4: visit fields a document's summary table may give, and the shape a value must have to be taken.
-SUMMARY_FIELDS = ("service_date", "delivery_date", "odometer_reading", "dealer_name")
+# workshop_service_type: the workshop's own visit category words (RO Type, RO Sub Type), for the visit rules.
+SUMMARY_FIELDS = (
+    "service_date",
+    "delivery_date",
+    "odometer_reading",
+    "dealer_name",
+    "dealer_city",
+    "workshop_service_type",
+)
 
 
 class DocumentLayout(BaseModel):
@@ -337,7 +345,9 @@ def detect_format(
     2. else, with a ``hint``, the hinted brand's best profile at or above ``HINT_THRESHOLD``;
     3. else unknown (step T4).
 
-    Ties go to the hinted brand, then to the larger signature (more evidence), then to the id. Scores are
+    Ties go to the hinted brand, then to a checked signature (a shipped profile over a tenant draft drafted
+    from the same export before the profile existed: Skoda), then to the larger signature (more evidence),
+    then to the id. Scores are
     rounded to 2 decimals before they are compared, as they are reported.
     """
     found = {normalise_header(h) for h in header if h}
@@ -349,7 +359,7 @@ def detect_format(
         hinted = hint is not None and same_brand(hint, profile.brand)
         if hits or hinted:  # the hinted brand's profiles are kept even at 0 (reported, and T4's context)
             scored.append((round(hits / len(keys), 2), hinted, len(keys), profile))
-    scored.sort(key=lambda s: (-s[0], not s[1], -s[2], s[3].id))
+    scored.sort(key=lambda s: (-s[0], not s[1], not s[3].signature_checked, -s[2], s[3].id))
     view = lambda s: {"profile": s[3].id, "brand": s[3].brand, "score": s[0]}  # noqa: E731
     best_hinted = next((s for s in scored if s[1]), None)
     chosen = scored[0] if scored and scored[0][0] >= MATCH_THRESHOLD else None

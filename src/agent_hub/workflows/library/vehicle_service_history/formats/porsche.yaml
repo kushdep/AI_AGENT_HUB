@@ -1,0 +1,32 @@
+# Format profile for the Porsche PCSS/PQIS vehicle job history (a scanned one-page print), written by hand from
+# porsche.pdf. One row per job: Repair Start | Repair End | Dealer (code) | Mileage ("39115 km") | DMS order
+# number, then its Repair / Documentation / Campaign / Maintenance lines with Location: and Symptom:.
+# Signature: only labels that survive OCR ("Vehicle identification number" comes out misspelt).
+id: porsche_pdf_v1
+brand: Porsche
+title: Porsche PCSS Vehicle Job History (PDF)
+source: Porsche PCSS job management (PQIS) print
+source_kind: pdf
+status: Draft from one sample
+signature_checked: true
+signature:
+- PCSS
+- PQIS
+- Annotation
+- Order type
+- Model year
+- Repair Start
+- Repair End
+- Dealer
+- Mileage
+- DMS order number
+- Location
+- Symptom
+- Documentation
+- Campaign
+- Maintenance/Inspection
+- Total warranty repair days
+document:
+  # A job row starts with its Repair Start date (OCR may join two rows' dates on one line: 30/06 + 17/06/2022).
+  visit_start:
+  - '^\|\s*\d{2}/\d{2}/\d{4}\b'

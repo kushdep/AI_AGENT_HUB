@@ -14,7 +14,7 @@ sections describe the code before this change; see "As built" at the end.
 Code: `_multipart_input` in [workflows.py](../../src/agent_hub/api/routers/workflows.py).
 
 - `POST /v1/workflows/vehicle-service-history/invoke` takes multipart `documents[]`.
-- Limits: at most 20 files (`MAX_FILES`; the workflow input also says `maxItems: 20`) and at most **25 MB for the
+- Limits: at most 20 files (`MAX_FILES`; the workflow input also says `maxItems: 20`) and at most **100 MB for the
   whole request** (`max_upload_bytes` in settings, enforced by the body-size middleware).
 - Each file is saved to the tenant's file store for 24 hours (`UPLOAD_TTL_S`). The store computes a SHA-256, but
   the file reference passed into the workflow (`file_id, name, content_type, size, kind`) does not include it.

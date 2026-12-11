@@ -13,6 +13,9 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import posixpath
+import re
+import zipfile
 from typing import Any, Literal
 
 import httpx
@@ -22,16 +25,26 @@ from agent_hub.common.egress import EgressBlocked
 from agent_hub.common.tool_specs import SideEffect
 from agent_hub.documents import docling, layout
 from agent_hub.documents import ocr as ocr_engine
-from agent_hub.documents.extract import DocumentError, extract
+from agent_hub.documents.extract import PDFIUM_LOCK, DocumentError, extract
 from agent_hub.documents.filetypes import Kind, detect
 from agent_hub.tools.context import InternalService, ToolExecContext
 from agent_hub.tools.errors import ToolFailure, unavailable
 from agent_hub.tools.native.decorator import hub_tool
 
-MAX_FILE_BYTES = 50 * 1024 * 1024
+MAX_FILE_BYTES = 100 * 1024 * 1024
 TEXT_TTL_S = 3600
 PAGE_IMAGE_TTL_S = 3600
 PREVIEW_CHARS = 2000
+# B1 (vehicle-service-history accuracy-speed plan R4): pictures in a DOCX / XLSX (screenshots of DMS pages,
+# whole service records pasted as images) go to the vision step as pages. Small ones are logos and icons.
+MAX_OFFICE_IMAGES = 40
+MIN_OFFICE_IMAGE_BYTES = 8_000
+_OFFICE_IMAGE_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+}
 
 
 class ExtractArgs(BaseModel):
@@ -213,6 +226,11 @@ class ParseArgs(BaseModel):
     ocr_lang: list[str] = Field(default_factory=list, max_length=8, description="OCR languages, e.g. ['en']")
     max_chars: int = Field(default=400_000, ge=1000, le=2_000_000, description="Cap on the stored Markdown")
     trace: bool | None = Field(default=False, description="Debug run: return why each page got its form")
+    vision_forms: list[Literal["screenshot", "image", "scan"]] = Field(
+        default_factory=list,
+        max_length=3,
+        description="Also send pages of these forms to the vision model, however much OCR read on them",
+    )
 
 
 class ParsedPage(BaseModel):
@@ -278,14 +296,15 @@ def _page_count(data: bytes, kind: str) -> int:
         return 0
     import pypdfium2 as pdfium
 
-    try:
-        pdf = pdfium.PdfDocument(data)
-    except Exception as exc:
-        raise DocumentError("DOCUMENT_INVALID", f"Could not open the PDF: {exc}") from exc
-    try:
-        return len(pdf)
-    finally:
-        pdf.close()
+    with PDFIUM_LOCK:
+        try:
+            pdf = pdfium.PdfDocument(data)
+        except Exception as exc:
+            raise DocumentError("DOCUMENT_INVALID", f"Could not open the PDF: {exc}") from exc
+        try:
+            return len(pdf)
+        finally:
+            pdf.close()
 
 
 def _text_layer(data: bytes, kind: str) -> dict[int, int]:
@@ -294,18 +313,19 @@ def _text_layer(data: bytes, kind: str) -> dict[int, int]:
         return {}
     import pypdfium2 as pdfium
 
-    try:
-        pdf = pdfium.PdfDocument(data)
-    except Exception:
-        return {}
-    try:
-        out = {}
-        for i in range(len(pdf)):
-            text = pdf[i].get_textpage().get_text_range()
-            out[i + 1] = len("".join(text.split()))
-        return out
-    finally:
-        pdf.close()
+    with PDFIUM_LOCK:
+        try:
+            pdf = pdfium.PdfDocument(data)
+        except Exception:
+            return {}
+        try:
+            out = {}
+            for i in range(len(pdf)):
+                text = pdf[i].get_textpage().get_text_range()
+                out[i + 1] = len("".join(text.split()))
+            return out
+        finally:
+            pdf.close()
 
 
 def _png_pages(data: bytes, kind: Kind, pages: list[int]) -> list[tuple[int, bytes]]:
@@ -317,42 +337,149 @@ def _png_pages(data: bytes, kind: Kind, pages: list[int]) -> list[tuple[int, byt
     return rendered
 
 
+def _office_images(data: bytes, kind: str) -> list[tuple[str, bytes]]:
+    """``(content type, bytes)`` of the pictures a DOCX or XLSX shows, in the order it shows them."""
+    if kind not in ("docx", "xlsx"):
+        return []
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        return []
+    names = set(archive.namelist())
+    if kind == "docx":
+        parts = ["word/document.xml"]
+    else:  # one drawing per sheet, numbered
+        drawings = [n for n in names if re.fullmatch(r"xl/drawings/drawing\d+\.xml", n)]
+        parts = sorted(drawings, key=lambda n: int(re.sub(r"\D", "", n)))
+    out: list[tuple[str, bytes]] = []
+    seen: set[str] = set()
+    for part in parts:
+        folder, file = posixpath.split(part)
+        rels_name = f"{folder}/_rels/{file}.rels"
+        if part not in names or rels_name not in names:
+            continue
+        rels = archive.read(rels_name).decode("utf-8", "replace")
+        targets = {
+            m.group(1): posixpath.normpath(posixpath.join(folder, m.group(2)))
+            for m in re.finditer(r'<Relationship\b[^>]*?Id="([^"]+)"[^>]*?Target="([^"]+)"', rels)
+        }
+        for rid in re.findall(r'r:embed="([^"]+)"', archive.read(part).decode("utf-8", "replace")):
+            target = targets.get(rid)
+            kind_of = _OFFICE_IMAGE_TYPES.get(posixpath.splitext(target or "")[1].lower())
+            if target is None or kind_of is None or target in seen or target not in names:
+                continue
+            seen.add(target)
+            blob = archive.read(target)
+            if len(blob) >= MIN_OFFICE_IMAGE_BYTES:
+                out.append((kind_of, blob))
+            if len(out) >= MAX_OFFICE_IMAGES:
+                return out
+    return out
+
+
+# B2 (vehicle-service-history accuracy-speed plan R5): a long PDF is converted in page chunks, two at a time;
+# a chunk that fails is tried once more on its own, and one that still fails leaves only its pages out.
+CHUNK_FROM_PAGES = 12
+CHUNK_PAGES = 10
+CHUNKS_AT_ONCE = 2
+# B3: OCR only where a PDF page's own text layer is short (a scan, or a page that is mostly a picture).
+OCR_BELOW_CHARS = 200
+
+
 async def _convert(
-    ctx: ToolExecContext, service: InternalService, data: bytes, name: str, args: ParseArgs, page_count: int
+    ctx: ToolExecContext,
+    service: InternalService,
+    data: bytes,
+    name: str,
+    args: ParseArgs,
+    page_count: int,
+    own_text: dict[int, int] | None = None,
 ) -> docling.Conversion:
+    """``own_text``: a PDF's text-layer characters per page; a request whose pages all have
+    ``OCR_BELOW_CHARS`` asks for no OCR (B3: OCR of a digital page costs time and reads nothing new)."""
+
+    def ocr(first: int, last: int) -> bool:
+        if not args.do_ocr or args.force_ocr or not own_text:
+            return args.do_ocr
+        return any(own_text.get(n, 0) < OCR_BELOW_CHARS for n in range(first, last + 1))
+
     url = service.base_url + service.paths.get("convert", "/v1/convert/source")
     timeout = max(5.0, min(float(PARSE_TIMEOUT_S), ctx.remaining() - 2)) if ctx.deadline else PARSE_TIMEOUT_S
     headers = {"Accept": "application/json", **service.headers}
     async with service.http(timeout_s=timeout) as http:
-        for page_breaks in (True, False):
-            body = docling.request_body(
-                data,
-                name,
-                do_ocr=args.do_ocr,
-                force_ocr=args.force_ocr,
-                ocr_lang=args.ocr_lang,
-                page_breaks=page_breaks,
+        if page_count <= CHUNK_FROM_PAGES:
+            return await _convert_once(
+                http, url, headers, data, name, args, page_count, None, ocr(1, page_count)
             )
-            try:
-                response = await http.post(url, json=body, headers=headers)
-            except EgressBlocked as exc:
-                raise ToolFailure(
-                    "TOOL_TARGET_BLOCKED", f"docling-serve is not reachable: {exc.reason}."
-                ) from exc
-            except (httpx.TimeoutException, TimeoutError) as exc:
-                raise ToolFailure(
-                    "TOOL_TIMEOUT", "docling-serve did not answer in time.", retryable=True
-                ) from exc
-            except httpx.HTTPError as exc:
-                raise ToolFailure(
-                    "TOOL_REMOTE_ERROR",
-                    f"docling-serve request failed: {type(exc).__name__}.",
-                    retryable=True,
-                ) from exc
-            # Servers without the page-break option reject it; retry once without page markers.
-            if response.status == 422 and page_breaks:
-                continue
-            break
+        ranges = [(a, min(a + CHUNK_PAGES - 1, page_count)) for a in range(1, page_count + 1, CHUNK_PAGES)]
+        gate = asyncio.Semaphore(CHUNKS_AT_ONCE)
+
+        async def chunk(pages: tuple[int, int]) -> docling.Conversion | ToolFailure:
+            async with gate:
+                for attempt in (1, 2):
+                    try:
+                        return await _convert_once(
+                            http, url, headers, data, name, args, 0, pages, ocr(*pages)
+                        )
+                    except ToolFailure as exc:
+                        if attempt == 2 or not exc.retryable:
+                            return exc
+                raise AssertionError("unreachable")
+
+        results = await asyncio.gather(*(chunk(r) for r in ranges))
+    parts = [r for r in results if isinstance(r, docling.Conversion)]
+    if not parts:
+        failure = next(r for r in results if isinstance(r, ToolFailure))
+        raise failure
+    merged = docling.merge(parts, page_count)
+    for (a, b), result in zip(ranges, results, strict=True):
+        if isinstance(result, ToolFailure):
+            merged.status = "partial_success"
+            merged.errors.append(f"pages {a}-{b} were not converted: {result}")
+    return merged
+
+
+async def _convert_once(
+    http: Any,
+    url: str,
+    headers: dict[str, str],
+    data: bytes,
+    name: str,
+    args: ParseArgs,
+    page_count: int,
+    pages: tuple[int, int] | None,
+    do_ocr: bool,
+) -> docling.Conversion:
+    for page_breaks in (True, False):
+        body = docling.request_body(
+            data,
+            name,
+            do_ocr=do_ocr,
+            force_ocr=args.force_ocr,
+            ocr_lang=args.ocr_lang,
+            page_breaks=page_breaks,
+            page_range=pages,
+        )
+        try:
+            response = await http.post(url, json=body, headers=headers)
+        except EgressBlocked as exc:
+            raise ToolFailure(
+                "TOOL_TARGET_BLOCKED", f"docling-serve is not reachable: {exc.reason}."
+            ) from exc
+        except (httpx.TimeoutException, TimeoutError) as exc:
+            raise ToolFailure(
+                "TOOL_TIMEOUT", "docling-serve did not answer in time.", retryable=True
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise ToolFailure(
+                "TOOL_REMOTE_ERROR",
+                f"docling-serve request failed: {type(exc).__name__}.",
+                retryable=True,
+            ) from exc
+        # Servers without the page-break option reject it; retry once without page markers.
+        if response.status == 422 and page_breaks:
+            continue
+        break
     if response.status >= 500:
         raise ToolFailure(
             "TOOL_REMOTE_ERROR", f"docling-serve returned HTTP {response.status}.", retryable=True
@@ -360,7 +487,9 @@ async def _convert(
     if response.status >= 400:
         raise ToolFailure("PARSE_FAILED", f"docling-serve rejected the document (HTTP {response.status}).")
     try:
-        return docling.parse_response(response.json(), page_count=page_count)
+        return docling.parse_response(
+            response.json(), page_count=page_count, first_page=pages[0] if pages else 1
+        )
     except ValueError as exc:
         code = exc.code if isinstance(exc, docling.DoclingError) else "PARSE_FAILED"
         raise ToolFailure(code, str(exc)) from exc
@@ -392,8 +521,8 @@ async def parse_document(args: ParseArgs, ctx: ToolExecContext) -> ParseResult:
         page_count = await asyncio.to_thread(_page_count, data, kind)
     except DocumentError as exc:
         raise ToolFailure(exc.code, str(exc)) from exc
-    conversion = await _convert(ctx, service, data, stored.name, args, page_count)
     own_text = await asyncio.to_thread(_text_layer, data, kind)
+    conversion = await _convert(ctx, service, data, stored.name, args, page_count, own_text)
 
     paged = kind in PAGED_KINDS
     pages = []
@@ -428,7 +557,9 @@ async def parse_document(args: ParseArgs, ctx: ToolExecContext) -> ParseResult:
     sections = layout.sections(
         [layout.PageForm(p.n, p.form, p.label) for p in pages]  # type: ignore[arg-type]
     )
-    low_numbers = [p.n for p in pages if p.quality == "low"]
+    # B7 (accuracy-speed plan R17): OCR text of a scan passes the character count yet misreads ("MBJUYMM1S"
+    # for a VIN, an invoice read as the RO); pages of the forms asked for go to the vision model as well.
+    low_numbers = [p.n for p in pages if p.quality == "low" or (paged and p.form in args.vision_forms)]
     if paged and not pages and len(conversion.markdown) < args.min_page_chars:
         low_numbers = list(range(1, max(page_count, 1) + 1))
     low: list[LowQualityParsedPage] = []
@@ -455,6 +586,23 @@ async def parse_document(args: ParseArgs, ctx: ToolExecContext) -> ParseResult:
                     n=n,
                     chars=chars.get(n, 0),
                     image_file_id=image_id,
+                )
+            )
+    if ctx.files is not None and (pictures := await asyncio.to_thread(_office_images, data, kind)):
+        # Numbered after the text's own pages, so a transcript is added to the text, never put in its place.
+        first = max((p.n for p in pages), default=0) + 1
+        for n, (content_type_of, blob) in enumerate(pictures, start=first):
+            suffix = content_type_of.split("/")[1]
+            image = await ctx.files.put(
+                ctx.tenant_id,
+                f"{stored.name}.image-{n}.{suffix}",
+                content_type_of,
+                blob,
+                ttl_s=PAGE_IMAGE_TTL_S,
+            )
+            low.append(
+                LowQualityParsedPage(
+                    document=stored.name, file_id=args.file_id, n=n, chars=0, image_file_id=str(image.id)
                 )
             )
 

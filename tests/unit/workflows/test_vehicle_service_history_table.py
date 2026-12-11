@@ -71,9 +71,10 @@ def test_split_and_pair() -> None:
         "Brake pads, rear removed+reinstalled",
         "GFF/Guided Functions",
     ]
-    # Each list sorted on its own (descriptions A-Z, codes 0-9): position does not pair them.
+    # Each list sorted on its own (descriptions A-Z, codes 0-9): position does not pair them, so each
+    # code is kept as a line of its own.
     assert pair(["Battery loaded", "GFF/Guided functions"], ["01500000", "27061900"]) == (
-        [("Battery loaded", None), ("GFF/Guided functions", None)],
+        [("Battery loaded", None), ("GFF/Guided functions", None), (None, "01500000"), (None, "27061900")],
         True,
     )
     # Codes sorted on their own while descriptions are only nearly sorted (case): still not paired.
@@ -81,6 +82,12 @@ def test_split_and_pair() -> None:
         ["EDGE PRO 5W30", "ADDITIVE", "DUST FILT.", "Distill Water", "SCREW"],
         ["03L115562", "1K0129620D", "D 00940104", "G 000115A2", "OL3395802"],
     )[1]
+    # One distinct value on a side (VW "FOOTMATS, FOOTMATS"): every order pairs the same, so pair.
+    assert pair(["FOOTMATS", "FOOTMATS"], ["5NA061512A 82V", "5NC061502  82V"]) == (
+        [("FOOTMATS", "5NA061512A 82V"), ("FOOTMATS", "5NC061502  82V")],
+        False,
+    )
+    assert pair(["REMOVE CHARGES", "REFIT CHARGES"], ["80000", "80000"])[1] is False
     assert pair(["Oil change", "Air filter"], ["OC-1", "AF-2"]) == (
         [("Oil change", "OC-1"), ("Air filter", "AF-2")],
         False,
@@ -101,7 +108,8 @@ def test_visit_per_row_export() -> None:
         "Audi",  # from the VIN's manufacturer code; the sheet has no make column
     )
     assert "x@example.com" not in str(extraction)
-    assert extraction["extras"] == [{"name": "Sold Dealer Name", "value": "AUDI CHENNAI"}]
+    assert extraction["extras"] == []
+    assert vehicle["selling_dealer_name"] == "AUDI CHENNAI"
     pdi, brakes = extraction["service_visits"]
     assert pdi["hints"]["service_category"] == "PDI"
     assert pdi["lines"][0]["operation_code"] == "67024999"  # a single line keeps its code
@@ -112,12 +120,18 @@ def test_visit_per_row_export() -> None:
         6000.0,
         5494.84,
     )
-    assert [(line["line_type"], line.get("operation_description") or line.get("part_description"))
+    # The codes are sorted apart from the descriptions, so each is kept as a line of its own.
+    assert [(line["line_type"], line.get("operation_description") or line.get("part_description")
+             or line.get("operation_code") or line.get("part_number"))
             for line in brakes["lines"]] == [
         ("labour", "Brake pads, rear removed+reinstalled"),
         ("labour", "Rear brake discs removed+reinstalled"),
+        ("labour", "46382050"),
+        ("labour", "46532050"),
         ("part", "BRAKE DISC"),
         ("part", "BRK LINING"),
+        ("part", "3AA698451A"),
+        ("part", "5Q0615601G"),
     ]  # fmt: skip
     assert any("codes were not attached" in note for note in reading.notes)
 
@@ -166,12 +180,15 @@ def test_fix7_a_row_listing_several_parts_is_split() -> None:
         for line in first["lines"]
         if line["line_type"] == "part"
     ]
-    # A comma inside a part name makes 4 descriptions for 3 codes: the codes are left off, not mispaired.
+    # A comma inside a part name makes 4 descriptions for 3 codes: the codes are kept apart, not mispaired.
     assert parts == [
         (None, "OIL FILTER"),
         (None, "ENGINE OIL 5W40"),
         (None, "BUTT CONNECTOR"),
         (None, "WATERTIGHT"),
+        ("P-30", None),
+        ("P-10", None),
+        ("P-20", None),
     ]
     labour = [line["operation_description"] for line in first["lines"] if line["line_type"] == "labour"]
     assert labour == ["Maintenance Service", "WHEEL ALIGNMENT", "Washing"]
@@ -180,6 +197,21 @@ def test_fix7_a_row_listing_several_parts_is_split() -> None:
         ("P-10", "AIR FILTER"),
     ]
     assert any("split into lines" in note for note in reading.notes)
+
+
+def test_skoda_totals_row_and_repeated_invoice_rows() -> None:
+    header = ["VIN", "RO No", "RO Creation Date", "KMS", "Invoice No", "Part No", "Part Description"]
+    rows = [
+        ["Totals", "", "", "", "", "", ""],  # a sums row right under the header is no visit
+        # One repair order printed once per invoice with the same lists: its parts are counted once.
+        ["V1", "RO-1", "10/01/2024", "100", "PIB1", "5JL807217A, 5JL823031", "COVER, HOOD"],
+        ["V1", "RO-1", "10/01/2024", "100", "PWIB1", "5JL807217A, 5JL823031", "COVER, HOOD"],
+    ]  # fmt: skip
+    reading = read_sheets([sheet(header, rows)])
+    assert reading.extraction is not None
+    (visit,) = reading.extraction["service_visits"]
+    # Both lists sorted: 2 descriptions and 2 codes kept apart, once each (not 8).
+    assert len([line for line in visit["lines"] if line["line_type"] == "part"]) == 4
 
 
 def test_sheets_that_are_not_service_tables_are_left_to_the_model() -> None:
@@ -262,7 +294,8 @@ def test_delivery_date_position_and_service_package() -> None:
     assert (pdi.service_package, pdi.service_number) == (None, None)
     assert (brakes.service_package, brakes.service_number) == ("3rd Service", 3)
     # "BRAKE DISC" and "BRK LINING" name no side; they take Rear from their visit's labour lines.
-    assert [(line.component, line.position) for line in brakes.lines] == [
+    described = [line for line in brakes.lines if line.operation_description or line.part_description]
+    assert [(line.component, line.position) for line in described] == [
         ("Brake Pads", "Rear"),
         ("Brake Discs / Drums", "Rear"),
         ("Brake Discs / Drums", "Rear"),
@@ -590,7 +623,7 @@ async def test_read_table_reports_the_t7_to_t9_events() -> None:
     details = ctx.audit_details
     assert details["layouts"] == {"csv": "visit_per_row"} and details["visit_keys"] == {"csv": {"ro": 2}}
     assert details["rows_continued"] == {"csv": 0}
-    assert details["lines_by_type"] == {"labour": 3, "part": 2, "other": 0}
+    assert details["lines_by_type"] == {"labour": 5, "part": 4, "other": 0}  # 4 codes kept on their own
     assert details["visits_codes_unattached"] == sheet.codes_unattached
     assert details["visits_tax_added"] == sheet.tax_added and details["visits_tax_from_lines"] == 0
 
@@ -705,12 +738,11 @@ def test_t11_make_from_column_profile_or_vin() -> None:
     # The brand given disagrees with the export (hint_matched false): the brand is not used, the VIN is.
     vehicle, how = read(AUDI_ROWS, brand="Maruti")
     assert (vehicle["make"], how["make_source"], how["profile_brand"]) == ("Audi", "vin", None)
-    # Brand given and format agree, the VIN names another make: the format's brand, with a conflict note.
+    # Brand given and format agree, the VIN names another make of the group: the VIN's make (R12).
     skoda = [_audi(VIN="TMBJJ7NE0L0000001")]
     reading = read_sheets([{"name": "Sheet1", "rows": [AUDI_HEADER, *skoda]}], brand="Audi")
-    assert reading.extraction["vehicle"]["make"] == "Audi"
-    assert reading.vehicle_read["make_conflict"] == "Skoda"
-    assert any("The VIN's manufacturer code names Skoda" in n for n in reading.notes)
+    assert (reading.extraction["vehicle"]["make"], reading.vehicle_read["make_source"]) == ("Skoda", "vin")
+    assert any("The export format is Audi's; the VIN's make was kept." in n for n in reading.notes)
 
 
 async def test_t10_t11_events() -> None:
@@ -770,3 +802,62 @@ def test_a_lines_sub_header_under_each_visit_does_not_cut_off_the_visits_after_i
     visits = (read_sheets([{"name": "Sheet1", "rows": rows}]).extraction or {})["service_visits"]
     # Not cut off at the first sub-header. (This layout's lines are not read as lines yet.)
     assert {"RO1000001", "RO1000002"} <= {v.get("repair_order_number") for v in visits}
+
+
+def test_b6_a_sheet_of_visit_blocks_is_read_block_by_block() -> None:
+    def visit(ro: str, day: str, km: str, parts: list[list[str]], labour: list[list[str]]) -> list[list[str]]:
+        return [
+            ["Visit Details"], ["Repair Order Number", ro], ["Repair Order Date", day], ["Mileage", km],
+            ["Service Recommendations", "count : 1"], ["1", "1ST FREE SERVICE"],
+            ["Parts Details", f"count : {len(parts)}"], ["Index", "Part Number", "Description", "Qty"],
+            ["1", "Part Number", "Part Description", "Quantity"], *parts,
+            ["Labour Details", f"count : {len(labour)}"], ["Index", "Description", "Qty"], *labour,
+        ]  # fmt: skip
+
+    rows = [
+        ["Vehicle Details"], ["VIN", "MZBFF811VNN174584"], ["Registration Number", "UP14FC0842"],
+        *visit("R202208727", "2022-07-08 09:41:04", "518", [], [["1", "FREE SERVICE", "1"]]),
+        *visit("R202207459", "26-Nov-2022", "5402", [["1", "28113C7000", "FILTER-AIR CLEANER", "1.00"]],
+               [["1", "Washing", "1"], ["2", "ROAD TEST", "1"]]),
+    ]  # fmt: skip
+    reading = read_sheets([{"name": "Service Reports", "rows": rows}])
+    assert reading.extraction is not None and reading.visit_reads[0]["layout"] == "blocks"
+    vehicle = reading.extraction["vehicle"]
+    assert (vehicle["vin"], vehicle["registration_number"], vehicle["make"]) == (
+        "MZBFF811VNN174584",
+        "UP14FC0842",
+        "Kia",
+    )
+    first, second = reading.extraction["service_visits"]
+    assert (first["repair_order_number"], first["odometer_reading"], first["lines"]) == (
+        "R202208727",
+        "518",
+        [{"line_type": "labour", "operation_code": None, "operation_description": "FREE SERVICE"}],
+    )
+    assert second["lines"][0] == {
+        "line_type": "part",
+        "part_number": "28113C7000",
+        "part_description": "FILTER-AIR CLEANER",
+        "part_quantity": 1.0,
+    }
+    assert [line["operation_description"] for line in second["lines"][1:]] == ["Washing", "ROAD TEST"]
+
+
+def test_f1_broken_header_words_and_a_code_before_the_description() -> None:
+    assert role_of("Descripti on") == role_of("Description") and role_of("Technicia n Name") is None
+    header = ["RO Num", "Created On", "Mileage", "Descripti on", "P/L", "Qty", "P/L Amount"]
+    rows = [
+        header,
+        ["SW1", "15.12.2025", "29401", "C00067850 -BLADE-RR WPR", "P", "1", "969.99"],
+        ["SW1", "15.12.2025", "29401", "SBLT0120- Sublet MISC", "L", "1", "604.16"],
+        ["SW1", "15.12.2025", "29401", "GLOST4PM4 5-Paid Service/4 5000 KM Diesel", "L", "1", "4661"],
+    ]
+    reading = read_sheets([{"name": "Sheet1", "rows": rows}])
+    assert reading.extraction is not None
+    lines = reading.extraction["service_visits"][0]["lines"]
+    assert [(line.get("part_number") or line.get("operation_code"),
+             line.get("part_description") or line.get("operation_description")) for line in lines] == [
+        ("C00067850", "BLADE-RR WPR"),
+        ("SBLT0120", "Sublet MISC"),
+        (None, "GLOST4PM4 5-Paid Service/4 5000 KM Diesel"),  # a wrapped code, no dash after it
+    ]  # fmt: skip

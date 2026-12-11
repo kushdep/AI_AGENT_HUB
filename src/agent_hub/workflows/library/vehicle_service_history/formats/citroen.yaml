@@ -1,0 +1,36 @@
+# Format profile for the Citroën (Stellantis India) "VEHICLE SERVICE HISTORY" PDF, written by hand from
+# citroen.pdf: a History Summary table (one row per RO, with the servicing dealer and city) and then one
+# label/value block per RO (RO Num, RO Type, Visit Type, VOC) with its parts and labour lines.
+id: citroen_pdf_v1
+brand: Citroën
+title: Citroën Vehicle Service History (PDF)
+source: Dealer DMS service-history print
+source_kind: pdf
+status: Draft from one sample
+signature_checked: true
+# "Citroën" and "CNG Fitted" tell it from Jeep's print of the same DMS (jeep.yaml).
+signature:
+- Citroën
+- CNG Fitted
+- Selling Dealer
+- Date of Sale
+- History Summary
+- RO Number
+- RO Sub Type
+- Service Dealer
+- RO Num
+- RO Open Date
+- Visit Type
+- Issue Type
+document:
+  summary_key:
+  - RO Number
+  summary_with:
+  - Service Dealer
+  summary_fields:
+    service_date: [Open Date]
+    delivery_date: [Close Date]
+    odometer_reading: [Odometer Reading]
+    dealer_name: [Service Dealer]
+    dealer_city: [City]
+    workshop_service_type: [RO Type, RO Sub Type]

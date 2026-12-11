@@ -20,48 +20,28 @@ sections:
   parameters: 8
 summary: 42 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM PDF Data Elements
   Standardized & Validated | Volvo Cars Aftersales Service & Repair Architecture | ETL & Report Extraction Ready
-signature_checked: false
+signature_checked: true
+# Labels printed in VOLVO.pdf (Vehicle Repair Card); was the dictionary's descriptions, and Skoda's sheet signature outscored it on this PDF.
 signature:
-- VIN
-- Reg. No.
-- Vehicle Model & Variant
-- Color
-- Engine number
-- Customer name
-- Customer Address
-- Sold dealer Code
-- Sold dealer name
-- Invoice Date & warranty Expiry Date
-- Service Events (counts)
-- Repair order Number
-- Repair order Date
-- Service Dealer Name
-- Service Dealer Location
-- Service supervisor name
-- Odometer Reading
-- Billing Invoice no.
+- Vehicle Repair Card
+- Sl. No.
+- RO Number
+- RO Date
+- Serviced Dealer
+- Dealer Location
+- Supervisor
+- KMS
+- Invoice No.
 - Invoice Date
-- Amount
-- Bill type
-- Billing Remarks/ Diclaimer
-- Details of Malfunction/ Customer complaint / Customer Concern
-- Parts number
-- Part description
-- Part quantity
-- Part amount
-- Labour description
-- Repair type
+- Warranty Claims
+- Billing Remarks
+- Details Of Malfunction
+- Customer Concern
+- Details Of Parts Used
+- Part Description
 - Issue Type
-- Labour Amount
-- Warranty claim info
-- Repair category
-- Total Part amount
-- Total labour amount
-- Other amount
-- Kms run per day
-- Avg Cost per mileage/kms
-- Customer satisfaction Score
-- Repeat Repairs
+- Reg. No.
+- VIN
 fields:
 - name: VIN (Vehicle Identification Number)
   section: Vehicle & Ownership Details
@@ -190,7 +170,7 @@ fields:
   tier: null
   maps_to: null
   targets:
-    Sold dealer name: null
+    Sold dealer name: vehicle.selling_dealer_name
 - name: Invoice Date & Warranty Expiry Date
   section: Vehicle & Ownership Details
   data_type: Date / Range

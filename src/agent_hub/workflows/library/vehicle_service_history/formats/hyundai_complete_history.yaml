@@ -1,0 +1,34 @@
+# Hyundai "Complete Service History" report, written by hand from "hyndayi. 3 formats.pdf" pages 13-21: Vehicle
+# Details, Insurance and a Visit Summary, then one "Visit N of M - <RO No> | <date> | <work type>" section per
+# repair order (Vehicle & Customer, Service Details, Mileage, Labor Charges, Parts Used, Demand / Complaint
+# Codes, Deferred Jobs, Service Flags). hyundai.yaml stays the GDMS screen (pages 1-12 are its screenshots,
+# which Docling leaves as pictures: no text to read there).
+id: hyundai_complete_history_pdf_v1
+brand: Hyundai
+title: Hyundai Complete Service History (PDF)
+source: Service history report
+source_kind: pdf
+status: Draft from one sample
+signature_checked: true
+signature:
+- Hyundai
+- Complete Service History
+- Vehicle Details
+- Visit Summary
+- Service Details
+- Billing No
+- Billing Date
+- Process Status
+- Quick Service
+- SA Emp No
+- Entry Mileage
+- Exit Mileage
+- Previous Mileage
+- Labor Charges
+- Parts Used
+- Demand / Complaint Codes
+- Deferred Jobs
+- Service Flags
+document:
+  visit_start:
+  - '^#*\s*Visit\s+\d+\s+of\s+\d+\b'

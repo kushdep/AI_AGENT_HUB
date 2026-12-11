@@ -20,26 +20,17 @@ sections:
   parameters: 3
 summary: 19 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM PDF Data Elements
   Standardized & Validated | Tata Motors Aftersales Service & Repair Architecture | ETL & Report Extraction Ready
-signature_checked: false
+signature_checked: true
+# Labels printed in TATA.pdf (was the dictionary's descriptions; scored 0.5).
+# Labels printed in TATA.pdf that JLR's prints of the same Siebel DMS do not carry, plus SH # and Service Date (JLR's report scored 0.74 on the fuller list).
 signature:
-- Chass Number
-- Registration Number
-- Model
-- Selling Date
-- Sale Date
-- Service entry
+- Reg .No
+- 'SH #'
+- Service Date
 - Servicing Dealer
-- odometer in
-- Status
-- Customer voice
-- Complaint code
-- Complaint description
-- 'Repeat Conplaint: Y/N'
-- Job code
-- Job descriptions
-- Billing type
-- Subcontractedb
-- remarks
+- Service Type
+- Special Observations
+- Subcontracted
 fields:
 - name: Chassis Number (VIN)
   section: Vehicle & Ownership Details

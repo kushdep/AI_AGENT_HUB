@@ -8,7 +8,7 @@ Values are unrounded (DP-30); the PDF rounds for display. Missing is never turne
 from __future__ import annotations
 
 import itertools
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from datetime import date
 from typing import Any
 
@@ -88,6 +88,8 @@ def _event_row(e: Event) -> dict[str, Any]:
         "dealer_name": e.dealer_name,
         "dealer_city": e.dealer_city,
         "settlement_type": e.settlement,
+        # Who paid lines other than the visit's payer (a warranty part on a customer-paid visit).
+        "line_billing": sorted({b for ln in e.lines if (b := ln.get("billing_type")) and b != e.settlement}),
         "repair_order_number": e.ro,
         "total_invoice_amount": e.invoice,
         "total_parts_amount": e.parts,
@@ -120,9 +122,12 @@ def interventions(events: list[Event], actions: tuple[str, ...]) -> list[dict[st
             labour, labour_partial = _line_sum(lines, "labour")
             costed = [x for x in (parts, labour) if x is not None]
             first = lines[0]
+            billed = Counter(b for ln in lines if (b := ln.get("billing_type")))
             rows.append(
                 {
                     **_event_row(e),
+                    # The component's own lines say who paid it when they print it; else the visit's payer.
+                    "settlement_type": billed.most_common(1)[0][0] if billed else e.settlement,
                     "component_id": cid,
                     "component": first.get("component"),
                     "label": component_label(first),
@@ -375,6 +380,14 @@ def compute(p: Prepared, cfg: dict[str, Any]) -> dict[str, dict[str, Any]]:
     qty, known_qty = _known([ln.get("part_quantity") for ln in part_lines])
     if not cov.get("lines"):
         put(unavailable("DM-015", "total_parts_replaced", "No labour or part lines are recorded."))
+    elif part_lines and not known_qty:  # no quantity anywhere: a sum of 0 would read as "no parts"
+        put(
+            unavailable(
+                "DM-015",
+                "total_parts_replaced",
+                f"{len(part_lines)} replaced part line(s) are recorded, none with a quantity.",
+            )
+        )
     else:
         missing = len(part_lines) - known_qty
         put(

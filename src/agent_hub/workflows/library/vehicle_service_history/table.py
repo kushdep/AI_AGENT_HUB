@@ -199,17 +199,23 @@ def pair(descriptions: list[str], codes: list[str]) -> tuple[list[tuple[str | No
 
     DMS exports often sort each list on its own. Both lists sorted, or three or more codes in sorted order
     (descriptions are only nearly sorted when case differs: "DUST FILT." before "Distill Water"), means
-    position does not pair them, so codes are left off rather than attached to the wrong line.
+    position does not pair them, so codes are not attached to the wrong line: each description is a line
+    without a code and each code a line without a description (the printed codes are kept; accuracy-speed
+    plan R6).
     """
     if not codes:
         return [(d, None) for d in descriptions], False
     if not descriptions:
         return [(None, c) for c in codes], False
     independently_sorted = _sorted(codes) and (_sorted(descriptions) or len(codes) >= 3)
-    aligned = len(descriptions) == len(codes) and (len(codes) == 1 or not independently_sorted)
+    # one distinct value on either side ("FOOTMATS, FOOTMATS"): every order gives the same pairs
+    same_everywhere = len(set(descriptions)) == 1 or len(set(codes)) == 1
+    aligned = len(descriptions) == len(codes) and (
+        len(codes) == 1 or same_everywhere or not independently_sorted
+    )
     if aligned:
         return list(zip(descriptions, codes, strict=True)), False
-    return [(d, None) for d in descriptions], True
+    return [(d, None) for d in descriptions] + [(None, c) for c in codes], True
 
 
 # --- header and columns --------------------------------------------------------------------------------
@@ -269,6 +275,16 @@ def _visit_row(header: list[str], row: list[str]) -> bool:
     dates = [i for i, f in enumerate(fields) if f == "service_date"]
     has_key = any(sum(c.isdigit() for c in cell(i)) >= 3 for i in keys)
     return has_key and (not dates or any(_DATE_LIKE.search(cell(i)) for i in dates))
+
+
+_TOTALS = re.compile(r"^(grand |sub ?)?totals?:?$", re.I)
+
+
+def _totals_row(values: Row) -> bool:
+    """A sums row under the header (Skoda: "Totals" in the VIN column, nothing else): no visit key, and a
+    cell that says total."""
+    keyless = not any(values.get((VISIT, k)) for k in VISIT_KEYS)
+    return keyless and any(v and _TOTALS.match(v.strip()) for v in values.values())
 
 
 def _is_header_again(row: list[str], header: list[str]) -> bool:
@@ -365,6 +381,11 @@ def _line_type(value: str | None) -> str | None:
     return "other" if word else None
 
 
+# F1: one "Description" cell holding the code first ("C00067850 -BLADE-RR WPR", "H1250200 -Brake cleaning").
+# "SBLT0120- Sublet MISC". A space on one side of the dash: "5Q0-615-601G" is one part number.
+_CODE_FIRST = re.compile(r"^(?=[A-Z0-9]{6,}\s*-)([A-Z0-9]*\d[A-Z0-9]*)(?:\s+-\s*|-\s+)(\S.*)$")
+
+
 def _row_line(values: dict[tuple[str | None, str], str | None]) -> list[dict[str, Any]]:
     """One row of a line-per-row table: a labour line, a part line, or both when it has both."""
     get = lambda name: values.get((LINE, name))  # noqa: E731
@@ -378,11 +399,14 @@ def _row_line(values: dict[tuple[str | None, str], str | None]) -> list[dict[str
     has_labour = any(get(f) for f in ("operation_code", "operation_description", "labor_hours"))
     if kind is None and description:
         kind = "part" if has_part else "labour"
+    code = None
+    if description and (found := _CODE_FIRST.match(description)):
+        code, description = found.group(1), found.group(2)
     if kind == "labour" or (kind is None and has_labour) or (kind == "other" and not has_part):
         lines.append(
             {
                 "line_type": kind or "labour",
-                "operation_code": get("operation_code"),
+                "operation_code": get("operation_code") or (code if kind != "part" else None),
                 "operation_description": get("operation_description") or description,
                 "labor_hours": number(get("labor_hours")),
                 "amount": number(get("amount")),
@@ -392,7 +416,7 @@ def _row_line(values: dict[tuple[str | None, str], str | None]) -> list[dict[str
         lines.append(
             {
                 "line_type": "part",
-                "part_number": get("part_number"),
+                "part_number": get("part_number") or (code if kind == "part" else None),
                 "part_description": get("part_description") or (description if kind == "part" else None),
                 "part_quantity": number(get("part_quantity")),
                 "part_unit_price": number(get("part_unit_price")),
@@ -533,8 +557,15 @@ def _build_visit(
     lines: list[dict[str, Any]] = []
     unpaired = False
     if per_line:
+        seen: list[dict[Any, Any]] = []
         for row in group:
             if _list_row(row):
+                # Skoda prints a repair order once per invoice (PIB, PWIB) with the same part and labour
+                # lists: the second copy is not more work.
+                row_lines = {k: v for k, v in row.items() if k[0] == LINE}
+                if row_lines in seen:
+                    continue
+                seen.append(row_lines)
                 found, row_unpaired = _list_lines(row)
                 lines.extend(found)
                 unpaired = unpaired or row_unpaired
@@ -575,9 +606,10 @@ def _vehicle(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """T11: the vehicle block (most frequent value per field) and where make and fuel type came from.
 
-    Make: a make column; else the trusted profile ``brand`` (the VIN's own name for it when the VIN agrees,
-    e.g. "Land Rover" for the "Jaguar Land Rover" format); else the VIN's manufacturer code. Fuel type: a
-    fuel column; else the variant or model name (``FUEL_WORDS``).
+    Make: a make column; else the VIN's manufacturer code (it names the vehicle; a profile names an export
+    format that several makes of one group share, e.g. a Volkswagen read with the Audi format; accuracy-speed
+    plan R12); else the trusted profile ``brand``. Fuel type: a fuel column; else the variant or model name
+    (``FUEL_WORDS``).
     """
     vehicle: dict[str, Any] = {}
     names = {name for row in rows for (role, name) in row if role == VEHICLE}
@@ -596,12 +628,14 @@ def _vehicle(
     elif brand and vin_make and same_brand(brand, vin_make):
         vehicle["make"], read["make_source"] = vin_make, "vin_and_profile"
         notes["make was taken from the VIN's manufacturer code, which agrees with the export format."] += 1
-    elif brand:
-        vehicle["make"], read["make_source"] = brand, "profile"
-        notes[f"make was taken from the export format's brand ({brand})."] += 1
     elif vin_make:
         vehicle["make"], read["make_source"] = vin_make, "vin"
         notes["make was taken from the VIN's manufacturer code (first three characters)."] += 1
+        if brand:
+            notes[f"The export format is {brand}'s; the VIN's make was kept."] += 1
+    elif brand:
+        vehicle["make"], read["make_source"] = brand, "profile"
+        notes[f"make was taken from the export format's brand ({brand})."] += 1
     if vin_make and vehicle.get("make") and not same_brand(vin_make, vehicle["make"]):
         read["make_conflict"] = vin_make
         notes[
@@ -702,6 +736,89 @@ def vin_brand(header: list[str], rows: list[list[str]]) -> str | None:
     return makes.most_common(1)[0][0] if makes else None
 
 
+_COUNT_CELL = re.compile(r"^count\s*:\s*\d+$", re.I)
+
+
+def _block_title(row: Sequence[Any]) -> str | None:
+    """A block's title row ("Visit Details", "Parts Details | count : 3"): one text cell, maybe a count."""
+    cells = [str(c).strip() for c in row if str(c or "").strip()]
+    if len(cells) == 1 or (len(cells) == 2 and _COUNT_CELL.match(cells[1])):
+        title = cells[0]
+        return title.casefold() if re.search(r"[A-Za-z]", title) and not role_of(title) else None
+    return None
+
+
+def read_blocks(rows: Sequence[Sequence[Any]]) -> tuple[list[dict[str, Any]], dict[Any, Any]] | None:
+    """B6 (accuracy-speed plan R7): a sheet that prints each visit as a block (KIA, Maruti DMS reports)::
+
+        Visit Details
+        Repair Order Number | R202207459      <- label | value rows, read by the column names
+        Repair Order Date   | 2022-11-26
+        Parts Details | count : 1
+        Index | Part Number | Description | Qty   <- a table: its header names the columns
+        1     | 28113C7000  | FILTER-AIR  | 1
+        Labour Details
+        ...
+
+    ``(visits, vehicle row)``, or None when the sheet has fewer than two "visit" blocks or no visit key.
+    A table's "Description" is the part's in a parts block and the operation's in a labour block; a row
+    that repeats the column names ("1 | Part Description | Quantity") is not a line.
+    """
+    titles = [(i, t) for i, row in enumerate(rows) if (t := _block_title(row))]
+    if sum(1 for _, t in titles if "visit" in t) < 2:
+        return None
+    vehicle: dict[Any, Any] = {}
+    visits: list[dict[str, Any]] = []
+    ends = [i for i, _ in titles[1:]] + [len(rows)]
+    for (start, title), end in zip(titles, ends, strict=True):
+        body = [[str(c).strip() for c in r] for r in rows[start + 1 : end]]
+        body = [r for r in body if any(r)]
+        if "visit" in title or "vehicle" in title:
+            target: dict[str, Any] = {"lines": []} if "visit" in title else {}
+            for r in body:
+                cells = [c for c in r if c]
+                found = role_of(cells[0]) if len(cells) == 2 else None
+                if found is None:
+                    continue
+                role, field_name = found
+                if role == VEHICLE:
+                    vehicle.setdefault((VEHICLE, field_name), cells[1])
+                elif role == VISIT and "visit" in title:
+                    target.setdefault(field_name, cells[1])
+                elif role == HINT and "visit" in title:
+                    target.setdefault("hints", {})[field_name] = cells[1]
+            if "visit" in title:
+                visits.append(target)
+            continue
+        kind = (
+            "part"
+            if re.search(r"\bparts?\b", title)
+            else "labour"
+            if re.search(r"\blabou?r\b", title)
+            else None
+        )
+        if kind is None or not visits or not body:
+            continue
+        header = [normalise_header(c) for c in body[0]]
+        for r in body[1:]:
+            named = dict(zip(header, r, strict=False))
+            description = (
+                named.get("description") or named.get("part description") or named.get("labour description")
+            )
+            if not description or role_of(description):  # a row of column names, not a line
+                continue
+            quantity = number(named.get("qty") or named.get("quantity"))
+            if kind == "part":
+                line = {"line_type": "part", "part_number": named.get("part number") or None,
+                        "part_description": description, "part_quantity": quantity}  # fmt: skip
+            else:
+                line = {"line_type": "labour", "operation_code": named.get("labour code") or None,
+                        "operation_description": description}  # fmt: skip
+            visits[-1]["lines"].append(line)
+    visits = [v for v in visits if any(v.get(k) for k in VISIT_KEYS)]
+    return (visits, vehicle) if visits else None
+
+
 def read_sheets(
     sheets: Sequence[dict[str, Any]],
     profiles: Sequence[FormatProfile] | None = None,
@@ -725,6 +842,22 @@ def read_sheets(
         rows = [list(r) for r in sheet.get("rows") or []]
         name = str(sheet.get("name") or f"sheet {n}")
         found = find_header(rows)
+        if found.row is None and (blocked := read_blocks(rows)) is not None:
+            block_visits, vehicle_row = blocked
+            visits.extend(block_visits)
+            all_rows.append(vehicle_row)
+            kinds = Counter(str(line.get("line_type")) for v in block_visits for line in v["lines"])
+            reading.visit_reads.append(
+                {
+                    "sheet": name,
+                    "layout": "blocks",
+                    "visits": len(block_visits),
+                    "keys": {"block": len(block_visits)},
+                    "lines": {k: kinds[k] for k in ("labour", "part", "other")},
+                }
+            )
+            notes["Each visit is a block of label/value rows with its own parts and labour tables."] += 1
+            continue
         if found.row is None:
             reading.skipped.append({"sheet": name, "reason": found.reason or "no header row"})
             continue
@@ -758,7 +891,10 @@ def read_sheets(
         data_rows = [r for r in below if not _is_header_again(r, header)]
         body = [_row_values(r, columns) for r in data_rows]
         body = [
-            r for r in body if any(v is not None for (role, _), v in r.items() if role not in (None, IGNORE))
+            r
+            for r in body
+            if any(v is not None for (role, _), v in r.items() if role not in (None, IGNORE))
+            and not _totals_row(r)
         ]
         if not body:
             reading.skipped.append({"sheet": name, "reason": "no data rows under the header row"})

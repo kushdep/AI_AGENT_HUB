@@ -1,0 +1,9 @@
+# Hub model aliases -> every alias (text and images) on qwen3-vl-4b in LM Studio on this Mac, to test whether
+# a 4B vision model can replace gpt-oss-20b for text. Select with:
+#   HUB_MODEL_ALIASES_PATH=config/model_aliases.qwen-vl-4b.yaml
+# base_url on each alias sends the calls to LM Studio whatever HUB_LLM_BASE_URL says. Load the model with
+# context 16384 and parallel 4 (`lms load qwen/qwen3-vl-4b --context-length 16384 --parallel 4`).
+aliases:
+  default: { model: "qwen/qwen3-vl-4b", base_url: "http://host.docker.internal:1234/v1", max_tokens: 8192, temperature: 0 }
+  fast:    { model: "qwen/qwen3-vl-4b", base_url: "http://host.docker.internal:1234/v1", max_tokens: 8192, temperature: 0 }
+  vision:  { model: "qwen/qwen3-vl-4b", base_url: "http://host.docker.internal:1234/v1", max_tokens: 8192, temperature: 0 }

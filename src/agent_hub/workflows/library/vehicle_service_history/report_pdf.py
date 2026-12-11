@@ -10,6 +10,7 @@ Layout from ``scripts/make_vsh_report.py`` (the first draft, which computed its 
 from __future__ import annotations
 
 import io
+import re
 from collections.abc import Callable
 from datetime import date, datetime
 from functools import cache
@@ -154,8 +155,19 @@ def styles() -> dict[str, ParagraphStyle]:
     )
 
 
+# The reader is a customer: rulebook and configuration ids ("(DM-020)", "(rulebook DM-031)", "(DEC-04)") and
+# the names of unapproved scoring settings stay in the stored snapshot, not on the page.
+_RULE_IDS = re.compile(r"\s*\((?:rulebook\s+)?(?:DM|DEC|CFG|DP|SC)-[^)]*\)")
+_NOT_APPROVED = re.compile(r"Not approved yet:[^.]*\.")
+
+
+def customer_text(text: str) -> str:
+    text = _RULE_IDS.sub("", text)
+    return _NOT_APPROVED.sub("The scoring rules for this dimension are not approved yet.", text)
+
+
 def Paragraph(text: str, style: str | ParagraphStyle = "cell") -> _Paragraph:
-    return _Paragraph(text, styles()[style] if isinstance(style, str) else style)
+    return _Paragraph(customer_text(text), styles()[style] if isinstance(style, str) else style)
 
 
 def P(t: Any, s: str = "cell") -> _Paragraph:
@@ -459,8 +471,34 @@ class Metrics:
         return out
 
 
-def _page1(veh: dict[str, Any]) -> list[Any]:
-    fuel = (veh.get("fuel_type") or NA).title()
+# Stored fuel values are upper-case codes; "BEV".title() printed "Bev".
+FUEL_NAMES = {"BEV": "Electric (BEV)", "PHEV": "Plug-in Hybrid", "HEV": "Hybrid", "CNG": "CNG", "LPG": "LPG"}
+
+
+def _fuel(value: Any) -> str:
+    text = str(value or "").strip()
+    return FUEL_NAMES.get(text.upper(), text.title()) if text else NA
+
+
+def _cover(start: Any, end: Any, on: str) -> str:
+    """A cover's dates and whether it is active on the report date ``on`` (YYYY-MM-DD)."""
+    if not (start or end):
+        return NA
+    when = f"{d(start)} to {d(end)}" if start and end else f"From {d(start)}" if start else f"Until {d(end)}"
+    if not end or not on:
+        return when
+    state = (
+        "Expired"
+        if str(end)[:10] < on[:10]
+        else "Not started"
+        if start and str(start)[:10] > on[:10]
+        else "Active"
+    )
+    return f"{when} ({state})"  # kv() escapes its values: no markup here
+
+
+def _page1(veh: dict[str, Any], on: str = "") -> list[Any]:
+    fuel = _fuel(veh.get("fuel_type"))
     plate = Table(
         [[P("IND", "k"), Paragraph(f"<b>{esc(val(veh.get('registration_number')))}</b>", "plate")]],
         colWidths=[24, 118],
@@ -657,6 +695,29 @@ def _page1(veh: dict[str, Any]) -> list[Any]:
             "Key Specifications",
             spec,
             "Technical and physical details of the vehicle as per available records.",
+        ),
+        Spacer(1, 12),
+        card(
+            "Sale, Warranty & Plans",
+            kv(
+                [
+                    ("Selling Dealer", val(veh.get("selling_dealer_name"))),
+                    ("Dealer Location", val(veh.get("selling_dealer_city"))),
+                    (
+                        "Basic Warranty",
+                        _cover(veh.get("warranty_start_date"), veh.get("warranty_end_date"), on),
+                    ),
+                    (
+                        "Extended Warranty",
+                        _cover(
+                            veh.get("extended_warranty_start_date"), veh.get("extended_warranty_end_date"), on
+                        ),
+                    ),
+                    ("RSA Plan", _cover(veh.get("rsa_start_date"), veh.get("rsa_end_date"), on)),
+                ],
+                [90, W - 122],
+            ),
+            "As printed on the dealer file; the status is on the report date.",
         ),
         Spacer(1, 8),
         Paragraph(
@@ -885,7 +946,10 @@ def _page3(mx: Metrics) -> list[Any]:
                 pill(v["service_type"]),
                 [Paragraph("• " + esc(x)) for x in (v["key_work"] or [])[:3]],
                 P(esc(v["dealer_name"] or NA)),
-                P(f"<b>{esc(v['settlement_type'] or NA)}</b>"),
+                P(
+                    f"<b>{esc(v['settlement_type'] or NA)}</b>"
+                    + "".join(f"<br/>+ {esc(b)} lines" for b in v.get("line_billing") or [])
+                ),
                 P(num(v["total_invoice_amount"])),
             ]
         )
@@ -1243,7 +1307,7 @@ def _page6_7(mx: Metrics, report: dict[str, Any]) -> list[Any]:
                             ("Make", val(veh.get("make"))),
                             ("Model", val(veh.get("model"))),
                             ("Variant", val(veh.get("variant"))),
-                            ("Fuel Type", (veh.get("fuel_type") or NA).title()),
+                            ("Fuel Type", _fuel(veh.get("fuel_type"))),
                             ("Registration Date", d(veh.get("registration_date"))),
                         )
                     ],
@@ -1544,7 +1608,7 @@ def render(report: dict[str, Any]) -> bytes:
         ]
     )
     story = [
-        *_page1(report.get("vehicle") or {}),
+        *_page1(report.get("vehicle") or {}, str(report.get("generated_at") or report.get("cutoff") or "")),
         *_page2(mx),
         *_page3(mx),
         *_page4(mx),

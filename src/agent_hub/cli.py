@@ -197,14 +197,26 @@ def eval_extraction(dataset: Path, responses: Path, output: Path) -> None:
     from agent_hub.workflows.library.vehicle_service_history.evaluation import report
 
     data = json.loads(dataset.read_text())
-    saved = {p.stem: json.loads(p.read_text()) for p in sorted(responses.glob("*.json"))}
+    saved = {}
+    for p in sorted(responses.glob("*.json")):
+        try:
+            saved[p.stem] = json.loads(p.read_text())
+        except json.JSONDecodeError:  # an HTTP error body ("Internal Server Error"): scored as missing
+            typer.echo(f"skipped {p.name}: not JSON", err=True)
+    # scripts/vsh_batch.sh names a response after its file (one trailing space dropped), not the case id.
+    for case in data.get("cases", []):
+        if case["id"] not in saved and case.get("documents"):
+            stem = Path(case["documents"][0]).stem
+            stem = stem[:-1] if stem.endswith(" ") else stem
+            if stem in saved:
+                saved[case["id"]] = saved[stem]
     result = report(data, saved)
     output.write_text(json.dumps(result, indent=2) + "\n")
     timing = result["duration_ms"]
     typer.echo(
         f"accuracy={result['accuracy']} visit_recall={result['visit_recall']} "
         f"visit_precision={result['visit_precision']} median_ms={timing['median']} max_ms={timing['max']} "
-        f"cases={len(result['cases'])} report={output}"
+        f"cases={len(result['cases'])} missing={result['cases_missing']} report={output}"
     )
 
 

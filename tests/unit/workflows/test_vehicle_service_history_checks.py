@@ -234,6 +234,17 @@ def test_e9_recheck() -> None:
         "documents[0].service_visits[3].odometer_reading": "not answered",
     }
     assert recheck([{"fields": fields}], [None], TODAY).unanswered == 1
+    # E3: with the page text in the request, a text value is kept only when the page prints it.
+    dealer = [
+        {"path": f"documents[0].service_visits[{i}].dealer_name", "section": "visit", "field": "dealer_name"}
+        for i in (0, 1)
+    ]
+    request = {"fields": dealer, "text": "Record ...\nText of page 1:\nServiced at GARNET MOTORS (India)\n"}
+    said = [{"fixes": [{"path": dealer[0]["path"], "value": "Garnet Motors"},
+                       {"path": dealer[1]["path"], "value": "Landmark Cars"}]}]  # fmt: skip
+    out = recheck([request], said, TODAY)
+    assert out.fixes == {dealer[0]["path"]: "Garnet Motors"}
+    assert out.rejected == {dealer[1]["path"]: "not in the page text"}
 
 
 async def test_tools_report_e3_to_e9() -> None:

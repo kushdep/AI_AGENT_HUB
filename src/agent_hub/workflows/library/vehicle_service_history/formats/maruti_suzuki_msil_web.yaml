@@ -1,0 +1,27 @@
+# Maruti Suzuki dealer-portal "VEHICLE HISTORY" print, written by hand from "maruti 3 formats.pdf" pages 1-4: a
+# list of visits (VIEW DETAILS | SERVICE DATE | SERVICE TYPE | MILEAGE | DEALER DESCRIPTION), then the opened
+# visits' DEMAND / PART / LABOUR INFORMATION and JOB CARD INFORMATION. No document layout: the opened details
+# print no date or job card number of their own to cut at (left to the split's repeat finder).
+id: maruti_suzuki_msil_web_pdf_v1
+brand: Maruti Suzuki
+title: Maruti Suzuki Dealer Portal Vehicle History (PDF)
+source: Dealer portal print
+source_kind: pdf
+status: Draft from one sample
+signature_checked: true
+signature:
+- VEHICLE HISTORY
+- VIEW DETAILS
+- SERVICE DATE
+- DEALER DESCRIPTION
+- DEMAND CODE
+- DEMAND DESCRIPTION
+- CUSTOMER VOICE
+- PART INFORMATION
+- ISSUED QUANTITY
+- BILLABLE TYPE
+- LABOUR INFORMATION
+- REJECTED ITEMS LIST
+- JOB CARD INFORMATION
+- JOBCARD NO.
+- PSF STATUS

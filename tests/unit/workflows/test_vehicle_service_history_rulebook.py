@@ -254,6 +254,24 @@ def test_qa_019_two_lines_on_one_component_in_one_visit_are_one_intervention() -
     assert len(rows) == 1 and (rows[0]["parts_amount"], rows[0]["labour_amount"]) == (2000, 500)
 
 
+def test_line_billing_names_who_paid_each_component() -> None:
+    """Citroën: a warranty shock absorber on a customer-paid visit is Warranty in the register, and the
+    timeline row says which other payers the visit's lines name."""
+    lines = [
+        line("Suspension", billing_type="Warranty"),
+        line("Cabin / AC Filter", billing_type="Customer Paid"),
+        line("Lights & Bulbs"),
+    ]
+    snapshot = run([visit("1", "2024-01-01", 1000, lines=lines)])
+    paid = {r["component"]: r["settlement_type"] for r in m(snapshot, "DM-027")["value"]}
+    assert paid == {
+        "Suspension": "Warranty",
+        "Cabin / AC Filter": "Customer Paid",
+        "Lights & Bulbs": "Customer Paid",
+    }
+    assert m(snapshot, "DM-020")["value"][0]["line_billing"] == ["Warranty"]
+
+
 def test_qa_020_left_and_right_stay_apart() -> None:
     lines = [line("Body Panel", body_panel="Headlamp LH"), line("Body Panel", body_panel="Headlamp RH")]
     assert m(run([visit("1", "2024-01-01", 1000, lines=lines)]), "DM-016")["value"] == 2

@@ -5,15 +5,17 @@ contracts. Each case is run through ``POST /v1/workflows/vehicle-service-history
 is saved as ``<responses>/<case id>.json``; this module compares the two.
 
 Only values present (non-null) in ``expected`` are scored, so a partially labelled case is fine. Visits are
-paired by repair-order number, then invoice number, then service date and odometer; lines by part number,
-operation code, then description. A missed visit or line counts every expected field in it as wrong; visits
-the workflow invented lower ``visit_precision``. Text compares case- and spacing-insensitively; numbers
-within 1% (at least 1).
+paired by repair-order number, then invoice number, then service date and odometer, then the service date
+alone when it is on one visit only on each side; lines by part number, operation code, then description. A
+missed visit or line counts every expected field in it as wrong; visits the workflow invented lower
+``visit_precision``. Cases with no saved response are not scored and are counted in ``cases_missing``. Text
+compares case- and spacing-insensitively; numbers within 1% (at least 1).
 """
 
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from statistics import mean, median
@@ -101,12 +103,32 @@ def _pair(
     free = list(range(len(actual)))
     pairs: list[tuple[Mapping[str, Any], Mapping[str, Any] | None]] = []
     for item in expected:
-        wanted = keys(item)
-        match = next((i for i in free if wanted and set(wanted) & set(keys(actual[i]))), None)
+        # keys are strongest first (RO, invoice, then date + km): two visits on one day with the same km
+        # must pair on their RO, not on whichever came first
+        match = None
+        for key in keys(item):
+            match = next((i for i in free if key in keys(actual[i])), None)
+            if match is not None:
+                break
         if match is not None:
             free.remove(match)
         pairs.append((item, actual[match] if match is not None else None))
     return pairs
+
+
+def _pair_by_date(
+    pairs: list[tuple[Mapping[str, Any], Mapping[str, Any] | None]], actual: Sequence[Mapping[str, Any]]
+) -> list[tuple[Mapping[str, Any], Mapping[str, Any] | None]]:
+    """Visits still unpaired join on the service date alone when that date is on one visit only, on each
+    side: a visit found without its RO, invoice and km is scored field by field instead of missed twice."""
+    dates = lambda visits: Counter(str(v["service_date"]) for v in visits if v.get("service_date"))  # noqa: E731
+    once = {d for d, n in dates([w for w, _ in pairs]).items() if n == 1}
+    once &= {d for d, n in dates(actual).items() if n == 1}
+    used = {id(g) for _, g in pairs if g is not None}
+    free = {
+        str(v["service_date"]): v for v in actual if id(v) not in used and str(v.get("service_date")) in once
+    }
+    return [(w, g if g is not None else free.get(str(w.get("service_date")))) for w, g in pairs]
 
 
 def _line_keys(line: Mapping[str, Any]) -> list[tuple[str, str]]:
@@ -163,7 +185,7 @@ def score_case(case_id: str, expected: Mapping[str, Any], actual: Mapping[str, A
     want_visits = [v for v in expected.get("service_visits") or [] if isinstance(v, Mapping) and _labelled(v)]
     got_visits = [v for v in actual.get("service_visits") or [] if isinstance(v, Mapping)]
     score.visits_expected, score.visits_found = len(want_visits), len(got_visits)
-    for i, (want, got) in enumerate(_pair(want_visits, got_visits, _visit_keys)):
+    for i, (want, got) in enumerate(_pair_by_date(_pair(want_visits, got_visits, _visit_keys), got_visits)):
         path = f"service_visits[{i}]"
         if got is not None:
             score.visits_matched += 1
@@ -236,6 +258,7 @@ def report(dataset: Mapping[str, Any], responses: Mapping[str, Mapping[str, Any]
         "dataset": dataset.get("id"),
         "revision": dataset.get("revision"),
         "accuracy": round(correct / scored, 4) if scored else None,
+        "cases_missing": sum(1 for c in cases if c.get("missing_response")),
         "fields": {
             name: {"accuracy": t.accuracy, "correct": t.correct, "total": t.total}
             for name, t in sorted(totals.items())

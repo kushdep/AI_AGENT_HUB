@@ -42,6 +42,14 @@ One car. Identified by VIN, else by registration number.
 | `financer_name` | string? |  | max 100 chars | Hypothecation / financer, e.g. HDFC Bank. | Template | Vahan |
 | `financing_status` | string? |  | max 30 chars | e.g. Active, Closed. | Template | Vahan |
 | `loan_type` | string? |  | max 30 chars | Type of vehicle loan. | Template | Vahan |
+| `selling_dealer_name` | string? |  | max 100 chars | Dealer that sold the new car (Citroën: Selling Dealer). | System | AI |
+| `selling_dealer_city` | string? |  | max 60 chars | Selling dealer's city or location. | System | AI |
+| `warranty_start_date` | date? |  |  | Maker's basic warranty start, as the dealer file prints it. | System | AI |
+| `warranty_end_date` | date? |  |  | Maker's basic warranty end; the report shows Active or Expired on its date. | System | AI |
+| `extended_warranty_start_date` | date? |  |  | Extended warranty start. | System | AI |
+| `extended_warranty_end_date` | date? |  |  | Extended warranty end. | System | AI |
+| `rsa_start_date` | date? |  |  | Road-side assistance plan start. | System | AI |
+| `rsa_end_date` | date? |  |  | Road-side assistance plan end. | System | AI |
 | `field_origins` | object |  |  | Who set each field, e.g. {fuel_type: "service_record", rc_status: "vahan"}. Vahan wins for registration, ownership and finance. | System | Backend |
 | `vahan_fetched_at` | date? |  |  | When the Vahan/RTO record was last fetched. | System | Backend |
 | `created_at` | date | yes |  | When the document was inserted (UTC). | System | Backend |
@@ -119,6 +127,7 @@ One labour operation or one part on a visit (embedded in service_visits.lines).
 | `part_category` | enum? |  | one of 10 values ([Enums](#enums)) | Dictionary's coarse system group. | Dictionary T2 | Backend |
 | `is_oem_genuine` | bool? |  |  | Genuine OEM part (true at authorised dealers unless stated). | Dictionary T2 | AI |
 | `amount` | decimal? |  | ≥ 0 | Line amount, INR. | Template | AI |
+| `billing_type` | enum? |  | one of `Customer Paid`, `Insurance Claim`, `Free`, `Warranty` | Who paid this line (Citroën: Issue Type), when the record prints it per line. | System | AI |
 | `component` | enum? |  | one of 30 values ([Enums](#enums)) | Component worked on (template component register). | Template | AI |
 | `position` | enum? |  | one of 8 values ([Enums](#enums)) | Side or end for a non-body component, e.g. Front for "Brake Pads (Front)". Body work uses body_panel. | Template | AI |
 | `action` | enum? |  | one of `Replaced`, `Repaired`, `Paint Work`, `Inspected` | What was done to the component. | Template | AI |

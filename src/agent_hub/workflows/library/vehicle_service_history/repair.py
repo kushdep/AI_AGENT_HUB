@@ -117,6 +117,10 @@ def repair_requests(
     for position in sorted(decision.repair):
         by_record: dict[str, list[Finding]] = {}
         for finding in sorted(decision.repair[position], key=lambda f: f.path):
+            if finding.section == "line":
+                # E3 (R9, R16): line gaps come from the reading (split, token limits), and a model asked
+                # about a line rewrote its description; only visit and vehicle fields are re-read.
+                continue
             by_record.setdefault(finding.path.rsplit(".", 1)[0], []).append(finding)
         records = list(by_record.items())
         for start in range(0, len(records), MAX_RECORDS):
@@ -187,6 +191,10 @@ def _copied(path: str, value: Any, extractions: Sequence[Any]) -> bool:
     return False
 
 
+def _compact(text: str) -> str:
+    return re.sub(r"[\W_]+", "", text).casefold()
+
+
 def recheck(
     requests: Sequence[dict[str, Any]],
     answers: Sequence[Any] | None,
@@ -197,6 +205,13 @@ def recheck(
     ``extractions``: the documents as read (per position), to refuse values copied from another visit."""
     out = Recheck()
     asked = {str(f.get("path")): f for r in requests for f in r.get("fields") or [] if isinstance(f, dict)}
+    # E3: the page text each path was asked with (None for a spreadsheet row: no text to compare).
+    texts = {
+        str(f.get("path")): _compact(r["text"]) if "Text of page" in str(r.get("text") or "") else None
+        for r in requests
+        for f in r.get("fields") or []
+        if isinstance(f, dict)
+    }
     out.asked = len(asked)
     answers = list(answers or [])
     for i in range(len(requests)):
@@ -240,6 +255,15 @@ def recheck(
                 continue
             if section == "visit" and _copied(path, found, extractions):
                 out.rejected[path] = "same as another visit"
+                continue
+            page = texts.get(path)
+            if (
+                page is not None
+                and kind_of(model, name).kind in ("text", "identifier", "vin", "registration")
+                and isinstance(value, str)
+                and _compact(value) not in page
+            ):
+                out.rejected[path] = "not in the page text"  # E3: a reading, never a rewrite
                 continue
             problems = [
                 code for severity, code, _ in check_value(model, name, found, today) if severity != "info"

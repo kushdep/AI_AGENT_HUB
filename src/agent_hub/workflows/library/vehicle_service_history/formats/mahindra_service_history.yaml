@@ -1,0 +1,30 @@
+# Mahindra "Vehicle Service History" print, written by hand from "MAHINDRA 4 FORMATS.pdf" pages 5-9: Vehicle
+# Information, Warranty Details and a Repair Order List, then one "RO No. <RO> - <date> - <km> KM - <type>"
+# section per repair order (RO header table, labour, parts, Verbatim Details).
+# mahindra.yaml stays the "Vehicle History" print (Mahindra.pdf; same file pages 24-44).
+id: mahindra_service_history_pdf_v1
+brand: Mahindra
+title: Mahindra Vehicle Service History (PDF)
+source: Dealer DMS service-history print
+source_kind: pdf
+status: Draft from one sample
+signature_checked: true
+signature:
+- Vehicle Service History
+- Vehicle Information
+- Warranty Details
+- Repair Order List
+- Registration No.
+- Chassis No.
+- RO No
+- RO Date
+- Bill Date
+- Group Code
+- Labour Code
+- Labour Desc
+- Billable Type
+- Verbatim Details
+- Demand Repair
+document:
+  visit_start:
+  - '^#*\s*RO No\.?\s*RO[0-9A-Z]+\s*-'

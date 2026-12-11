@@ -121,9 +121,64 @@ def sheets(tables: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
             last = out[-1]
             last["rows"].extend(_line_up(r, columns, last["columns"]) for r in rows)
             last["name"] += f"+{table.get('name')}"
+        elif guessed := guess_header(rows):
+            out.append(
+                {"name": str(table.get("name")), "key": guessed, "columns": columns, "rows": [guessed, *rows]}
+            )
         else:
             out.append({"name": str(table.get("name")), "key": [], "columns": columns, "rows": rows})
     return [{"name": s["name"], "rows": s["rows"], "columns": s["columns"]} for s in out]
+
+
+_VIN_CELL = re.compile(r"[A-HJ-NPR-Z0-9]{17}")
+_REG_CELL = re.compile(r"[A-Z]{2}\s?\d{1,2}\s?[A-Z]{0,3}\s?\d{3,4}")
+_KM_CELL = re.compile(r"\d{1,3}(?:,\d{2,3})+|\d{1,7}")
+
+
+def guess_header(rows: Sequence[Sequence[str]], share: float = 0.6) -> list[str] | None:
+    """B5 (accuracy-speed plan R8): a header for a table printed without one (Hyundai.docx: "1 | E1401 |
+    Dealer | R202200029 | 03/01/2022 | MALAM51BLEM551871 | 35,102 | Paid Service | WB02AF1382"), named from
+    what most of each column's cells read as: VIN, registration, date, RO number, km. None unless it finds
+    an RO number and a date column."""
+    body = [list(r) for r in rows if any(str(c).strip() for c in r)]
+    width = max((len(r) for r in body), default=0)
+    if len(body) < 2 or width < 3:
+        return None
+
+    def most(col: int, test: Any) -> bool:
+        cells = [str(r[col]).strip() for r in body if col < len(r) and str(r[col]).strip()]
+        return len(cells) >= share * len(body) and sum(1 for c in cells if test(c)) >= share * len(cells)
+
+    header = [""] * width
+    dates: list[int] = []
+    ids: list[tuple[float, int]] = []
+    for col in range(width):
+        cells = [str(r[col]).strip() for r in body if col < len(r) and str(r[col]).strip()]
+        if most(col, lambda c: bool(_VIN_CELL.fullmatch(c))):
+            header[col] = "VIN"
+        elif most(col, lambda c: bool(_REG_CELL.fullmatch(c.upper()))):
+            header[col] = "Registration Number"
+        elif most(col, lambda c: parse_date(c) is not None and not c.isdigit()):
+            dates.append(col)
+        elif most(col, lambda c: len(c) >= 6 and _id_like(c) and bool(re.search(r"[A-Za-z]", c))):
+            ids.append((sum(map(len, cells)) / len(cells), col))
+        elif most(col, lambda c: bool(_KM_CELL.fullmatch(c))) and not _counts_rows(cells):
+            header[col] = header[col] or "Odometer"
+    if not dates or not ids:
+        return None
+    header[max(ids)[1]] = "RO Number"  # the longest ids (a dealer code "E1401" is shorter)
+    for col, name in zip(dates, ("Service Date", "Delivery Date"), strict=False):
+        header[col] = name
+    kms = [i for i, h in enumerate(header) if h == "Odometer"]
+    for col in kms[1:]:  # one km column: the first
+        header[col] = ""
+    return header
+
+
+def _counts_rows(cells: Sequence[str]) -> bool:
+    """A serial-number column (1, 2, 3 ...)."""
+    numbers = [int(c) for c in cells if c.isdigit()]
+    return len(numbers) == len(cells) and numbers == list(range(numbers[0], numbers[0] + len(numbers)))
 
 
 # --- 2-3. rows ------------------------------------------------------------------------------------------

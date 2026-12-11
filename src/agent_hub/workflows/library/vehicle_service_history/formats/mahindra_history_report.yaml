@@ -1,0 +1,28 @@
+# Mahindra "SERVICE HISTORY REPORT - <reg>" with DETAILED VISIT SECTIONS, written by hand from "MAHINDRA 4
+# FORMATS.pdf" pages 10-23: one "VISIT #N - REPAIR ORDER: <RO> | DATE | ODOMETER | TYPE" section per visit
+# (1. Visit Overview, 2. Customer Demanded Repairs / Voice of Customer, 3. Parts Replaced / Issued, 4. Labour /
+# Operations Performed). A repeated RO says "identical to Visit #N above" instead of its lines. OCR may put the
+# heading inside a table row, so the pattern is not anchored to the line start.
+id: mahindra_history_report_pdf_v1
+brand: Mahindra
+title: Mahindra Service History Report (PDF)
+source: Service history report
+source_kind: pdf
+status: Draft from one sample
+signature_checked: true
+signature:
+- MAHINDRA SERVICE HISTORY REPORT
+- DETAILED VISIT SECTIONS
+- VEHICLE INFORMATION
+- Visit Overview
+- REPAIR ORDER
+- ODOMETER
+- Customer Demanded Repairs
+- Voice of Customer
+- Parts Replaced / Issued
+- Labour / Operations Performed
+- Serviced At
+- Verbatim Code
+document:
+  visit_start:
+  - '\bVISIT\s*#\s*\d+\s*(-\s*)?(REPAIR\s+)?ORDER\b'

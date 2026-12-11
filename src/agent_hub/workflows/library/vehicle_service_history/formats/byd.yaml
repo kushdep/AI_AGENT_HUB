@@ -157,7 +157,7 @@ fields:
   tier: null
   maps_to: null
   targets:
-    Selling Dealer: null
+    Selling Dealer: vehicle.selling_dealer_name
 - name: Total Number of Services Done
   section: Vehicle & Customer Details
   data_type: Integer

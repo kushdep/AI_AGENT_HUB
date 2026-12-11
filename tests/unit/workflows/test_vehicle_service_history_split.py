@@ -240,13 +240,13 @@ def test_packaged_pdf_profiles_have_layouts() -> None:
 
 
 def test_a_visit_with_many_lines_is_cut_by_rows() -> None:
-    rows = "\n".join(f"| SH-1 | part {i} | 1 |" for i in range(30))
+    rows = "\n".join(f"| SH-1 | part {i} | 1 |" for i in range(70))
     text = f"| SH # | Part | Qty |\n|---|---|---|\n{rows}\n"
     parts = visits(split_visits(text, ROWS))
-    # Short in characters, but 30 lines answer too long for one call: parts of at most 14 rows each.
+    # Short in characters, but 70 lines answer too long for one call: parts of at most 30 rows each.
     assert [p.part for p in parts] == [1, 2, 3]
     body = [[line for line in p.text.split("\n")[2:] if line.startswith("| SH-1")] for p in parts]
-    assert [len(b) for b in body] == [13, 14, 3]  # the first part's 14 rows include the header row
+    assert [len(b) for b in body] == [29, 30, 11]  # the first part's 30 rows include the header row
     assert all(p.text.startswith("| SH # | Part | Qty |\n|---|---|---|") for p in parts)
 
 
@@ -268,6 +268,51 @@ def test_p4_summary_rows_give_visit_facts() -> None:
     ]
     with pytest.raises(ValidationError, match="summary_fields can name"):
         DocumentLayout(summary_fields={"customer_name": ("Name",)})
+
+
+def test_p4_summary_continues_on_a_headerless_table_and_joins_the_workshop_words() -> None:
+    """Citroën: the summary runs on to page 2 with no header row (Docling takes the first row for one), and
+    the RO Type and RO Sub Type columns both give the workshop's category words."""
+    layout = DocumentLayout(
+        summary_key=("RO Number",),
+        summary_with=("Service Dealer",),
+        summary_fields={
+            "dealer_name": ("Service Dealer",),
+            "dealer_city": ("City",),
+            "workshop_service_type": ("RO Type", "RO Sub Type"),
+        },
+    )
+    profile = SUMMARY.model_copy(update={"document": layout})
+    text = "\n".join(
+        [
+            "--- page 1 ---",
+            "| RO Number | RO Type | RO Sub Type | Service Dealer | City |",
+            "|---|---|---|---|---|",
+            "| RO-A/001 | GR | GR | LANDMARK CARS | THANE |",
+            "",
+            "--- page 2 ---",
+            "| RO-A/002 | BP | Insurance Claim | PPS MOTORS | MUMBAI |",
+            "|---|---|---|---|---|",
+            "| RO-A/003 | PM | First Free Service | PPS MOTORS | MUMBAI |",
+            "",
+            "## DETAILED SERVICE HISTORY",
+            *(f"| RO Num | RO-A/00{n} |\n|---|---|\n| Odometer | {n}000 |\n" for n in (1, 2, 3)),
+        ]
+    )
+    found = visits(split_visits(text, profile))
+    assert [p.facts for p in found] == [
+        {"dealer_name": "LANDMARK CARS", "dealer_city": "THANE", "workshop_service_type": "GR"},
+        {
+            "dealer_name": "PPS MOTORS",
+            "dealer_city": "MUMBAI",
+            "workshop_service_type": "BP / Insurance Claim",
+        },
+        {
+            "dealer_name": "PPS MOTORS",
+            "dealer_city": "MUMBAI",
+            "workshop_service_type": "PM / First Free Service",
+        },
+    ]
 
 
 # --- repeats: the visit start found from the text alone (no profile) ---------------------------------------
@@ -388,3 +433,44 @@ async def test_a_file_with_two_vehicles_fails_the_split() -> None:
         await split_documents([parsed], [], None, [], read, save)
     assert failure.value.code == "MULTIPLE_VEHICLES"
     assert "mixed.pdf" in str(failure.value) and "KA01AB1234, TN09CD5678" in str(failure.value)
+
+
+def test_c1_a_start_backs_up_over_label_value_rows_of_its_own_table() -> None:
+    from agent_hub.workflows.library.vehicle_service_history.split import _back_up, _blocks
+
+    def visit(day: str, ro: str) -> list[str]:
+        return ["| Visit Details | |", "|---|---|", f"| Repair Order Date | {day} |",
+                f"| Repair Order Number | {ro} |", "| Mileage | 518 |", ""]  # fmt: skip
+
+    lines = [*visit("2022-07-08", "R1"), *visit("2022-11-26", "R2"), *visit("2023-01-22", "R3")]
+    blocks, owner = _blocks(lines)
+    # Each visit's RO row is the start: its date row above (same table) goes with it.
+    assert [_back_up(lines, at, 0, blocks, owner, False) for at in (3, 9, 15)] == [0, 6, 12]
+    # One table holding every visit: the row above repeats nothing, but an earlier one repeats the start's
+    # label, so the start stays put.
+    stacked = [line for line in lines if line and not line.startswith(("| Visit", "|---"))]
+    stacked = ["| Visit Details | |", "|---|---|", *stacked]
+    blocks, owner = _blocks(stacked)
+    assert _back_up(stacked, 6, 0, blocks, owner, False) == 6
+
+
+def test_c4_mercedes_cuts_at_each_visit_number() -> None:
+    from agent_hub.workflows.library.vehicle_service_history.formats import load_profiles
+
+    mercedes = next(p for p in load_profiles() if p.id == "mercedes_benz_pdf_v1")
+
+    def visit(n: int, km: int, order: str) -> str:
+        return (
+            f"| Visit No. | {n} | | |\n|---|---|---|---|\n"
+            f"| Current Mileage | {km} | Servicing Dealer | X |\n\n"
+            f"## Parts\n\nOrder # {order}\n\n## Labour\n\nOrder # {order} WorkOrder Date 30-Sep-2025\n\n"
+            f"| Sr. No. | Customer Concern | Amount |\n|---|---|---|\n| 1 | SERVICE | 8550 |\n\n"
+            f"## Sublet\n\nOrder # {order}\n\n"
+        )
+
+    text = "## Service History\n\n" + "".join(visit(n, 1000 * n, f"GM03A{n}WOR39") for n in (3, 2, 1))
+    split = split_visits(text, mercedes)
+    pieces = [p for p in split.pieces if p.kind == "visit"]
+    assert split.mode == "patterns" and len(pieces) == 3
+    assert all(f"| {1000 * n} |" in p.text and "WOR39" in p.text for p, n in zip(pieces, (3, 2, 1)))
+    assert "| 2000 |" not in pieces[0].text

@@ -354,7 +354,8 @@ def test_extraction_schema_covers_the_contract() -> None:
     classified_visit = {"service_type", "settlement_type", "key_work"}
     classified_line = {"component", "action", "body_panel", "view", "position"}
     assert vehicle == {*Vehicle.model_fields} - {"source", "field_origins"} | {"page"}  # origins: set by A5
-    assert set(visit) == {*ServiceVisit.model_fields} - {"source"} - classified_visit | {"page"}
+    hints = {"workshop_service_type", "workshop_billing"}  # read into the visit's hints (pieces), not saved
+    assert set(visit) == {*ServiceVisit.model_fields} - {"source"} - classified_visit | {"page"} | hints
     assert line == {*ServiceLine.model_fields} - {"source"} - classified_line | {"page"}
 
 
@@ -454,6 +455,33 @@ def test_original_delivery_date_is_read_and_checked() -> None:
         [doc("a.pdf")], [{"vehicle": {"original_delivery_date": "soon"}, "service_visits": []}], today=TODAY
     )
     assert ("DATE_UNREADABLE", "vehicle.original_delivery_date") in codes(bad)
+
+
+def test_sale_warranty_and_line_billing_are_read() -> None:
+    """Citroën's vehicle block (selling dealer, basic / extended warranty, RSA) and its line Issue Type."""
+    vehicle = {
+        "vin": "MZZCBZKCZPV013837",
+        "selling_dealer_name": "PPS MOTORS PRIVATE LIMITED",
+        "selling_dealer_city": "MUMBAI SUBURBAN",
+        "warranty_start_date": "23/08/2023",
+        "warranty_end_date": "23/08/2026",
+        "extended_warranty_start_date": "24/08/2026",
+        "extended_warranty_end_date": "23/08/2028",
+        "rsa_start_date": "23/08/2023",
+    }
+    lines = [
+        {"line_type": "part", "part_description": "SHOCK ABSORBER RR RH ENS", "billing_type": "Warranty"},
+        {"line_type": "part", "part_description": "P21/5W BULB", "billing_type": "Customer Paid"},
+        {"line_type": "part", "part_description": "MUD FLAP", "billing_type": "Internal"},
+    ]
+    visit = {"repair_order_number": "RO1", "service_date": "27/02/2026", "lines": lines}
+    history = assemble([doc("a.pdf")], [{"vehicle": vehicle, "service_visits": [visit]}], today=TODAY)
+    v = history.vehicle
+    assert (v.selling_dealer_name, v.selling_dealer_city) == ("PPS MOTORS PRIVATE LIMITED", "MUMBAI SUBURBAN")
+    assert (v.warranty_start_date, v.warranty_end_date) == ("2023-08-23", "2026-08-23")
+    assert (v.extended_warranty_start_date, v.extended_warranty_end_date) == ("2026-08-24", "2028-08-23")
+    assert (v.rsa_start_date, v.rsa_end_date) == ("2023-08-23", None)
+    assert [ln.billing_type for ln in history.service_visits[0].lines] == ["Warranty", "Customer Paid", None]
 
 
 def test_fix6_the_vin_and_model_name_fill_what_no_document_gave() -> None:

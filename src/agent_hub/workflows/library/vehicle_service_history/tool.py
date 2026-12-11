@@ -37,6 +37,7 @@ from agent_hub.workflows.library.vehicle_service_history import pdf_tables
 from agent_hub.workflows.library.vehicle_service_history import pieces as pieces_of
 from agent_hub.workflows.library.vehicle_service_history.assemble import assemble, combine, document_inputs
 from agent_hub.workflows.library.vehicle_service_history.checks import Evaluation, decide, locate, split_path
+from agent_hub.workflows.library.vehicle_service_history.columns import vin_make
 from agent_hub.workflows.library.vehicle_service_history.formats import (
     MATCH_THRESHOLD,
     FormatProfile,
@@ -68,7 +69,7 @@ from agent_hub.workflows.library.vehicle_service_history.table import TableReadi
 MAX_DOCUMENTS = 50
 MAX_BATCHES = 200
 MAX_PIECES = 200  # step P1: visit pieces per run (each is one model call)
-MAX_FILE_BYTES = 50 * 1024 * 1024
+MAX_FILE_BYTES = 100 * 1024 * 1024
 FILE_TTL_S = 3600
 # Spreadsheet path (T): read by columns here. Everything else goes to the document path (D, doc.parse).
 TABLE_KINDS = ("xlsx", "xls", "csv", "html")
@@ -735,6 +736,13 @@ class SplitHeader(BaseModel):
     document_index: int
     document: str
     text_file_id: str = Field(description="The document's header and first visit, for the vehicle step")
+    vin: str | None = Field(
+        default=None,
+        description="E1: the VIN the text prints (by code); used when the model gives none or a short one",
+    )
+    registration_number: str | None = Field(
+        default=None, description="E1: the labelled registration (by code)"
+    )
 
 
 class SplitDocument(BaseModel):
@@ -808,14 +816,20 @@ async def split_documents(
             )
             continue
         sections = parsed.get("sections")
-        split, match = split_sections(text, sections if isinstance(sections, list) else [], profiles, brand)
+        # B10: without a brand from the caller, the VIN's maker names the format's brand, as for spreadsheets.
+        hint = brand or (vin_make(vins[0]) if vins else None)
+        split, match = split_sections(text, sections if isinstance(sections, list) else [], profiles, hint)
         tables_id = parsed.get("tables_file_id")
         raw = await read(tables_id) if isinstance(tables_id, str) else None
         try:
             tables = json.loads(raw) if raw is not None else []
         except ValueError:
             tables = []
-        tread = pdf_tables.read(tables if isinstance(tables, list) else [], profiles, brand, split.expected)
+        if pages and isinstance(tables, list):
+            # B11 (R28): a page the vision model re-read was a poor OCR read; its Docling tables are not
+            # read by code (the model reads the vision text instead).
+            tables = [t for t in tables if not (isinstance(t, dict) and t.get("page") in pages)]
+        tread = pdf_tables.read(tables if isinstance(tables, list) else [], profiles, hint, split.expected)
         extraction_file_id = None
         if tread.path == "table" and tread.extraction is not None:
             extraction_file_id = await save(f"{name}.tables-read.json", json.dumps(tread.extraction))
@@ -824,6 +838,8 @@ async def split_documents(
                 document_index=i,
                 document=name,
                 text_file_id=await save(f"{name}.vehicle.txt", pieces_of.vehicle_text(split)),
+                vin=vins[0] if vins else None,
+                registration_number=registrations[0] if registrations else None,
             )
         )
         # Read by code (step D5a): no visit pieces; the header still goes to the vehicle step.

@@ -118,7 +118,7 @@ fields:
   tier: null
   maps_to: null
   targets:
-    Selling Dealer: null
+    Selling Dealer: vehicle.selling_dealer_name
 - name: Fuel Type
   section: Vehicle & Ownership Details
   data_type: Dropdown / List

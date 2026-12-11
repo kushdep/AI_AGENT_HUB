@@ -113,6 +113,8 @@ _LABELS: dict[tuple[str, str], tuple[str, ...]] = {
         "sold date",
         "retail date",
     ),
+    # Skoda "Sold Dealer Name" (the dealer code column "Sold Dealer" stays an extra).
+    (VEHICLE, "selling_dealer_name"): ("sold dealer name", "selling dealer name", "selling dealer"),
     (VEHICLE, "ownership_sequence"): (
         "ownership sequence",
         "owner number",
@@ -135,6 +137,8 @@ _LABELS: dict[tuple[str, str], tuple[str, ...]] = {
         "repair order #",
         "job card no",
         "job card number",
+        "jc no",
+        "jc number",
         "job no",
         "job order no",
         "job order number",
@@ -173,6 +177,7 @@ _LABELS: dict[tuple[str, str], tuple[str, ...]] = {
         "job dt",
         "job card date",
         "job card open date",
+        "jc date",
         "opened",
         "created on",
         "service entry",
@@ -217,6 +222,7 @@ _LABELS: dict[tuple[str, str], tuple[str, ...]] = {
         "dealer",
         "service dealer name",
         "service dealaer name",
+        "serv dealer name",
         "servicing dealer",
         "servicing dealer name",
         "workshop name",
@@ -330,6 +336,7 @@ _LABELS: dict[tuple[str, str], tuple[str, ...]] = {
         "amount",
         "total service amount",
         "invoice amount",
+        "bill amount",
     ),
     (VISIT, "tax_amount"): (
         "tax amount",
@@ -351,6 +358,9 @@ _LABELS: dict[tuple[str, str], tuple[str, ...]] = {
     (LINE, "operation_code"): (
         "labor code",
         "labour code",
+        "labor no",
+        "labour no",
+        "op code",
         "labor codes",
         "operation code",
         "operation labor code",
@@ -480,6 +490,8 @@ for _role, _labels in _LABELS.items():
     for _label in _labels:
         ROLES.setdefault(re.sub(r"[^a-z0-9]+", " ", _label.lower()).strip(), _role)
 
+_ROLES_JOINED = {key.replace(" ", ""): role for key, role in ROLES.items()}
+
 # Visit-identifying roles: a sheet without one of these is not a service-history table.
 VISIT_KEYS = {"repair_order_number", "invoice_number", "service_date"}
 
@@ -507,6 +519,23 @@ WMI_MAKES = {
     "MBJ": "Toyota",
     "MZB": "Kia",
     "LC0": "BYD",  # Fix 6 (test findings D4)
+    # Accuracy-speed plan D2/B10: the makers of the other test files, so their VIN names the make and the
+    # documents' format brand.
+    "YV4": "Volvo",
+    "LVY": "Volvo",
+    "MZ7": "MG",
+    "MEE": "Renault",
+    "MDH": "Nissan",
+    "MAJ": "Ford",
+    "MCA": "Jeep",
+    "M3G": "Isuzu",
+    "MZZ": "Citroën",  # Stellantis India (eC3: citroen.pdf)
+    "MBH": "Maruti Suzuki",
+    "WMW": "MINI",
+    "WVW": "Volkswagen",
+    "WVG": "Volkswagen",
+    "WP0": "Porsche",
+    "WP1": "Porsche",
 }
 # Fix 6 (test findings D4): codes two makes share; the brand or model name decides, else the VIN names none.
 WMI_SHARED: dict[str, tuple[str, ...]] = {"MEX": ("Volkswagen", "Skoda")}  # Skoda Auto Volkswagen India
@@ -552,7 +581,9 @@ def normalise_header(text: str) -> str:
 
 
 def role_of(header: str) -> tuple[str, str] | None:
-    return ROLES.get(normalise_header(header))
+    key = normalise_header(header)
+    # F1: Docling breaks words in narrow PDF header cells ("Descripti on", "Technicia n Name").
+    return ROLES.get(key) or _ROLES_JOINED.get(key.replace(" ", ""))
 
 
 # Step T4: the fields a model may map an unknown column to, as "role.field" (the column map's own targets,

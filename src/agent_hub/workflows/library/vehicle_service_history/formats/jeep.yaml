@@ -1,0 +1,37 @@
+# Format profile for the Jeep (Stellantis India) "VEHICLE SERVICE HISTORY" PDF, written by hand from jeep.pdf.
+# Same Stellantis DMS print as Citroën (citroen.yaml): a History Summary table, then one label/value block per
+# RO (RO Num, RO Type, Visit Type) with its parts and labour lines. Jeep's summary prints "Open Date & Time" /
+# "Close Date & Time" (Citroën: "Open Date" / "Close Date") and has no "Mode" column.
+id: jeep_pdf_v1
+brand: Jeep
+title: Jeep Vehicle Service History (PDF)
+source: Dealer DMS service-history print
+source_kind: pdf
+status: Draft from one sample
+signature_checked: true
+signature:
+- Jeep
+- Selling Dealer
+- Date of Sale
+- History Summary
+- RO Number
+- RO Sub Type
+- Service Dealer
+- RO Num
+- Open Date & Time
+- RO Open Date & Time
+- RO Close Date & Time
+- Visit Type
+- Issue Type
+document:
+  summary_key:
+  - RO Number
+  summary_with:
+  - Service Dealer
+  summary_fields:
+    service_date: [Open Date & Time]
+    delivery_date: [Close Date & Time]
+    odometer_reading: [Odometer Reading]
+    dealer_name: [Service Dealer]
+    dealer_city: [City]
+    workshop_service_type: [RO Type, RO Sub Type]

@@ -10,9 +10,11 @@ from agent_hub.tools.context import ToolExecContext
 from agent_hub.workflows.library.vehicle_service_history import batches as batching
 from agent_hub.workflows.library.vehicle_service_history.assemble import assemble
 from agent_hub.workflows.library.vehicle_service_history.rules import (
+    billing_of,
     key_work_by_rule,
     label_lines,
     leftovers,
+    part_group_label,
     visit_rules,
 )
 from agent_hub.workflows.library.vehicle_service_history.tool import PlanArgs, plan_classification
@@ -90,6 +92,37 @@ def test_c2_visit_rules() -> None:
     assert visit_rules(_visit(**billed)) == {}
     # A value map's settlement (T10) is kept as it is.
     assert visit_rules(_visit(service_type="Major Repair", settlement_type="Warranty", **billed)) == {}
+
+
+def test_c2_citroen_ro_type_words() -> None:
+    """Citroën's RO Type / RO Sub Type words decide the type; a payer the category names settles it, and a
+    free service whose labour the maker pays as warranty stays free."""
+    lines = {"lines": [{"line_type": "part", "part_description": "TAIL GATE ASSY"}]}
+    insurance = _visit(hints={"service_category": "BP / Insurance Claim"}, **lines)
+    assert visit_rules(insurance) == {
+        "service_type": ("Accident Repair", "body_words", True),
+        "settlement_type": ("Insurance Claim", "billing_words", True),
+    }
+    towed = _visit(hints={"service_category": "GR / Towed Vehicle"}, **lines)
+    assert visit_rules(towed)["service_type"] == ("Major Repair", "repair_words", True)
+    free = _visit(hints={"service_category": "PM / Second Free Service", "billing": "Warranty"}, **lines)
+    assert visit_rules(free)["settlement_type"] == ("Free", "free_service", True)
+
+
+def test_c2_settlement_from_the_billing_most_lines_print() -> None:
+    lines = [
+        {"line_type": "part", "part_description": "TAIL GATE ASSY", "billing_type": "Insurance"},
+        {"line_type": "part", "part_description": "REAR SKID PLATE", "billing_type": "Insurance"},
+        {"line_type": "labour", "operation_description": "POLISH", "billing_type": "Customer Paid"},
+    ]
+    assert visit_rules(_visit(lines=lines))["settlement_type"] == ("Insurance Claim", "billing_words", True)
+    assert [billing_of(w) for w in ("Warranty", "INSURANCE", "Customer Paid", "FOC", "Internal")] == [
+        "Warranty",
+        "Insurance Claim",
+        "Customer Paid",
+        "Free",
+        None,
+    ]
 
 
 def test_c3_key_work_from_labelled_lines() -> None:
@@ -234,3 +267,35 @@ def test_vw_dms_wording() -> None:
     history = assemble([doc("a.xlsx")], [{"service_visits": visits}], [], today=date(2026, 1, 1))
     visit = history.service_visits[0]
     assert (visit.service_type, visit.settlement_type) == ("Other", "Free")
+
+
+def test_vw_part_number_groups_name_the_component() -> None:
+    def part(number: str) -> dict[str, Any]:
+        return {"line_type": "part", "part_number": number}
+
+    assert part_group_label(part("5JL807217A")) == {
+        "component": "Body Panel",
+        "action": "Replaced",
+        "body_panel": "Front Bumper",
+    }
+    assert part_group_label(part("5JL 845 011 A NVB"))["body_panel"] == "Windshield"  # type: ignore[index]
+    assert part_group_label(part("5QP819644"))["component"] == "Cabin / AC Filter"  # type: ignore[index]
+    assert part_group_label(part("04E115561T"))["component"] == "Oil Filter"  # type: ignore[index]
+    # Other makes' numbers and VW numbers of no known group stay with the model.
+    for number in ("123456789", "16510M68K00", "A0004770302", "N 0138158", "5JL713203A WZI"):
+        assert part_group_label(part(number)) is None, number
+    # Codes and descriptions listed apart: once the codes name their components, a bare description no
+    # rule knows is one of those parts.
+    labels = label_lines([part("5JL823031"), {"line_type": "part", "part_description": "HOOD"}])
+    assert labels[0]["component"] == "Body Panel"  # type: ignore[index]
+    assert labels[1] == {"component": None, "action": None, "body_panel": None}
+
+
+def test_insurance_and_smp_words_decide_who_paid() -> None:
+    claim = "ACC JOB AS PER INS (ICICI),CLAIM NO - MOT17031438,CUST LAIBILITY.RS.1000/-"
+    assert visit_rules(_visit(customer_complaint=claim))["settlement_type"][0] == "Insurance Claim"
+    refit = {"line_type": "labour", "operation_description": "REMOVE/REFITTING CHARGES AS PER INS."}
+    assert visit_rules(_visit(lines=[refit]))["settlement_type"][0] == "Insurance Claim"
+    smp = {"line_type": "labour", "operation_description": "3 Yrs/45K KMS Paid Service with SMP Claim"}
+    assert visit_rules(_visit(lines=[smp]))["settlement_type"][0] == "Customer Paid"
+    assert "settlement_type" not in visit_rules(_visit())  # no evidence: the classifier (or nobody) says

@@ -1,0 +1,33 @@
+# Land Rover / Jaguar "SERVICE HISTORY" report, written by hand from "JLR RANGEROVER 3 FORMAT.pdf" pages 1-4
+# (two vehicles' reports): a VEHICLE INFORMATION table (LOB / Make, Date of Allotment, Warranty Exp. Date, Last
+# Service Dealer), then one "VISIT #N | SH#: ... | SR#: ... | Odometer: ... | Date: ... | Type: ... | Dealer:
+# ..." block per visit with Customer Voice / Complaint Code, parts and jobs tables. Same Siebel DMS as Tata
+# (tata.yaml), so the signature holds the labels Tata's print does not. jaguar_land_rover.yaml stays the
+# Siebel screens (pages 5-43).
+id: jaguar_land_rover_history_report_pdf_v1
+brand: Jaguar Land Rover
+title: Jaguar Land Rover Service History Report (PDF)
+source: Service history report
+source_kind: pdf
+status: Draft from one sample
+signature_checked: true
+signature:
+- Land Rover
+- SR#
+- Odometer
+- LOB / Make
+- Date of Allotment
+- Warranty Exp. Date
+- Last Service Dealer
+- Selling Dealer
+- Manufacturing Date
+- Next Service Date
+- Customer Voice
+- Complaint Code
+- Job Code
+- Part Number
+- Billing Type
+document:
+  # The heading may sit in a table cell, its bars written as "&#124;": not anchored to the line start.
+  visit_start:
+  - '\bVISIT\s*#\s*\d+\s*(\||&#124;)\s*SH#'

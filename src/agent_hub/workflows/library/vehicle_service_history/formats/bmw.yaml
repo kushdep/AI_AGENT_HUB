@@ -620,3 +620,8 @@ fields:
   tier: null
   maps_to: null
   targets: {}
+# Trimmed against "BMW KEY FILE.pdf" / "BMW (KEY FILE).pdf" (ISTA vehicle history): each history entry starts
+# with its date and kind ("22/07/2026 Service", "25/12/2024 Warranty"); "dd/mm/yyyy Key" lines are key reads.
+document:
+  visit_start:
+  - '^(#+\s*)?\d{2}/\d{2}/\d{4}\s+(Service|Warranty|Repair|Workshop)\b'

@@ -36,6 +36,12 @@ DATE_FIELDS = frozenset(
         "next_service_due_date",
         "registration_date",
         "original_delivery_date",
+        "warranty_start_date",
+        "warranty_end_date",
+        "extended_warranty_start_date",
+        "extended_warranty_end_date",
+        "rsa_start_date",
+        "rsa_end_date",
         "cutoff",
     }
 )

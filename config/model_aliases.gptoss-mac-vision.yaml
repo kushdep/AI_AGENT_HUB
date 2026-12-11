@@ -10,4 +10,6 @@
 aliases:
   default: { model: "hub-gptoss", max_tokens: 16384, temperature: 0, extra_body: { reasoning_effort: "low" } }
   fast:    { model: "hub-gptoss", max_tokens: 16384, temperature: 0, extra_body: { reasoning_effort: "low" } }
-  vision:  { model: "qwen/qwen3-vl-4b", base_url: "http://host.docker.internal:1234/v1", max_tokens: 8192, temperature: 0 }
+  # vision on Kaggle (Qwen3.5-4B on vLLM, deploy/kaggle-qwen/notebook_cell.py). Its context is 16384, so max_tokens 4096.
+  vision:  { model: "Qwen/Qwen3.5-4B", base_url: "https://doubling-unusual-enroll.ngrok-free.dev/v1", max_tokens: 4096, temperature: 0, extra_body: { chat_template_kwargs: { enable_thinking: false } } }
+  # vision:  { model: "qwen/qwen3-vl-4b", base_url: "http://host.docker.internal:1234/v1", max_tokens: 8192, temperature: 0 }

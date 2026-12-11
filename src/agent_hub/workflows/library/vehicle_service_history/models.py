@@ -56,6 +56,16 @@ class Vehicle(BaseModel):
     financer_name: str | None = None
     financing_status: str | None = None
     loan_type: str | None = None
+    # Sale and cover as the dealer file prints them (Citroën: Selling Dealer, Basic / Extended Warranty and
+    # RSA Plan start and end dates); the report says whether each cover is still active on the report date.
+    selling_dealer_name: str | None = None
+    selling_dealer_city: str | None = None
+    warranty_start_date: str | None = None  # YYYY-MM-DD, the maker's basic warranty
+    warranty_end_date: str | None = None
+    extended_warranty_start_date: str | None = None
+    extended_warranty_end_date: str | None = None
+    rsa_start_date: str | None = None  # road-side assistance plan
+    rsa_end_date: str | None = None
     # Step A5: who set each field: "service_record" (read from a document), "format_profile" / "vin_decode"
     # (the make from the export's format, the make or model year from the VIN), "model_name" (fuel from the
     # model name), "make_lineup" (fuel from a make that sells one kind in India, Fix 6), "service_text" (fuel
@@ -77,6 +87,9 @@ class ServiceLine(BaseModel):
     part_quantity: float | None = None
     part_unit_price: float | None = None
     amount: float | None = None
+    # Who paid this line, one of the visit's settlement types (Citroën "Issue Type": a warranty shock absorber
+    # on a customer-paid visit). None when the record prints no billing per line.
+    billing_type: str | None = None
     # Classification (template "Component Intervention Register" and "Accident & Body Repair").
     component: str | None = None
     action: str | None = None

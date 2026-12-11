@@ -1,0 +1,31 @@
+# Maruti Suzuki "SERVICE HISTORY REPORT" with one "OEM Visit #N" block per visit (newest first), written by hand
+# from "maruti 3 formats.pdf" pages 5-12. Its summary's "Visit No" counts oldest first, the blocks newest
+# first, so the summary is not a visit key: visits are cut at each "OEM Visit" heading.
+id: maruti_suzuki_oem_visit_pdf_v1
+brand: Maruti Suzuki
+title: Maruti Suzuki Service History Report, OEM visits (PDF)
+source: Service history report
+source_kind: pdf
+status: Draft from one sample
+signature_checked: true
+# "Maruti" (Make) and "Chassis_no" tell it from Honda's print of the same report (honda_oem_visit.yaml).
+signature:
+- Maruti
+- SERVICE HISTORY REPORT
+- Chassis_no
+- Total Visits
+- Current Mileage
+- Total Spend
+- Workshop Visit Date
+- Odometer Reading
+- OEM Visit
+- Job Card Date
+- Customer Concerns
+- Parts Replaced
+- Labour Charges
+- Part Code
+- Unit Cost
+- Total Cost
+document:
+  visit_start:
+  - '^#*\s*OEM Visit\s*#?\s*\d+'

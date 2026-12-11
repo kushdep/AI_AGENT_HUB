@@ -606,3 +606,9 @@ fields:
   maps_to: null
   targets:
     Total Amount (Parts + Labour + Sublet): null
+# C4 (accuracy-speed plan R19): each "Visit No. N" block is one visit with one work order (its parts, labour
+# and sublet sections each repeat "Order #"). Without it the split cut at a repeated row and gave each visit
+# the next one's km (Mercedes: 8 of 16 visits).
+document:
+  visit_start:
+  - '^\|?\s*Visit\s*No\.?\s*(\||\d)'

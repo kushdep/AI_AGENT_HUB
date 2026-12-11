@@ -65,6 +65,7 @@ from agent_hub.workflows.library.vehicle_service_history.normalise import (
 )
 from agent_hub.workflows.library.vehicle_service_history.required import E2Stats, check_required
 from agent_hub.workflows.library.vehicle_service_history.rules import (
+    billing_of,
     key_work_by_rule,
     label_lines,
     position_of,
@@ -80,7 +81,16 @@ from agent_hub.workflows.library.vehicle_service_history.taxonomy import (
 )
 
 VEHICLE_INTS = ("model_year", "engine_capacity_cc", "seating_capacity", "ownership_sequence")
-VEHICLE_DATES = ("registration_date", "original_delivery_date")
+VEHICLE_DATES = (
+    "registration_date",
+    "original_delivery_date",
+    "warranty_start_date",
+    "warranty_end_date",
+    "extended_warranty_start_date",
+    "extended_warranty_end_date",
+    "rsa_start_date",
+    "rsa_end_date",
+)
 VEHICLE_TEXT = tuple(
     f for f in Vehicle.model_fields if f not in ("source", "vin", *VEHICLE_INTS, *VEHICLE_DATES)
 )
@@ -335,7 +345,9 @@ def _build_line(
     line_type = _line_type(raw.get("line_type"))
     _check_values(ServiceLine, found, raw, review, path, [source], record, line_type)  # steps E3, E4
     values: dict[str, Any] = found.values
-    line = ServiceLine(line_type=line_type, source=source, **values)
+    line = ServiceLine(
+        line_type=line_type, source=source, billing_type=billing_of(raw.get("billing_type")), **values
+    )
     _apply_classes(line, label, LINE_CLASSIFIED, review, path)
     line.view = PANEL_VIEWS.get(line.body_panel) if line.body_panel else None
     if line.body_panel is None:  # a body panel already names its side ("Front Door LH")

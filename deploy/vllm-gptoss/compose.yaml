@@ -23,7 +23,7 @@ services:
       VLLM_API_KEY: ${VLLM_API_KEY:?put VLLM_API_KEY in deploy/vllm-gptoss/.env}
       HF_TOKEN: ${HF_TOKEN:-}
       MAX_MODEL_LEN: ${MAX_MODEL_LEN:-32768} # lower to 16384 if vLLM runs out of GPU memory at start
-      MAX_NUM_SEQS: ${MAX_NUM_SEQS:-4}
+      MAX_NUM_SEQS: ${MAX_NUM_SEQS:-8} # = the workflow's max_parallel; check "Maximum concurrency" in the log
       GPU_MEM_UTIL: ${GPU_MEM_UTIL:-0.90}
       EXTRA_ARGS: ${EXTRA_ARGS:-}
     ports:

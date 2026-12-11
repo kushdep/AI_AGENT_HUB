@@ -14,7 +14,7 @@ FROM ${VLLM_IMAGE}
 ENV MODEL=openai/gpt-oss-20b \
     SERVED_MODEL_NAME=hub-gptoss \
     MAX_MODEL_LEN=32768 \
-    MAX_NUM_SEQS=4 \
+    MAX_NUM_SEQS=8 \
     GPU_MEM_UTIL=0.90 \
     EXTRA_ARGS=""
 

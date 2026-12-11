@@ -157,7 +157,7 @@ fields:
   tier: null
   maps_to: null
   targets:
-    Sold Dealer Name: null
+    Sold Dealer Name: vehicle.selling_dealer_name
     Sold Dealer code: null
 - name: Servicing Dealership Name & Code
   section: Vehicle & Ownership Details

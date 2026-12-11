@@ -20,6 +20,7 @@ needs no component (charges, software checks) gets all three ``None``.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from typing import Any, cast
 
 from agent_hub.workflows.library.vehicle_service_history.models import Position
@@ -88,10 +89,62 @@ def _description(line: dict[str, Any]) -> str:
     return str(line.get("operation_description") or line.get("part_description") or "").lower()
 
 
+# Volkswagen-group part numbers (Skoda, VW, Audi): "5JL 845 011 A", "04E115561T", "000979025EA". The middle
+# block is the part's group, so a part number names its component even when the export lists codes and
+# descriptions in separate sorted orders (table.pair leaves such codes without a description). The first
+# block holds a letter or is 000, so other makes' all-digit numbers do not match.
+_VW_PART = re.compile(
+    r"^(?=[0-9A-Z]{3}\s?\d)(?:[0-9]*[A-Z][0-9A-Z]*|000)\s?(\d{3})\s?(\d{3})(?:\s?[A-Z]{1,2})?(?:\s[A-Z0-9]{3})?$"
+)
+# group -> (component, body panel); a body panel only for outside body parts.
+_VW_GROUPS: dict[str, tuple[str, str | None]] = {
+    "109": ("Timing Belt / Chain", None),
+    "115": ("Oil Filter", None),
+    "127": ("Fuel Filter", None),
+    "129": ("Air Filter", None),
+    "141": ("Clutch", None),
+    "615": ("Brake Discs / Drums", None),
+    "698": ("Brake Pads", None),
+    "807": ("Body Panel", "Front Bumper"),  # 807 4xx-7xx: rear bumper (below)
+    "823": ("Body Panel", "Bonnet"),
+    "827": ("Body Panel", "Tailgate / Boot Lid"),
+    "845": ("Glass", None),  # 845 011: windscreen, 845 051: rear window (below)
+    "915": ("Battery", None),
+    "941": ("Lights & Bulbs", None),
+    "945": ("Lights & Bulbs", None),
+    "955": ("Wiper Blades", None),
+    "959": ("Electrical", None),  # window lifter motor, control units
+    "971": ("Electrical", None),
+    "972": ("Electrical", None),
+    "973": ("Electrical", None),
+    "979": ("Electrical", None),  # wiring repair parts
+}
+
+
+def part_group_label(line: dict[str, Any]) -> dict[str, Any] | None:
+    """The component a Volkswagen-group part number's group names; None for other numbers."""
+    found = _VW_PART.match(str(line.get("part_number") or "").strip().upper())
+    if not found or not _is_part(line):
+        return None
+    group, item = found.groups()
+    if group == "819" and item.startswith("6"):  # 819 644 / 653: dust and pollen filter
+        return {"component": "Cabin / AC Filter", "action": "Replaced", "body_panel": None}
+    if group == "853" and "600" <= item < "680":  # 853 6xx: radiator grille and its badge (68x: lettering)
+        return {"component": "Body Panel", "action": "Replaced", "body_panel": "Front Grille"}
+    if group not in _VW_GROUPS:
+        return None
+    component, panel = _VW_GROUPS[group]
+    if group == "807" and item[0] in "4567":
+        panel = "Rear Bumper"
+    if group == "845" and item[:2] in ("01", "05"):
+        component, panel = "Body Panel", "Windshield" if item[:2] == "01" else "Rear Windshield"
+    return {"component": component, "action": "Replaced", "body_panel": panel}
+
+
 def rule_label(line: dict[str, Any]) -> dict[str, Any] | None:
     text = _description(line)
     if not text:
-        return None
+        return part_group_label(line)
     for pattern, component in _COMPILED:
         if not pattern.search(text):
             continue
@@ -104,7 +157,7 @@ def rule_label(line: dict[str, Any]) -> dict[str, Any] | None:
         else:
             action = next((a for p, a in _LABOUR_ACTIONS if p.search(text)), None)
         return {"component": component, "action": action, "body_panel": None}
-    return None
+    return part_group_label(line)  # "5JL807217A COVER": the number names what the word does not
 
 
 # Refit labour: the part came off and went back on; a part line of the same component makes it a replacement.
@@ -128,6 +181,13 @@ def label_lines(lines: list[Any]) -> list[dict[str, Any] | None]:
             if lab and part and lab["component"]
         }
 
+    # Codes and descriptions listed apart (Skoda): once the part numbers name their components, a bare
+    # description no rule knows ("HOOD", "COVER") is one of those same parts, not more work for the model.
+    coded = [j for j, line in enumerate(lines) if parts[j] and labels[j] and not _description(line)]
+    if coded and any(labels[j] and labels[j]["component"] for j in coded):  # type: ignore[index]
+        for j, line in enumerate(lines):
+            if labels[j] is None and parts[j] and _description(line) and not line.get("part_number"):
+                labels[j] = {"component": None, "action": None, "body_panel": None}
     if "Engine Oil" in (done := fitted()) and "Oil Filter" not in done:
         for j, line in enumerate(lines):
             if labels[j] is None and parts[j] and _FILTER_ELEMENT.match(_description(line)):
@@ -199,7 +259,9 @@ SERVICE_WORDS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     (
         "Major Repair",
         "repair_words",
-        re.compile(r"\b(?:running|general|routine|mechanical) repairs?\b|\bbreak ?down\b", re.I),
+        re.compile(
+            r"\b(?:running|general|routine|mechanical) repairs?\b|\bbreak ?down\b|\btow(?:ed|ing)?\b", re.I
+        ),
     ),
     (
         "Regular Service",
@@ -215,6 +277,46 @@ BILLING_WORDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Free", _FREE_PACKAGE),
     ("Customer Paid", re.compile(r"\bpaid\b|\bcustomer\b|\bcash\b", re.I)),
 )
+
+
+# Who paid, read from the complaint and line wording when no billing column says it (Skoda "REMOVE/REFITTING
+# CHARGES AS PER INS.", "ACC JOB AS PER INS (ICICI), CLAIM NO - MOT17031438"; "Paid Service with SMP Claim":
+# the customer's prepaid Service Maintenance Package, so the customer paid, not the maker's warranty).
+_TEXT_BILLING: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "Insurance Claim",
+        re.compile(
+            r"\bas per ins\b|\binsurance\b|\bins(?:urance)?\.? claim\b|\bclaim no\b|\bins\.? liab", re.I
+        ),
+    ),
+    ("Customer Paid", re.compile(r"\bsmp\b", re.I)),
+)
+
+
+def _text_billing(visit: dict[str, Any]) -> str | None:
+    texts = [str(visit.get("customer_complaint") or "")] + [
+        str(line.get("operation_description") or line.get("part_description") or "")
+        for line in visit.get("lines") or []
+        if isinstance(line, dict)
+    ]
+    words = " | ".join(t for t in texts if t)
+    return next((value for value, pattern in _TEXT_BILLING if words and pattern.search(words)), None)
+
+
+def billing_of(text: Any) -> str | None:
+    """The settlement type a billing word names ("Warranty", "Insurance", "Customer Paid", "FOC")."""
+    words = str(text or "")
+    return next((value for value, pattern in BILLING_WORDS if words and pattern.search(words)), None)
+
+
+def _lines_billing(visit: dict[str, Any]) -> str | None:
+    """The billing most of the visit's lines print (Citroën "Issue Type"); None when no line prints one."""
+    found = Counter(
+        b
+        for line in visit.get("lines") or []
+        if isinstance(line, dict) and (b := billing_of(line.get("billing_type")))
+    )
+    return found.most_common(1)[0][0] if found else None
 
 
 def _amount(value: Any) -> float | None:
@@ -243,11 +345,14 @@ def visit_rules(visit: dict[str, Any]) -> dict[str, tuple[str, str, bool]]:
     (``no_repair_work``), whatever the export says.
     - service type, from the package or the workshop's service category (``SERVICE_WORDS``): a free service
       -> Free Service (``free_package``), a campaign or recall -> Other, body and paint -> Accident Repair,
-      a running repair -> Major Repair, a paid or preventive maintenance service -> Regular Service; else a
-      numbered or km service ("3rd Service", "30,000 km") -> Regular Service (``numbered_package``);
+      a running repair or a towed vehicle -> Major Repair, a paid or preventive maintenance service ->
+      Regular Service; else a numbered or km service ("3rd Service", "30,000 km") -> Regular Service
+      (``numbered_package``);
     - settlement type: a warranty amount above 0 -> Warranty (``warranty_amount``); an invoice total under 1
       -> Free (``nothing_billed``); the workshop's billing
-      words (``BILLING_WORDS``: warranty, insurance, free, paid); a free service -> Free (``free_service``);
+      words (``BILLING_WORDS``: warranty, insurance, free, paid), else the billing most lines print, else
+      a warranty or insurance word in the
+      service category; a free service -> Free (``free_service``, also when its billing says warranty);
       else, with no billing word, a known service type other than Accident Repair and an amount billed ->
       Customer Paid (``billed``, weak: an insurer may still be billed).
     """
@@ -274,17 +379,22 @@ def visit_rules(visit: dict[str, Any]) -> dict[str, tuple[str, str, bool]]:
             found["service_type"] = (rule[0], rule[1], True)
     if str(visit.get("settlement_type") or "").strip():
         return found
-    billing = str(hints.get("billing") or "")
-    paid_by = next((value for value, pattern in BILLING_WORDS if billing and pattern.search(billing)), None)
+    paid_by = billing_of(hints.get("billing")) or _lines_billing(visit)
+    if paid_by is None and (category := str(hints.get("service_category") or "")):
+        # A category that names its payer ("BP / Insurance Claim", "Warranty Repair") settles it too.
+        paid_by = next((v for v, pattern in BILLING_WORDS[:2] if pattern.search(category)), None)
+    if paid_by is None and service != "Free Service":  # "FIRST FREE SERVICE UNDER SMP" stays free
+        paid_by = _text_billing(visit)
     total = _amount(visit.get("total_invoice_amount"))
     if any((_amount(hints.get(k)) or 0) > 0 for k in WARRANTY_HINTS):
         found["settlement_type"] = ("Warranty", "warranty_amount", True)
     elif total is not None and 0 <= total < 1:  # nothing billed (paise left by rounding): no one paid
         found["settlement_type"] = ("Free", "nothing_billed", True)
+    elif service == "Free Service" and paid_by in (None, "Free", "Warranty"):
+        # The maker pays a free service's labour as warranty (Citroën "SupplyLbr ... Warranty"): still free.
+        found["settlement_type"] = ("Free", "free_service", True)
     elif paid_by is not None:
         found["settlement_type"] = (paid_by, "billing_words", True)
-    elif service == "Free Service":
-        found["settlement_type"] = ("Free", "free_service", True)
     elif (
         service not in (None, "Accident Repair")
         and not hints.get("billing")

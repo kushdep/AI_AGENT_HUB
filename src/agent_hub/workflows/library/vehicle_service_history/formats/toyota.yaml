@@ -20,24 +20,23 @@ sections:
   parameters: 5
 summary: 19 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM PDF Data Elements
   Standardized & Validated | Toyota Aftersales Service & Repair Architecture | ETL & Report Extraction Ready
-signature_checked: false
+signature_checked: true
+# Column names of the Toyota job-order export, as "TOYOTA copy.pdf" (screenshots, OCR) prints them; was the dictionary's descriptions (0.27). JOB_ORD_DT / MILEAGE_IN often come out broken, so they are left out.
 signature:
-- VIN
-- Customer name
-- Delear code/ Branch code
-- Dealer Name
-- Job Order No.
-- Job order date
-- Mileage in
-- Service Supervisor
-- Remarks for next service
-- Customer request
-- Operation / labor code
-- Description of Labor
-- Part number
-- Part issue quantity
-- Invoice no.
-- Invoice Date
+- VIN_NO
+- CUST_NAME
+- JOB_ORD_NO
+- BRC_CD
+- DLR_DISP_NM
+- JOB_NATURE
+- OP_CD
+- OPSC
+- PART_NO
+- PART_NAME
+- INVOICE_NO
+- INVOICE_DT
+- REC_FOR_NEXT_SRV
+- CUST_REQ
 fields:
 - name: VIN (Vehicle Identification Number)
   section: Vehicle & Ownership Details

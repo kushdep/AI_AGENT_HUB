@@ -20,46 +20,20 @@ sections:
   parameters: 4
 summary: 39 Total OEM Parameters Segregated Across 4 Core Sections | Complete Dictionary | All OEM Excel/DMS Data
   Elements Standardized & Validated | Skoda Aftersales Service & Repair Architecture | ETL & Report Extraction Ready
-signature_checked: false
+signature_checked: true
+# Trimmed against Skoda.xlsx and both SKODA 2 FILE parts (two layouts): headers both carry (Audi scored 0.56 on Skoda).
 signature:
-- VIN (Vehicle Identification Number)
-- Model
-- Registration Number (Reg no)
-- Engine Number
-- Fuel Type
-- Delivery Date (Nadcon)
-- IACS Year
+- Serv Dealer Name
+- Engine No.
+- KMS
+- RO No
+- RO Creation Date
+- VIN
 - Customer Name
-- Customer Phone No / Phone No
-- Customer Email
-- Customer Address
-- Customer City
-- Pin Code
-- Bill To Customer No
-- Sell To Customer
-- RO Numbers
-- RO Status
-- RO Creation Dates
-- RO Completion Dates
-- RO Closed Dates
-- Express Service
-- Same Day Delivery
-- Dialogue Reception
-- Reason for Archiving
-- Repeat Repair / Revisit
-- No. of Days in Service
-- Odometer Mileage In (KMS)
-- Odometer Mileage Out
-- Customer Voice / Complaints Recorded
-- 'Instruction Numbers: I'
-- Labor Codes
-- Labor Operations
-- Key Part Numbers Used
-- Parts Description Summary
-- Selling Dealer Name / No
-- Service Dealers
-- Service Advisors (SA)
-- Invoice Numbers
+- Reg no
+- Invoice No
+- RO Type
+- Safety Remarks
 fields:
 - name: VIN (Vehicle Identification Number)
   section: Vehicle & Ownership Details

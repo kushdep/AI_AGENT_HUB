@@ -1,0 +1,41 @@
+# Honda dealer DMS "SERVICE REQUESTS" export, written by hand from "honda 3 formats.pdf" pages 72-80: a list of
+# service requests (SR # | SR Type | CSI | Odometer Reading | Close Date/Time | Status | Organization), VEHICLE
+# INFORMATION, then SERVICE HISTORY with one "Visit N | SR No | SO No | Order: ... | Type | SR#: <SR>" block per
+# service order (VOC parts, labour, Service Recommendations). Two service orders of one SR share its summary row,
+# so a summary cut joins them; the pattern is the fallback.
+id: honda_service_requests_pdf_v1
+brand: Honda
+title: Honda Service Requests Export (PDF)
+source: Dealer DMS export
+source_kind: pdf
+status: Draft from one sample
+signature_checked: true
+signature:
+- SERVICE REQUESTS
+- SR #
+- SR Type
+- CSI
+- Close Date/Time
+- Organization
+- VEHICLE INFORMATION
+- VIN #
+- Vehicle Registration No
+- Engine #
+- Last Odometer Reading
+- SERVICE HISTORY
+- VOC Parts
+- UoM
+- SO No
+- Service Recommendations
+document:
+  summary_key:
+  - SR #
+  summary_with:
+  - Organization
+  summary_fields:
+    delivery_date: [Close Date/Time]
+    odometer_reading: [Odometer Reading]
+    dealer_name: [Organization]
+    workshop_service_type: [SR Type]
+  visit_start:
+  - '^#*\s*Visit\s+\d+\s*\|\s*SR No'

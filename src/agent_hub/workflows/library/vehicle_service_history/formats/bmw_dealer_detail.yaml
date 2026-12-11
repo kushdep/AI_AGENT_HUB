@@ -1,0 +1,35 @@
+# Format profile for a BMW dealer DMS service detail print, written by hand from "bmw detailed.pdf": a vehicle
+# header (VIN, model, License No., Warranty Start Date, Selling Dealer), then one block per repair order that
+# opens with "Bill to Customer | Mileage | Order No. | RO Open Date | Dealer Code | Dealer Name" and lists its
+# lines under "Item Type | Invoice No. | Invoice Date | Bill To Customer | Item No. | Unit | Quantity |
+# Description | Charging Group" (Labor / Parts rows grouped by "Service Job:").
+# Not bmw.yaml's ISTA vehicle history ("BMW KEY FILE.pdf"): the two prints share almost no labels.
+id: bmw_dealer_detail_pdf_v1
+brand: BMW
+title: BMW Dealer Service Detail (PDF)
+source: Dealer DMS repair-order detail print
+source_kind: pdf
+status: Draft from one sample
+signature_checked: true
+signature:
+- Bill to Customer
+- Order No.
+- RO Open Date
+- Dealer Code
+- Item Type
+- Invoice No.
+- Invoice Date
+- Item No.
+- Unit
+- Quantity
+- Charging Group
+- Service Job
+- Labor
+- Parts
+- License No.
+- Warranty Start Date
+- Selling Dealer Name
+document:
+  # Each repair order opens with its "Bill to Customer" row (OCR may break the label over lines: "Bill to").
+  visit_start:
+  - '^\|\s*Bill to\b'

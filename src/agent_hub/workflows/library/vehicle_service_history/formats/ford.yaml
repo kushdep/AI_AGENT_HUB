@@ -19,34 +19,20 @@ sections:
 - name: Labour & Billing
   parameters: 8
 summary: ''
-signature_checked: false
+signature_checked: true
+# Trimmed against FORD (1).xlsx (repair-order list).
 signature:
+- Dealer Name
 - Branch
-- Customer
-- Service Advisor
-- Technician
-- View Details
 - Repair Order
 - Repair Order Date
+- Customer
 - Repair Category
+- Technician
+- Service Advisor
 - Odometer Reading
-- Complaint Name
-- Customer Complaint Name
-- Fault Name
-- Start DateTime
 - Invoice Amount
-- Part Number
-- Part Name
-- UOM (Unit of Measure)
-- Contract Type
-- Qty
-- Rate
-- Qty Issued
-- Qty Returned
-- Qty Cancelled
-- Labour Name
-- Labour
-- Amount
+- View Details
 fields:
 - name: Branch
   section: Dealership & Customer

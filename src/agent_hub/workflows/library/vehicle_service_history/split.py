@@ -51,12 +51,14 @@ from agent_hub.workflows.library.vehicle_service_history.formats import (
 DOC_MATCH_THRESHOLD = 0.4
 DOC_HINT_THRESHOLD = 0.25
 DOC_MARGIN = 0.05  # the best profile must lead the next brand's by this much, unless the hint chose it
-# About 2,500 tokens: with the prompt, schema and answer, one visit call fits a 16K-token local model.
-MAX_PIECE_CHARS = 8000
+# About 5,000 tokens: with the prompt, schema and answer, one visit call fits a 32K-token context. Was 8,000
+# for a 16K-token local model; small pieces cost a call each and a join (accuracy-speed plan R2).
+MAX_PIECE_CHARS = 16000
 # Table rows per piece. A visit's answer is about 70 tokens a line plus 150 (test findings P1, BYD run 3), and
-# with 4 calls at once a local model writes about 5 tokens a second: 14 rows answer in about 250 s, inside
-# the 300 s per-call limit (BYD's 26-line visit 1 ran past it and was tried again).
-MAX_PIECE_ROWS = 14
+# gpt-oss on vLLM writes about 20 tokens a second with 8 calls at once: 30 rows answer in about 2,500 tokens,
+# about 130 s, inside the visits step's max_tokens (4,000) and the 300 s per-call limit. Was 14 for LM Studio
+# at about 5 tokens a second.
+MAX_PIECE_ROWS = 30
 WINDOW_CHARS = 6000
 WINDOW_OVERLAP = 400
 MAX_BACKUP_LINES = 8  # label lines a visit's start may take with it from above (BYD "Service Type 9")
@@ -200,6 +202,15 @@ def _blocks(lines: Sequence[str]) -> tuple[list[_Block], list[int | None]]:
     return blocks, owner
 
 
+def _pair_label(line: str) -> str | None:
+    """The label of a two-cell "label | value" row, else None. A label holds no digit: "| X0000002 | oil |" is
+    a data row keyed by its RO."""
+    cells = _cells(line)
+    if len(cells) != 2 or not all(cells) or _SEPARATOR.match(line) or any(c.isdigit() for c in cells[0]):
+        return None
+    return cells[0].casefold()
+
+
 def _blank_row(line: str) -> bool:
     return bool(_SEPARATOR.match(line)) or not any(_cells(line))
 
@@ -232,9 +243,10 @@ def _row_facts(
         return {}
     found: dict[str, str] = {}
     for name, named in columns_of.items():
-        i = next((i for i, h in enumerate(head) if _is_label(h, named)), None)
-        if i is not None and (value := _fact(name, cells[i])):
-            found[name] = value
+        values = [v for i, h in enumerate(head) if _is_label(h, named) and (v := _fact(name, cells[i]))]
+        if values:
+            # The workshop's category words join every column named (Citroën: "BP / Insurance Claim").
+            found[name] = " / ".join(dict.fromkeys(values)) if name == "workshop_service_type" else values[0]
     return found
 
 
@@ -268,14 +280,30 @@ def _summary(
     keys: list[str] = []
     facts: dict[str, dict[str, str]] = {}
     end = 0
+    head: list[str] = []
+    column: int | None = None
     for block in blocks:
         if block.header is None:
             continue
-        head = [normalise_header(c) for c in _cells(lines[block.header])]
-        column = next((i for i, h in enumerate(head) if _is_label(h, wanted)), None)
-        if column is None or not all(any(_is_label(h, o) for h in head) for o in others):
-            continue
-        for row in lines[block.header + 2 : block.end]:
+        first = _cells(lines[block.header])
+        rows = lines[block.header + 2 : block.end]
+        if (
+            column is not None
+            and len(first) == len(head)
+            and column < len(first)
+            and _looks_like_key(first[column])
+        ):
+            # The summary runs on to the next page as a table without its header: Docling takes the
+            # first row for one (Citroën: 9 of 13 ROs were on page 2).
+            rows = [lines[block.header], *rows]
+        else:
+            head = [normalise_header(c) for c in first]
+            column = next((i for i, h in enumerate(head) if _is_label(h, wanted)), None)
+            if column is None or not all(any(_is_label(h, o) for h in head) for o in others):
+                column = None
+                continue
+        assert column is not None
+        for row in rows:
             cells = _cells(row)
             if column < len(cells) and _looks_like_key(cells[column]):
                 keys.append(cells[column])
@@ -420,7 +448,14 @@ def _back_up(
     block_no = owner[at]
     if block_no is not None:
         block = blocks[block_no]
-        if not all(_blank_row(lines[i]) or i == block.header for i in range(block.start, at)):
+        # C1 (accuracy-speed plan R3): "label | value" rows above the start in its own table are the visit's
+        # too (Kia prints the RO date above the RO number), unless one repeats the start's label (then the
+        # table holds the visits before it).
+        own = _pair_label(lines[at])
+        if not all(
+            _blank_row(lines[i]) or i == block.header or (own and _pair_label(lines[i]) not in (None, own))
+            for i in range(block.start, at)
+        ):
             return at
         at = block.start
     taken = 0

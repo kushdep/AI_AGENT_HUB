@@ -142,6 +142,21 @@ def test_pdf_text_and_scanned_pages() -> None:
     assert "--- page 1 ---" in result.text()
 
 
+def test_pdf_reads_from_many_threads_at_once_do_not_crash() -> None:
+    # Two threads in pdfium at once crash the process (parallel doc.parse); PDFIUM_LOCK serialises them.
+    from concurrent.futures import ThreadPoolExecutor
+
+    from agent_hub.tools.native.builtin.documents import _text_layer
+
+    data = text_pdf(*[[f"Visit {i}", "RO 123"] for i in range(20)])
+    with ThreadPoolExecutor(8) as pool:
+        jobs = [pool.submit(extract, data, "pdf") for _ in range(8)]
+        jobs += [pool.submit(_text_layer, data, "pdf") for _ in range(8)]
+        jobs += [pool.submit(ocr_engine.page_images, data, "pdf", [1, 2]) for _ in range(8)]
+        results = [job.result() for job in jobs]
+    assert len(results[0].pages) == 20 and results[8][1] > 0 and len(results[16]) == 2
+
+
 def test_docx_paragraphs_and_tables() -> None:
     result = extract(docx_bytes(), "docx")
     text = result.text()

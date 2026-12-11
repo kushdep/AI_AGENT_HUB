@@ -19,7 +19,8 @@
   .drop.over { border-color: var(--blue); background: #eef5ff; }
   .files { margin: 10px 0 0; padding: 0; list-style: none; color: var(--mute); font-size: 13px; }
   .row { display: flex; gap: 12px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
-  input[type=text] { padding: 8px 10px; border: 1px solid #c9d4e3; border-radius: 6px; width: 220px; }
+  input[type=text], select { padding: 8px 10px; border: 1px solid #c9d4e3; border-radius: 6px; width: 220px; background: #fff; font: inherit; }
+  select { width: 250px; }
   button, .btn { background: var(--blue); color: #fff; border: 0; border-radius: 6px; padding: 9px 18px; font-size: 14px; cursor: pointer; text-decoration: none; display: inline-block; }
   button:disabled { background: #9db6da; cursor: wait; }
   .btn.ghost { background: #fff; color: var(--blue); border: 1px solid var(--blue); }
@@ -39,17 +40,29 @@
 </style>
 </head>
 <body>
-<header><h1>Vehicle Service History</h1><span>Upload service documents → extraction → rulebook report → PDF</span></header>
+<header><h1>Vehicle Service History</h1></header>
 <main>
   <section class="card">
     <h2>1. Upload documents</h2>
     <label class="drop" id="drop">
       <input type="file" id="files" multiple hidden accept=".pdf,.xlsx,.xls,.csv,.docx,.jpg,.jpeg,.png">
-      <strong>Click or drop files here</strong><br><span class="status">PDF, XLSX/XLS/CSV, DOCX, photos — up to 20 files</span>
+      <strong>Click or drop files here</strong><br><span class="status">PDF, XLSX/XLS/CSV, DOCX</span>
       <ul class="files" id="list"></ul>
     </label>
     <div class="row">
-      <input type="text" id="brand" placeholder="Brand (optional), e.g. Volvo">
+      <!-- the brands of the packaged format profiles (formats/*.yaml "brand:") -->
+      <label for="brand" class="req">Brand <span style="color: red;">*</span></label>
+      <select id="brand" aria-label="Brand" required>
+          <option value="">Enter Brand Name (required)</option>
+        <option>Audi</option><option>BMW</option><option>BYD</option><option>Citroën</option><option>Ford</option>
+        <option>Honda</option><option>Hyundai</option><option>Isuzu</option><option>Jaguar Land Rover</option>
+        <option>Jeep</option><option>Kia</option><option>Mahindra</option><option>Maruti Suzuki</option>
+        <option>Mercedes-Benz</option><option>MG Motor</option><option>Nissan &amp; Datsun</option>
+        <option>Porsche</option><option>Renault</option><option>Skoda</option><option>Tata Motors</option>
+        <option>Toyota</option><option>Volkswagen</option><option>Volvo</option>
+        <option value="__other">Other…</option>
+      </select>
+      <input type="text" id="brandOther" class="hidden" placeholder="Type the brand" aria-label="Other brand">
       <button id="run" disabled>Generate report</button>
       <span class="status" id="status"></span>
     </div>
@@ -77,12 +90,28 @@ const LABELS = { "DM-001":"Total services","DM-002":"First odometer","DM-003":"L
   "DM-015":"Parts replaced","DM-016":"Unique components","DM-017":"Total service cost","DM-018":"Service centres",
   "DM-021":"Repair events","DM-023":"Routine maintenance","DM-037":"Repair spend","DM-043":"Accident / body events","DM-053":"Health score" };
 
+// the brand is required: the chosen one, or the typed one under "Other…"
+function brandValue() {
+  const pick = $("brand").value;
+  return (pick === "__other" ? $("brandOther").value : pick).trim();
+}
+function updateRun() {
+  $("run").disabled = !chosen.length || !brandValue();
+  $("status").textContent = chosen.length && !brandValue() ? "Select a brand to continue" : "";
+}
 function setFiles(files) {
   chosen = [...files];
   $("list").innerHTML = chosen.map((f) => `<li>${esc(f.name)} · ${(f.size / 1024).toFixed(0)} KB</li>`).join("");
-  $("run").disabled = !chosen.length;
+  updateRun();
 }
 $("files").onchange = (e) => setFiles(e.target.files);
+$("brand").onchange = () => {
+  const other = $("brand").value === "__other";
+  $("brandOther").classList.toggle("hidden", !other);
+  if (other) $("brandOther").focus();
+  updateRun();
+};
+$("brandOther").oninput = updateRun;
 const drop = $("drop");
 drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
 drop.ondragleave = () => drop.classList.remove("over");
@@ -139,8 +168,9 @@ $("run").onclick = async () => {
   ["result", "warnBox", "pdfBox", "errBox"].forEach((id) => $(id).classList.add("hidden"));
   const form = new FormData();
   chosen.forEach((f) => form.append("documents", f, f.name));
-  const brand = $("brand").value.trim();
-  form.append("input", JSON.stringify(brand ? { brand } : {}));
+  const brand = brandValue();
+  if (!brand) { updateRun(); return; }
+  form.append("input", JSON.stringify({ brand }));
   $("run").disabled = true;
   const start = Date.now();
   const tick = setInterval(() => { $("status").textContent = `Running… ${Math.round((Date.now() - start) / 1000)} s (can take several minutes)`; }, 500);
@@ -154,7 +184,7 @@ $("run").onclick = async () => {
   } catch (e) {
     $("errBox").classList.remove("hidden"); $("err").textContent = e.message; $("status").textContent = "";
   } finally {
-    clearInterval(tick); $("run").disabled = !chosen.length;
+    clearInterval(tick); $("run").disabled = !chosen.length || !brandValue();
   }
 };
 </script>

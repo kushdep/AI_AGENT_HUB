@@ -1,0 +1,36 @@
+# Maruti Suzuki "Vehicle Service Report" (SERVICE HISTORY REPORT with a job-card list), written by hand from
+# "maruti 3 formats.pdf" pages 13-20: "Service History (N Records)" lists Job Card | Bill Date | Service Type |
+# KMs | Amount | Remarks, then one "Job Card Details: JC..." block per job card (Labour, Complaints / Demands,
+# Parts Used, Follow-ups).
+id: maruti_suzuki_service_report_pdf_v1
+brand: Maruti Suzuki
+title: Maruti Suzuki Vehicle Service Report (PDF)
+source: Service history report
+source_kind: pdf
+status: Draft from one sample
+signature_checked: true
+signature:
+- Vehicle Service Report
+- SERVICE HISTORY REPORT
+- Total Visits
+- Current Mileage
+- Total Spend
+- Job Card
+- Bill Date
+- KMs
+- Job Card Details
+- Complaints / Demands
+- Parts Used
+- Follow-ups
+- Billable Type
+document:
+  summary_key:
+  - Job Card
+  summary_with:
+  - Bill Date
+  summary_fields:
+    delivery_date: [Bill Date]
+    odometer_reading: [KMs]
+    workshop_service_type: [Service Type]
+  visit_start:
+  - 'Job Card Details:\s*JC'

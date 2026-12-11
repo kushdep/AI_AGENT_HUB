@@ -19,14 +19,15 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from agent_hub.workflows.library.vehicle_service_history.columns import role_of
 from agent_hub.workflows.library.vehicle_service_history.models import ServiceVisit
 from agent_hub.workflows.library.vehicle_service_history.normalise import kind_of, normalise_value
 from agent_hub.workflows.library.vehicle_service_history.repair import page_texts
-from agent_hub.workflows.library.vehicle_service_history.split import MAX_PIECE_CHARS, Piece, Split
+from agent_hub.workflows.library.vehicle_service_history.split import Piece, Split
 
-# The vehicle call reads the header and the first visit: Docling puts some formats' vehicle block inside
-# the first visit's text (Mahindra, Volvo).
-VEHICLE_TEXT_CHARS = MAX_PIECE_CHARS + 2000
+# The vehicle call reads the header and the start of the first visit: Docling puts some formats' vehicle block
+# inside the first visit's text (Mahindra, Volvo). Kept at its size before pieces grew to 16,000 characters.
+VEHICLE_TEXT_CHARS = 10000
 EMPTY_LINE_FIELDS = ("lines",)
 
 
@@ -97,6 +98,19 @@ def _start(document: Mapping[str, Any], table: Mapping[str, Any] | None) -> dict
     return None
 
 
+_FULL_VIN = re.compile(r"[A-HJ-NPR-Z0-9]{17}")
+
+
+def _ids_by_code(vehicle: dict[str, Any], header: Mapping[str, Any]) -> None:
+    """E1 (accuracy-speed plan R11): the VIN and registration the split step found in the text by code fill
+    a VIN the model left out or cut short ("MBJUYMM1S"), and a missing registration."""
+    vin = re.sub(r"\W", "", str(vehicle.get("vin") or "")).upper()
+    if header.get("vin") and not _FULL_VIN.fullmatch(vin):
+        vehicle["vin"] = header["vin"]
+    if header.get("registration_number") and not vehicle.get("registration_number"):
+        vehicle["registration_number"] = header["registration_number"]
+
+
 def regroup(
     split: Mapping[str, Any],
     vehicles: Sequence[Any],
@@ -115,6 +129,7 @@ def regroup(
         _start(d, (tables or {}).get(int(d.get("document_index", i)))) for i, d in enumerate(documents)
     ]
     failed: list[dict[str, Any]] = []
+    dealers: dict[int, str] = {}  # E4: document position -> the dealer its header names
     for k, header in enumerate(split.get("headers") or []):
         answer = vehicles[k] if k < len(vehicles) else None
         i = header.get("document_index")
@@ -123,12 +138,16 @@ def regroup(
             continue
         if not isinstance(answer, dict):
             failed.append({**header, "kind": "header"})
+            _ids_by_code(found["vehicle"], header)  # a failed vehicle call still keeps the VIN found by code
             continue
         # A table's own vehicle values (read by code) win over the model's.
         found["vehicle"] = {
             **(answer.get("vehicle") or {}),
             **{k: v for k, v in found["vehicle"].items() if v},
         }
+        _ids_by_code(found["vehicle"], header)
+        if isinstance(dealer := answer.get("dealer_name"), str) and dealer.strip() and isinstance(i, int):
+            dealers[i] = dealer.strip()
         found["extras"] = [*found["extras"], *(e for e in answer.get("extras") or [] if isinstance(e, dict))]
         found["document_type"] = found["document_type"] or answer.get("document_type")
     firsts: dict[tuple[int, int], dict[str, Any]] = {}
@@ -147,6 +166,7 @@ def regroup(
         for visit in read:
             if visit.get("page") is None and pages:
                 visit["page"] = pages[0]
+            _workshop_hints(visit)
         key = piece.get("key")
         if piece.get("kind") == "visit" and key and read and read[0].get("repair_order_number") in (None, ""):
             # The split found the visit by its RO number (the summary's or the format's RO pattern); a model
@@ -159,11 +179,22 @@ def regroup(
             if not read and int(piece.get("part") or 1) == 1:  # answered with no visit: the summary has one
                 read = [{"repair_order_number": key, "lines": [], "page": (piece.get("pages") or [None])[0]}]
             if read:
-                read[0].update({k: v for k, v in facts.items() if v not in (None, "")})
+                own = (read[0].get("hints") or {}).get("service_category")
+                read[0].update({k: v for k, v in facts.items() if v not in (None, "") and k not in _WORKSHOP})
+                if summary := facts.get("workshop_service_type"):
+                    # The summary's RO type and the visit's own words (Citroën: "Visit Type: Towed Vehicle").
+                    words = " / ".join(dict.fromkeys(w for w in (summary, own) if w))
+                    read[0].setdefault("hints", {})["service_category"] = words
         n = int(piece.get("n") or 0)
         if piece.get("kind") == "visit" and int(piece.get("part") or 1) > 1 and (first := firsts.get((i, n))):
             for visit in read:
-                _fill(first, visit)
+                if _another_order(first, visit):
+                    # C4/C5 (R19, R29): a part printing its own dated RO or invoice is a visit the split did
+                    # not cut (VOLVO lost 11 ROs merged into one visit); the parts after it continue it.
+                    found["service_visits"].append(visit)
+                    first = firsts[(i, n)] = visit
+                else:
+                    _fill(first, visit)
             continue
         if piece.get("kind") == "visit" and read:
             firsts[(i, n)] = read[0]
@@ -174,9 +205,27 @@ def regroup(
         if found is None:
             continue
         if d.get("read_by") == "cells" and d.get("facts"):
-            overlay(found, [f for f in d["facts"] if isinstance(f, dict)])
+            overlay(found, [_clean_keys(dict(f)) for f in d["facts"] if isinstance(f, dict)])
         _drop_false_ros(found)
+        _clean_lines(found)
+        if isinstance(i, int) and (
+            dealer := dealers.get(i)
+        ):  # E4 (R13): a visit that names no dealer was serviced by the issuer
+            for visit in found["service_visits"]:
+                if visit.get("dealer_name") in (None, ""):
+                    visit["dealer_name"] = dealer
     return out, failed
+
+
+_WORKSHOP = {"workshop_service_type": "service_category", "workshop_billing": "billing"}
+
+
+def _workshop_hints(visit: dict[str, Any]) -> None:
+    """The workshop's own type and billing words go where the visit rules read a spreadsheet's (``hints``)."""
+    for key, hint in _WORKSHOP.items():
+        value = visit.pop(key, None)
+        if isinstance(value, str) and value.strip():
+            visit.setdefault("hints", {})[hint] = value.strip()
 
 
 def _same(a: Any, b: Any, name: str) -> bool:
@@ -191,6 +240,13 @@ def _keys(visit: Mapping[str, Any]) -> set[str]:
     """The visit's RO and invoice numbers, cleaned: the model sometimes puts the RO in the invoice field."""
     names = ("repair_order_number", "invoice_number")
     return {_ro(normalise_value(n, kind_of(ServiceVisit, n), visit.get(n))[0]) for n in names} - {""}
+
+
+def _another_order(first: Mapping[str, Any], visit: Mapping[str, Any]) -> bool:
+    """A continuation part's visit is another order when it is dated and shares no RO or invoice number with
+    the visit it would continue (which has one)."""
+    mine, theirs = _keys(visit), _keys(first)
+    return bool(visit.get("service_date") and mine and theirs and not mine & theirs)
 
 
 _ALONE = ("service_date", "odometer_reading", "total_invoice_amount")
@@ -261,7 +317,11 @@ _SPLIT_LABEL = re.compile(r"^(visit|window|piece)\s*\d+$", re.I)
 
 def _drop_false_ros(extraction: dict[str, Any]) -> None:
     """An RO or invoice number that is the split's label ("Visit 5"), a value of the document's header
-    (Mahindra's Customer ID, test findings A5) or the visit's km (Renault) is not the visit's: left empty."""
+    (Mahindra's Customer ID, test findings A5), the visit's km (Renault) or one of its own part numbers (E5)
+    is not the visit's: left empty. Nor is a registration number that is the VIN (E5)."""
+    vehicle = extraction.get("vehicle") or {}
+    if vehicle.get("registration_number") and _ro(vehicle["registration_number"]) == _ro(vehicle.get("vin")):
+        vehicle["registration_number"] = None
     header = {
         _ro(v)
         for v in [
@@ -271,15 +331,93 @@ def _drop_false_ros(extraction: dict[str, Any]) -> None:
         if isinstance(v, str) and len(_ro(v)) >= 5
     }
     for visit in extraction.get("service_visits") or []:
+        _clean_keys(visit)
         for name in ("repair_order_number", "invoice_number"):
             value = visit.get(name)
             km = _ro(visit.get("odometer_reading"))
             if isinstance(value, str) and km and len(_ro(value)) > len(km) + 4 and _ro(value).startswith(km):
                 value = visit[name] = _ro(value)[len(km) :]  # km run into the number: "53473 F00643D2023…"
+            parts = {
+                _ro(line.get("part_number")) for line in visit.get("lines") or [] if isinstance(line, dict)
+            }
             if isinstance(value, str) and (
-                _SPLIT_LABEL.fullmatch(value.strip()) or _ro(value) in header or (km and _ro(value) == km)
+                _SPLIT_LABEL.fullmatch(value.strip())
+                or _ro(value) in header
+                or (km and _ro(value) == km)
+                or _ro(value) in parts
             ):
                 visit[name] = None
+
+
+_NOT_A_CODE = re.compile(r"\d{1,2}|[A-Za-z]|JOB", re.I)  # a row index or the P/L type column (R10, R24)
+
+
+def _clean_lines(extraction: dict[str, Any]) -> None:
+    """C2, C3: a table's header row read as a line ("Part Description | Quantity") is dropped; a row index or
+    a type letter is not an operation code; a part line's copy of its own name is not an operation."""
+    for visit in extraction.get("service_visits") or []:
+        kept = []
+        for line in visit.get("lines") or []:
+            if not isinstance(line, dict):
+                kept.append(line)
+                continue
+            text = line.get("operation_description") or line.get("part_description")
+            role = role_of(text) if isinstance(text, str) else None
+            if role and role[0] == "line" and _number(line.get("amount")) is None:
+                continue
+            if _NOT_A_CODE.fullmatch(str(line.get("operation_code") or "").strip()):
+                line["operation_code"] = None
+            if line.get("line_type") == "part":
+                if _ro(line.get("operation_description")) == _ro(line.get("part_description")):
+                    line["operation_description"] = line["operation_code"] = None
+                elif line.get("operation_description") and not line.get("part_description"):
+                    # R22: the part's name and number given as an operation (Kia "FILTER-AIR CLEANER").
+                    line["part_description"], line["operation_description"] = (
+                        line["operation_description"],
+                        None,
+                    )
+                    if line.get("operation_code") and not line.get("part_number"):
+                        line["part_number"], line["operation_code"] = line["operation_code"], None
+            elif (
+                line.get("line_type") == "labour"
+                and line.get("part_number")
+                and not line.get("part_description")
+                and not line.get("operation_code")
+            ):  # R22: the operation's code given as a part number (BYD)
+                line["operation_code"], line["part_number"] = line["part_number"], None
+            kept.append(line)
+        visit["lines"] = kept
+
+
+def _number(value: Any) -> float | None:
+    try:
+        return float(str(value).replace(",", "")) if value not in (None, "") else None
+    except ValueError:
+        return None
+
+
+def _clean_keys(record: dict[str, Any]) -> dict[str, Any]:
+    """C5 (R29): an RO or invoice cell joined with its neighbours ("12 F0061DD202201456" with the row index,
+    "53473 F00643D20230411" with the km, "00635A201900585 04/03/2020" with the date) keeps its one word that
+    holds both letters and digits. Numbers after it stay: an RO wrapped onto a second line ("RO27IC0700040023
+    74") is one number."""
+    for name in ("repair_order_number", "invoice_number"):
+        value = record.get(name)
+        if isinstance(value, str) and len(words := value.split()) > 1:
+            keys = [
+                i
+                for i, w in enumerate(words)
+                if len(w) >= 5 and re.search(r"[A-Za-z]", w) and re.search(r"\d", w)
+            ]
+            if len(keys) != 1:
+                continue
+            k = keys[0]
+            before, after = words[:k], words[k + 1 :]
+            if all(w.isdigit() for w in before) and all(
+                re.fullmatch(r"\d{1,4}[/.\-]\d{1,2}[/.\-]\d{1,4}", w) for w in after
+            ):
+                record[name] = words[k]
+    return record
 
 
 def _ro(value: Any) -> str:

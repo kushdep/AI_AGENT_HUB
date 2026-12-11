@@ -238,7 +238,7 @@ fields:
   tier: null
   maps_to: null
   targets:
-    Selling Dealer: null
+    Selling Dealer: vehicle.selling_dealer_name
 - name: Dealer Retail Invoice Date
   section: Commercial & Distribution
   data_type: Date

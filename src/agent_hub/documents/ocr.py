@@ -7,7 +7,7 @@ import shutil
 from dataclasses import dataclass
 from typing import Any
 
-from agent_hub.documents.extract import DocumentError
+from agent_hub.documents.extract import PDFIUM_LOCK, DocumentError
 from agent_hub.documents.filetypes import Kind
 
 RENDER_DPI = 300
@@ -44,17 +44,18 @@ def page_images(data: bytes, kind: Kind, pages: list[int]) -> list[tuple[int, An
         raise DocumentError("UNSUPPORTED_TYPE", "OCR works on PDFs and images only.")
     import pypdfium2 as pdfium
 
-    pdf = pdfium.PdfDocument(data)
-    try:
-        images = []
-        for n in wanted:
-            if 1 <= n <= len(pdf):
-                page = pdf[n - 1]
-                images.append((n, page.render(scale=RENDER_DPI / 72).to_pil().convert("RGB")))
-                page.close()
-        return images
-    finally:
-        pdf.close()
+    with PDFIUM_LOCK:
+        pdf = pdfium.PdfDocument(data)
+        try:
+            images = []
+            for n in wanted:
+                if 1 <= n <= len(pdf):
+                    page = pdf[n - 1]
+                    images.append((n, page.render(scale=RENDER_DPI / 72).to_pil().convert("RGB")))
+                    page.close()
+            return images
+        finally:
+            pdf.close()
 
 
 def recognise(image: Any, *, lang: str = "eng") -> tuple[str, float]:
